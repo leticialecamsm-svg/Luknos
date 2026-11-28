@@ -10,6 +10,7 @@ export const PAGE_CATALOG: { href: string; label: string }[] = [
   { href: '/shipping', label: 'Expedição' },
   { href: '/partners', label: 'Parceiros' },
   { href: '/metropolitano', label: 'Metropolitano (pontuação)' },
+  { href: '/black-friday', label: 'Black Oferta' },
   { href: '/marketing', label: 'Marketing' },
   { href: '/site-admin', label: 'Site (especificadores)' },
   { href: '/finance', label: 'Financeiro' },

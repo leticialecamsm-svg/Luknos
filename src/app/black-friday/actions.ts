@@ -49,7 +49,7 @@ export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
       if (sol?.deleted_at) return null
       const neg = Array.isArray(q.negotiation) ? q.negotiation[0] : q.negotiation
       const temp = neg?.temperature ?? null
-      if (temp === 'lost') return null
+      if (temp === 'lost' || temp === 'closed') return null
       return {
         id: q.id,
         number: q.number,
