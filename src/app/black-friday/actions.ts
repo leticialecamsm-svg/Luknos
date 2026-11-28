@@ -37,7 +37,8 @@ export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
         architect:architect_id(name),
         deleted_at
       ),
-      negotiation:negotiations(temperature, final_value)
+      negotiation:negotiations(temperature, final_value),
+      proposals:quote_proposals(value)
     `)
     .order('number', { ascending: false })
 
@@ -48,17 +49,27 @@ export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
       const neg = Array.isArray(q.negotiation) ? q.negotiation[0] : q.negotiation
       const temp = neg?.temperature ?? null
       if (!temp || temp === 'lost' || temp === 'closed') return null
+      // valor: final_value > quoted_value > maior proposta
+      const proposals = (Array.isArray(q.proposals) ? q.proposals : []) as { value: string | number }[]
+      const maxProposal = proposals.length
+        ? Math.max(...proposals.map(p => Number(p.value)))
+        : null
+      const resolvedValue = neg?.final_value != null
+        ? Number(neg.final_value)
+        : q.quoted_value != null
+          ? Number(q.quoted_value)
+          : maxProposal
       return {
         id: q.id,
         number: q.number,
-        quoted_value: q.quoted_value != null ? Number(q.quoted_value) : null,
+        quoted_value: resolvedValue,
         is_black_friday: q.is_black_friday ?? false,
         solicitation_id: q.solicitation_id,
         sol_number: sol?.number ?? null,
         client_name: sol?.client?.name ?? null,
         architect_name: sol?.architect?.name ?? null,
         temperature: temp,
-        final_value: neg?.final_value != null ? Number(neg.final_value) : null,
+        final_value: null,
       } satisfies BlackFridayRow
     })
     .filter((r): r is BlackFridayRow => r !== null)
