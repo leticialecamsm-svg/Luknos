@@ -177,7 +177,20 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState<string | null>(searchParams.get('etapa'))
   const [respFilter, setRespFilter] = useState<string | null>(null)
+  const [archFilter, setArchFilter] = useState<string[]>([])
+  const [archOpen, setArchOpen] = useState(false)
+  const archRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<'list' | 'kanban'>('kanban')
+
+  // Fecha o dropdown de especificadores ao clicar fora
+  useEffect(() => {
+    if (!archOpen) return
+    function handler(e: MouseEvent) {
+      if (archRef.current && !archRef.current.contains(e.target as Node)) setArchOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [archOpen])
 
   // Sincroniza stageFilter com a URL (?etapa=visita)
   useEffect(() => { setStageFilter(searchParams.get('etapa')) }, [searchParams])
@@ -220,6 +233,13 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
     return Array.from(seen.values()).sort((a, b) => a.name.localeCompare(b.name))
   }, [rows, stageFilter])
 
+  // Lista de especificadores únicos
+  const allArchitects = useMemo(() => {
+    const seen = new Set<string>()
+    for (const r of rows) if (r.architectName) seen.add(r.architectName)
+    return Array.from(seen).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+  }, [rows])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return rows.filter(r => {
@@ -230,6 +250,7 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
       }
       const people = stageFilter ? (r.teamByStage[stageFilter] ?? []) : r.team
       if (respFilter && !people.some(u => u.id === respFilter)) return false
+      if (archFilter.length > 0 && !archFilter.includes(r.architectName ?? '')) return false
       if (!q) return true
       return (
         (r.title ?? '').toLowerCase().includes(q) ||
@@ -237,11 +258,11 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
         String(r.number).includes(q)
       )
     })
-  }, [rows, search, stageFilter, respFilter, month])
+  }, [rows, search, stageFilter, respFilter, archFilter, month])
 
-  const hasFilters = !!(search || stageFilter || respFilter)
+  const hasFilters = !!(search || stageFilter || respFilter || archFilter.length > 0)
 
-  function clearAll() { setSearch(''); setStage(null); setRespFilter(null) }
+  function clearAll() { setSearch(''); setStage(null); setRespFilter(null); setArchFilter([]) }
 
   return (
     <div className="space-y-4">
@@ -302,6 +323,58 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
             ...allResponsibles.map(u => ({ value: u.id, label: u.name, avatar: { name: u.name, avatar_url: u.avatar_url, avatar_color: u.avatar_color } })),
           ]}
         />
+
+        {/* Filtro multi-select de especificadores */}
+        {allArchitects.length > 0 && (
+          <div className="relative" ref={archRef}>
+            <button
+              type="button"
+              onClick={() => setArchOpen(o => !o)}
+              className={cn(
+                'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium transition-colors whitespace-nowrap',
+                archFilter.length > 0
+                  ? 'border-violet-400 bg-violet-50 text-violet-700'
+                  : 'border-surface-border bg-white text-gray-700 hover:border-gray-300',
+              )}
+            >
+              <Compass className="w-3.5 h-3.5 shrink-0" />
+              {archFilter.length === 0
+                ? 'Especificador'
+                : archFilter.length === 1
+                  ? archFilter[0].split(' ')[0]
+                  : `${archFilter.length} especificadores`}
+            </button>
+            {archOpen && (
+              <div className="absolute top-10 left-0 z-30 bg-white border border-surface-border rounded-xl shadow-lg min-w-[220px] max-h-72 overflow-y-auto py-1">
+                {allArchitects.map(name => {
+                  const checked = archFilter.includes(name)
+                  return (
+                    <label key={name} className="flex items-center gap-2.5 px-3 py-2 hover:bg-surface-secondary cursor-pointer text-sm">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => setArchFilter(prev => checked ? prev.filter(n => n !== name) : [...prev, name])}
+                        className="accent-violet-600 w-4 h-4 rounded"
+                      />
+                      <span className="truncate text-gray-800">{name}</span>
+                    </label>
+                  )
+                })}
+                {archFilter.length > 0 && (
+                  <div className="border-t border-surface-border mt-1 pt-1 px-3 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => { setArchFilter([]); setArchOpen(false) }}
+                      className="text-xs text-violet-600 hover:text-violet-800 font-medium"
+                    >
+                      Limpar seleção
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
 
         {hasFilters && (
           <button onClick={clearAll} className="text-xs font-medium text-brand-600 hover:text-brand-700">
