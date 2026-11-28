@@ -16,17 +16,24 @@ const TEMP_COLOR: Record<string, string> = {
   closed: 'text-emerald-700 bg-emerald-50 border-emerald-200',
 }
 
-function QuoteRow({ row }: { row: BlackFridayRow }) {
+function QuoteRow({
+  row,
+  checked,
+  onToggle,
+}: {
+  row: BlackFridayRow
+  checked: boolean
+  onToggle: (id: string, next: boolean) => void
+}) {
   const [pending, startTransition] = useTransition()
-  const [checked, setChecked] = useState(row.is_black_friday)
   const value = row.final_value ?? row.quoted_value
 
   function toggle() {
     const next = !checked
-    setChecked(next)
+    onToggle(row.id, next)
     startTransition(async () => {
       const res = await toggleBlackFriday(row.id, next)
-      if (res.error) setChecked(!next)
+      if (res.error) onToggle(row.id, !next) // reverte
     })
   }
 
@@ -44,9 +51,7 @@ function QuoteRow({ row }: { row: BlackFridayRow }) {
         title={checked ? 'Remover da Black' : 'Adicionar à Black'}
         className={cn(
           'shrink-0 w-5 h-5 rounded border-2 flex items-center justify-center transition-colors',
-          checked
-            ? 'bg-yellow-500 border-yellow-500 text-white'
-            : 'border-gray-300 hover:border-yellow-400',
+          checked ? 'bg-yellow-500 border-yellow-500 text-white' : 'border-gray-300 hover:border-yellow-400',
           pending && 'opacity-50',
         )}
       >
@@ -85,22 +90,21 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(['__sem__']))
   const [onlyBlack, setOnlyBlack] = useState(false)
 
-  // estado local dos flags (sem re-fetch para não piscar)
-  const [localFlags, setLocalFlags] = useState<Record<string, boolean>>(() => {
+  // estado central de todos os flags — fonte da verdade para totais e visual
+  const [flags, setFlags] = useState<Record<string, boolean>>(() => {
     const m: Record<string, boolean> = {}
     for (const r of rows) m[r.id] = r.is_black_friday
     return m
   })
 
-  const rowsWithLocal = useMemo(
-    () => rows.map(r => ({ ...r, is_black_friday: localFlags[r.id] ?? r.is_black_friday })),
-    [rows, localFlags],
-  )
+  function handleToggle(id: string, next: boolean) {
+    setFlags(prev => ({ ...prev, [id]: next }))
+  }
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return rowsWithLocal.filter(r => {
-      if (onlyBlack && !r.is_black_friday) return false
+    return rows.filter(r => {
+      if (onlyBlack && !flags[r.id]) return false
       if (!q) return true
       return (
         (r.client_name ?? '').toLowerCase().includes(q) ||
@@ -108,17 +112,14 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
         (r.architect_name ?? '').toLowerCase().includes(q)
       )
     })
-  }, [rowsWithLocal, search, onlyBlack])
+  }, [rows, search, onlyBlack, flags])
 
-  // Totais globais
-  const totalBlack = useMemo(() => {
-    return rowsWithLocal
-      .filter(r => r.is_black_friday)
-      .reduce((sum, r) => sum + (r.final_value ?? r.quoted_value ?? 0), 0)
-  }, [rowsWithLocal])
-  const countBlack = rowsWithLocal.filter(r => r.is_black_friday).length
+  const totalBlack = useMemo(
+    () => rows.filter(r => flags[r.id]).reduce((s, r) => s + (r.final_value ?? r.quoted_value ?? 0), 0),
+    [rows, flags],
+  )
+  const countBlack = useMemo(() => rows.filter(r => flags[r.id]).length, [rows, flags])
 
-  // Agrupar por especificador
   const groups = useMemo(() => {
     const map = new Map<string, BlackFridayRow[]>()
     for (const r of filtered) {
@@ -127,7 +128,6 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
       list.push(r)
       map.set(key, list)
     }
-    // Ordena: com especificador primeiro (alpha), sem por último
     const entries = Array.from(map.entries()).sort(([a], [b]) => {
       if (a === '__sem__') return 1
       if (b === '__sem__') return -1
@@ -137,10 +137,10 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
       key,
       label: key === '__sem__' ? 'Sem especificador' : key,
       items,
-      total: items.filter(r => r.is_black_friday).reduce((s, r) => s + (r.final_value ?? r.quoted_value ?? 0), 0),
-      countBlack: items.filter(r => r.is_black_friday).length,
+      total: items.filter(r => flags[r.id]).reduce((s, r) => s + (r.final_value ?? r.quoted_value ?? 0), 0),
+      countBlack: items.filter(r => flags[r.id]).length,
     }))
-  }, [filtered])
+  }, [filtered, flags])
 
   function toggleGroup(key: string) {
     setOpenGroups(prev => {
@@ -152,16 +152,13 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
 
   return (
     <div className="max-w-4xl mx-auto space-y-5 pb-16">
-      {/* Header */}
       <div
         className="rounded-2xl px-7 py-6 text-white"
         style={{ background: 'linear-gradient(135deg,#1a0533 0%,#3b0764 60%,#1a0533 100%)' }}
       >
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-[22px] font-bold flex items-center gap-2">
-              🖤 Black Oferta
-            </h1>
+            <h1 className="text-[22px] font-bold">🖤 Black Oferta</h1>
             <p className="text-white/60 text-sm mt-1">Sinalize os orçamentos que entram na campanha e acompanhe o total por especificador.</p>
           </div>
           <div className="text-right">
@@ -172,7 +169,6 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
         </div>
       </div>
 
-      {/* Resumo por especificador */}
       {countBlack > 0 && (
         <div className="bg-white rounded-2xl border border-surface-border overflow-hidden">
           <div className="px-5 py-3 border-b border-surface-border flex items-center gap-2">
@@ -180,13 +176,21 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
             <h2 className="text-sm font-bold text-gray-700">Resumo por especificador</h2>
           </div>
           <div className="divide-y divide-surface-border">
-            {groups
-              .filter(g => g.countBlack > 0)
-              .map(g => (
-                <div key={g.key} className="flex items-center justify-between px-5 py-2.5 text-sm">
+            {Array.from(
+              rows.reduce((m, r) => {
+                if (!flags[r.id]) return m
+                const k = r.architect_name ?? '__sem__'
+                const prev = m.get(k) ?? { label: k === '__sem__' ? 'Sem especificador' : k, count: 0, total: 0 }
+                m.set(k, { ...prev, count: prev.count + 1, total: prev.total + (r.final_value ?? r.quoted_value ?? 0) })
+                return m
+              }, new Map<string, { label: string; count: number; total: number }>()),
+            )
+              .sort(([a], [b]) => a === '__sem__' ? 1 : b === '__sem__' ? -1 : a.localeCompare(b, 'pt-BR'))
+              .map(([k, g]) => (
+                <div key={k} className="flex items-center justify-between px-5 py-2.5 text-sm">
                   <div>
                     <span className="font-medium text-gray-900">{g.label}</span>
-                    <span className="ml-2 text-gray-400 text-xs">{g.countBlack} orç.</span>
+                    <span className="ml-2 text-gray-400 text-xs">{g.count} orç.</span>
                   </div>
                   <span className="font-bold text-yellow-700">{formatCurrency(g.total)}</span>
                 </div>
@@ -195,7 +199,6 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
         </div>
       )}
 
-      {/* Filtros */}
       <div className="flex gap-2 items-center flex-wrap">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-2.5 w-4 h-4 text-gray-400" />
@@ -216,9 +219,7 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
           onClick={() => setOnlyBlack(v => !v)}
           className={cn(
             'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border text-sm font-medium transition-colors',
-            onlyBlack
-              ? 'bg-yellow-500 border-yellow-500 text-white'
-              : 'border-surface-border bg-white text-gray-700 hover:border-gray-300',
+            onlyBlack ? 'bg-yellow-500 border-yellow-500 text-white' : 'border-surface-border bg-white text-gray-700 hover:border-gray-300',
           )}
         >
           <Tag className="w-3.5 h-3.5" />
@@ -226,7 +227,6 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
         </button>
       </div>
 
-      {/* Lista por especificador */}
       <div className="space-y-3">
         {groups.map(g => {
           const open = openGroups.has(g.key)
@@ -259,6 +259,8 @@ export function BlackFridayClient({ rows }: { rows: BlackFridayRow[] }) {
                     <QuoteRow
                       key={r.id}
                       row={r}
+                      checked={flags[r.id] ?? false}
+                      onToggle={handleToggle}
                     />
                   ))}
                 </div>

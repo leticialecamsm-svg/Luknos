@@ -1,7 +1,6 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
-import { revalidatePath } from 'next/cache'
 
 export async function toggleBlackFriday(quoteId: string, value: boolean) {
   const { error } = await createAdminClient()
@@ -9,7 +8,6 @@ export async function toggleBlackFriday(quoteId: string, value: boolean) {
     .update({ is_black_friday: value })
     .eq('id', quoteId)
   if (error) return { error: error.message }
-  revalidatePath('/black-friday')
   return { error: null }
 }
 
