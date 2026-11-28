@@ -24,7 +24,8 @@ export type BlackFridayRow = {
   final_value: number | null
 }
 
-export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function loadBlackFridayData(): Promise<any[]> {
   const db = createAdminClient()
 
   const { data } = await db
@@ -42,7 +43,7 @@ export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
     `)
     .order('number', { ascending: false })
 
-  return (data ?? [])
+  return ((data ?? []) as any[])
     .map((q: any) => {
       const sol = q.solicitation
       if (sol?.deleted_at) return null
@@ -72,6 +73,6 @@ export async function loadBlackFridayData(): Promise<BlackFridayRow[]> {
         final_value: null,
       } satisfies BlackFridayRow
     })
-    .filter((r): r is BlackFridayRow => r !== null)
-    .sort((a, b) => (a.architect_name ?? 'ZZZZ').localeCompare(b.architect_name ?? 'ZZZZ', 'pt-BR'))
+    .filter((r: any) => r !== null)
+    .sort((a: any, b: any) => (a.architect_name ?? 'ZZZZ').localeCompare(b.architect_name ?? 'ZZZZ', 'pt-BR'))
 }
