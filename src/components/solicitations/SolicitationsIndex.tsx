@@ -179,6 +179,7 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
   const [respFilter, setRespFilter] = useState<string | null>(null)
   const [archFilter, setArchFilter] = useState<string[]>([])
   const [archOpen, setArchOpen] = useState(false)
+  const [archSearch, setArchSearch] = useState('')
   const archRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<'list' | 'kanban'>('kanban')
 
@@ -345,8 +346,21 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
                   : `${archFilter.length} especificadores`}
             </button>
             {archOpen && (
-              <div className="absolute top-10 left-0 z-30 bg-white border border-surface-border rounded-xl shadow-lg min-w-[220px] max-h-72 overflow-y-auto py-1">
-                {allArchitects.map(name => {
+              <div className="absolute top-10 left-0 z-30 bg-white border border-surface-border rounded-xl shadow-lg min-w-[240px] max-h-80 flex flex-col">
+                <div className="p-2 border-b border-surface-border shrink-0">
+                  <div className="relative">
+                    <Search className="absolute left-2.5 top-2 w-3.5 h-3.5 text-gray-400" />
+                    <input
+                      autoFocus
+                      value={archSearch}
+                      onChange={e => setArchSearch(e.target.value)}
+                      placeholder="Buscar especificador…"
+                      className="w-full text-sm pl-7 pr-3 py-1.5 border border-surface-border rounded-lg focus:outline-none focus:border-violet-400"
+                    />
+                  </div>
+                </div>
+                <div className="overflow-y-auto flex-1 py-1">
+                {allArchitects.filter(n => n.toLowerCase().includes(archSearch.toLowerCase())).map(name => {
                   const checked = archFilter.includes(name)
                   return (
                     <label key={name} className="flex items-center gap-2.5 px-3 py-2 hover:bg-surface-secondary cursor-pointer text-sm">
@@ -360,14 +374,15 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
                     </label>
                   )
                 })}
+                </div>
                 {archFilter.length > 0 && (
-                  <div className="border-t border-surface-border mt-1 pt-1 px-3 pb-1">
+                  <div className="border-t border-surface-border px-3 py-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={() => { setArchFilter([]); setArchOpen(false) }}
                       className="text-xs text-violet-600 hover:text-violet-800 font-medium"
                     >
-                      Limpar seleção
+                      Limpar seleção ({archFilter.length})
                     </button>
                   </div>
                 )}
