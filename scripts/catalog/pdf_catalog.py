@@ -14,7 +14,7 @@ Gera saida/rows.json (para conferir) e saida/img/*.jpg. Com --upload, envia as f
 bucket 'supplier-catalog' (<fornecedor>/...) e faz upsert das linhas. Fotos enviadas à mão
 pelo sistema (source_image_url = 'upload') são mantidas.
 """
-import io, json, math, os, re, sys, urllib.request
+import io, json, math, os, re, subprocess, sys, tempfile, urllib.request
 import fitz
 from PIL import Image
 
@@ -574,14 +574,76 @@ def tks(doc):
                 yield dict(ref=m.group(2), name=f"{(kind_txt or '').title()} {m.group(1).title()} {m.group(2)}".strip(), kind=kind, line=m.group(1).title(),
                            model=m.group(2), variant=spec or None, page=pn + 1, cands=cands, named=True, **dims)
 
+def ocr_pages(doc, dpi=300):
+    """{página: [(bbox em pontos, texto)]} por OCR (Vision do macOS, via ocr.swift), para catálogos sem texto."""
+    with tempfile.TemporaryDirectory() as tmp:
+        exe = os.path.join(tmp, 'ocr')
+        subprocess.run(['swiftc', '-O', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ocr.swift'), '-o', exe], check=True, capture_output=True)
+        files = []
+        for i, page in enumerate(doc):
+            f = os.path.join(tmp, f'p{i:03d}.png'); page.get_pixmap(dpi=dpi).save(f); files.append(f)
+        out = subprocess.run([exe, *files], check=True, capture_output=True, text=True).stdout
+    pages = {}
+    for line in out.splitlines():
+        d = json.loads(line); pn = int(re.search(r'p(\d+)\.png$', d['file']).group(1))
+        w, h = doc[pn].rect.width, doc[pn].rect.height
+        pages[pn] = [((i['b'][0] * w, i['b'][1] * h, i['b'][2] * w, i['b'][3] * h), i['t'].strip()) for i in d['items']]
+    return pages
 
-PROFILES = {'skylight': skylight, 'spotline': spotline, 'pix': pix, 'lumi': lumi, 'nordecor': nordecor, 'avant': avant, 'blumenau': blumenau, 'gaya': gaya, 'tks': tks}
+
+def nitrolux(doc):
+    """Catálogo só de imagem (OCR). Cada produto tem uma ficha 'Cod: 5993 / Potência…' e o modelo ('SELENE-003D')
+    logo acima dela ou à esquerda; a foto fica acima, ou à esquerda nas listas de perfis. O Cod é a ref."""
+    cod_re = re.compile(r'^[CG6][oóO0]d\.?\s*[:;.]?\s*(\d{3,6})\b', re.I)
+    spec_re = re.compile(r'^(c[oó]d|pot|fluxo|temp|medidas|material|cabo|base|cor\b|compri|peso|ip\d|ac\d)|:', re.I)
+    seen = set()   # (página, modelo): o OCR erra fichas diferentes em cada resolução, então lemos em duas
+    for pn, lines in [x for dpi in (300, 220) for x in sorted(ocr_pages(doc, dpi).items())]:
+        page = doc[pn]
+        pa = page.rect.width * page.rect.height
+        imgs = [i for i in product_images(page, min_side=30, min_pixels=3000, min_area=1200, max_frac=0.2, max_aspect=12)]
+        titles = [(bb, t) for bb, t in lines if bb[1] < 75 and bb[3] - bb[1] >= 11 and re.search(r'[A-ZÀ-Ú]{4}', t) and 'NITROLUX' not in t.upper()]
+        for bb, t in lines:
+            m = cod_re.match(t)
+            if not m: continue
+            above = sorted([(b, x) for b, x in lines if -2 <= bb[1] - b[3] < 34 and abs(b[0] - bb[0]) < 16 and not spec_re.search(x)], key=lambda a: a[0][1])
+            names = above[-2:]
+            if not any(re.search(r'\d', x) for _, x in names):  # modelo à esquerda da ficha
+                left = [(b, x) for b, x in lines if 8 < bb[0] - b[0] < 110 and -6 <= b[1] - bb[1] < 48 and not spec_re.search(x) and re.search(r'[A-Z]', x) and len(x) >= 2]
+                if left: names = [min(left, key=lambda a: abs(a[0][1] - bb[1] - 18))]
+            if not names: continue
+            names = [(b, re.sub(r'\s*\([^)]*$', '', x).strip()) for b, x in names]   # '(' solto que o OCR deixa no fim
+            model = names[-1][1]
+            if (pn, model) in seen: continue
+            seen.add((pn, model))
+            side = bb[0] > page.rect.width / 2
+            title = next((x for b, x in titles if (b[0] > page.rect.width / 2) == side), None) or next((x for _, x in titles), None)
+            nbb = names[-1][0]
+            x0, x1 = min(nbb[0], bb[0]) - 25, max(nbb[2], bb[0] + 70) + 25
+            top = min(nbb[1], bb[1])
+            up = [i for i in imgs if i['bbox'][3] <= bb[1] + 22 and top - i['bbox'][3] < 130 and min(i['bbox'][2], x1) - max(i['bbox'][0], x0) > 10]
+            up.sort(key=lambda i: (max(top - i['bbox'][3], 0) // 40, abs((i['bbox'][0] + i['bbox'][2]) / 2 - (x0 + x1) / 2)))
+            beside = [i for i in imgs if 0 <= x0 + 30 - i['bbox'][2] < 110 and i['bbox'][1] - 25 <= bb[1] <= i['bbox'][3] + 10]
+            beside.sort(key=lambda i: x0 + 30 - i['bbox'][2])
+            # lista de perfis/fitas: a foto está ao lado da ficha, não acima
+            cands = (beside + up) if beside and abs(nbb[0] - bb[0]) < 16 else (up + beside)
+            name = ' '.join(x for _, x in names)
+            prefix = (title or '').title()
+            if prefix and name.upper().split()[0] in ('PERFIL', 'PENDENTE', 'ARANDELA', 'PLAFON', 'LUSTRE'): prefix = ''
+            kind = KINDS.get((prefix or name).split()[0].lower().rstrip('s')) if (prefix or name) else None
+            spec = ' '.join(x.split(':', 1)[1].strip() for b, x in lines if re.match(r'(pot|temp)', x, re.I) and ':' in x and abs(b[0] - bb[0]) < 16 and 0 < b[1] - bb[1] < 60)
+            med = next((x.split(':', 1)[1] for b, x in lines if x.lower().startswith('medidas:') and abs(b[0] - bb[0]) < 16 and 0 < b[1] - bb[1] < 80), '')
+            ref = {(19, 'SELENE-001P'): '5973'}.get((pn + 1, model), m.group(1))   # códigos que o OCR leu errado, conferidos na página
+            yield dict(ref=ref, name=f'{prefix} {name}'.strip(), kind=kind, line=title, model=model, variant=spec or None,
+                       page=pn + 1, cands=cands, named=True, **cm_from(med.replace('Ф', 'Ø').replace('Φ', 'Ø')))
+
+
+PROFILES = {'skylight': skylight, 'spotline': spotline, 'pix': pix, 'lumi': lumi, 'nordecor': nordecor, 'avant': avant, 'blumenau': blumenau, 'gaya': gaya, 'tks': tks, 'nitrolux': nitrolux}
 
 
 # ---------- extração e envio ----------
 
 # cutout=True: só aceita foto recortada (borda branca). Catálogos que só têm foto de ambiente usam False.
-PROFILE_OPTS = {'skylight': dict(cutout=True), 'spotline': dict(cutout=True), 'pix': dict(cutout=True), 'lumi': dict(cutout=True), 'nordecor': dict(cutout=True), 'avant': dict(cutout=False), 'blumenau': dict(cutout=False), 'gaya': dict(cutout=False), 'tks': dict(cutout=False)}
+PROFILE_OPTS = {'skylight': dict(cutout=True), 'spotline': dict(cutout=True), 'pix': dict(cutout=True), 'lumi': dict(cutout=True), 'nordecor': dict(cutout=True), 'avant': dict(cutout=False), 'blumenau': dict(cutout=False), 'gaya': dict(cutout=False), 'tks': dict(cutout=False), 'nitrolux': dict(cutout=False)}
 
 
 def extract(profile, pdf_path, out_dir):
