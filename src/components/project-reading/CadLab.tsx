@@ -2108,7 +2108,7 @@ export function CadLab() {
   return (
     <div className="space-y-3">
       <div>
-        <h1 className="text-2xl font-bold text-navy">Laboratório CAD <span className="text-xs font-semibold align-middle bg-amber-100 text-amber-700 rounded px-2 py-0.5">protótipo · só você vê</span></h1>
+        <h1 className="text-2xl font-bold text-navy">Laboratório CAD <span className="text-xs font-semibold align-middle bg-amber-100 text-amber-700 rounded px-2 py-0.5">protótipo</span></h1>
         <p className="text-sm text-navy-muted">Abre DWG ou DXF no navegador. O arquivo e as suas alterações ficam salvos na sua conta. Camadas, blocos, snap, cotas, e edição: selecionar, mover, copiar, girar, espelhar, apagar, desenhar linhas, retângulos e círculos.</p>
       </div>
 
