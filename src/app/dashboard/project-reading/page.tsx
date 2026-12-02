@@ -1,5 +1,6 @@
 import { listPlans } from '@/lib/project-reading/actions'
 import { ProjectReadingListPage } from '@/components/project-reading/ProjectReadingListPage'
+import { cadLabAccess } from '@/lib/project-reading/cad-access'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 
@@ -13,6 +14,6 @@ export default async function ProjectReadingPage() {
 
   const plans = await listPlans()
   // Protótipo de leitura de DWG/DXF: link só pra quem pode ver (sem menu).
-  const cadLab = ['leticialecamsm@gmail.com'].includes((user.email ?? '').toLowerCase())
+  const cadLab = (await cadLabAccess()).allowed
   return <ProjectReadingListPage plans={plans as any[]} cadLab={cadLab} />
 }
