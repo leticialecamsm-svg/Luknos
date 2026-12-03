@@ -97,3 +97,24 @@ export function dimensionarFonte(comprimentoM: number, wPorM: number, escolhida?
   const quantidade = Math.max(1, Math.ceil(fonteMinimaW / potencia - 1e-9))
   return { consumoW, minimaW: fonteMinimaW, quantidade, potencia, sugerida, quantidadeSugerida: n }
 }
+
+/** Trechos unidos a este (ele incluso), em ordem de criação. */
+export function grupoDe(shapes: Shape[], s: Shape): Shape[] {
+  if (s.uniao === undefined) return [s]
+  const g = shapes.filter(x => isTape(x) && x.uniao === s.uniao).sort((a, b) => a.id - b.id)
+  return g.length ? g : [s]
+}
+/** Id onde a fonte do grupo fica ligada. */
+export const cabecaDe = (s: Shape) => s.uniao ?? s.id
+/** Metragem somada do grupo (a fita é uma só). */
+export const metrosDoGrupo = (shapes: Shape[], s: Shape, unitToMeters: number) =>
+  grupoDe(shapes, s).reduce((a, x) => a + tapeMeters(x, unitToMeters), 0)
+
+/** Ponta de `a` mais próxima de alguma ponta de `b`: onde a fita passa de um perfil pro outro. */
+export function emenda(a: Shape, b: Shape): [number, number, number, number] {
+  const pa = [[a.pts[0], a.pts[1]], [a.pts[a.pts.length - 2], a.pts[a.pts.length - 1]]]
+  const pb = [[b.pts[0], b.pts[1]], [b.pts[b.pts.length - 2], b.pts[b.pts.length - 1]]]
+  let best: [number, number, number, number] = [pa[0][0], pa[0][1], pb[0][0], pb[0][1]], bd = Infinity
+  for (const p of pa) for (const q of pb) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < bd) { bd = d; best = [p[0], p[1], q[0], q[1]] } }
+  return best
+}

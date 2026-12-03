@@ -18,7 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
-import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte } from '@/lib/project-reading/cad-tape'
+import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
@@ -326,7 +326,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const remap = new Map<number, number>()
     keys.filter(k => k[0] === 's').forEach(k => { const i = keys.indexOf(k); if (nk[i]) remap.set(Number(k.slice(1)), Number(nk[i].slice(1))) })
     const made = new Set(nk.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
-    const fixed = shapes.map(s => (made.has(s.id) && s.kind === 'fonte' && s.link !== undefined && remap.has(s.link) ? { ...s, link: remap.get(s.link) } : s))
+    const fixed = shapes.map(s => {
+      if (!made.has(s.id)) return s
+      if (s.kind === 'fonte' && s.link !== undefined && remap.has(s.link)) return { ...s, link: remap.get(s.link) }
+      // união copiada inteira continua unida entre as cópias; copiada pela metade, a cópia fica solta
+      if (s.uniao !== undefined) return remap.has(s.uniao) ? { ...s, uniao: remap.get(s.uniao) } : { ...s, uniao: undefined }
+      return s
+    })
     return { ed: { ...into, cp, shapes: fixed, dims, next }, keys: nk }
   }
   function deleteKeys(e: Edits, keys: string[]): Edits {
@@ -358,12 +364,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── Perfil, fita e fonte ─────────────────────────────────────────────────
   const num = (v: string, d = 0) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? d : n }
   function openFonte(id: number, from: Edits = edRef.current) {
-    const s = from.shapes.find(x => x.id === id)
-    if (!s) return
+    const s0 = from.shapes.find(x => x.id === id)
+    if (!s0) return
+    id = cabecaDe(s0)
+    const s = from.shapes.find(x => x.id === id) ?? s0
+    const total = metrosDoGrupo(from.shapes, s0, u2m)
     const fontes = from.shapes.filter(x => x.kind === 'fonte' && x.link === id)
-    const sug = s.wm && fontes[0]?.watts ? dimensionarFonte(tapeMeters(s, u2m), s.wm).sugerida : 0
+    const sug = s.wm && fontes[0]?.watts ? dimensionarFonte(total, s.wm).sugerida : 0
     setFonteModal({ id, wm: s.wm ? String(s.wm) : wmPadrao, volt: s.volt ?? voltPadrao, spec: { ...specOfShape(s), color: s.stroke }, tapeColor: s.tapeColor ?? fitaCor,
-      len: tapeMeters(s, u2m).toFixed(2).replace('.', ','), watts: fontes[0]?.watts && fontes[0].watts !== sug ? fontes[0].watts : 0 })
+      len: total.toFixed(2).replace('.', ','), watts: fontes[0]?.watts && fontes[0].watts !== sug ? fontes[0].watts : 0 })
   }
   function addTape(shape: Omit<Shape, 'id'>) {
     const e0 = edRef.current
@@ -391,12 +400,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (wm > 0) { setWmPadrao(m.wm); setVoltPadrao(m.volt) }
     // metragem digitada: trecho reto muda no desenho; fita com cantos guarda o valor informado
     const len = num(m.len)
+    const grupo = grupoDe(e0.shapes, tape), unidos = grupo.length > 1
+    const ids = new Set(grupo.map(x => x.id))
     let medida = tape
-    if (len > 0 && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
-    let shapes = e0.shapes.map(x => (x.id === m.id ? { ...medida, wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor } : x))
+    if (!unidos && len > 0 && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
+    let shapes = e0.shapes.map(x => (x.id === m.id || ids.has(x.id) ? { ...(x.id === m.id ? medida : x), wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor } : x))
     let next = e0.next
     if (incluir && wm > 0) {
-      const r = dimensionarFonte(tapeMeters(medida, u2m), wm, m.watts || undefined)
+      const r = dimensionarFonte(unidos ? metrosDoGrupo(shapes, tape, u2m) : tapeMeters(medida, u2m), wm, m.watts || undefined)
       const antigas = shapes.filter(x => x.kind === 'fonte' && x.link === m.id)
       shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id))
       // legível no zoom atual, sem passar de 90 cm (senão toma conta da folha impressa)
@@ -409,6 +420,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     commit({ ...e0, shapes, next })
+  }
+  // vários perfis viram uma fita só (ex.: canto em L): uma fonte pro total
+  function unir(keys: string[]) {
+    const e0 = edRef.current
+    const ids = new Set(keys.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
+    const tapes = e0.shapes.filter(x => ids.has(x.id) && isTape(x))
+    if (tapes.length < 2) return
+    // quem já estava unido a algum dos escolhidos entra junto
+    const grupos = new Set(tapes.map(cabecaDe))
+    const todos = e0.shapes.filter(x => isTape(x) && (ids.has(x.id) || grupos.has(cabecaDe(x)))).sort((a, b) => a.id - b.id)
+    const cab = todos[0], outros = new Set(todos.slice(1).map(x => x.id))
+    const shapes = e0.shapes
+      .filter(x => !(x.kind === 'fonte' && x.link !== undefined && outros.has(x.link)))
+      .map(x => (x.id === cab.id || outros.has(x.id) ? { ...x, uniao: cab.id, wm: x.wm ?? cab.wm, volt: x.volt ?? cab.volt } : x))
+    const next = { ...e0, shapes }
+    commit(next); setSel(['s' + cab.id])
+    openFonte(cab.id, next)
+  }
+  function separar(s: Shape) {
+    const e0 = edRef.current, u = s.uniao
+    if (u === undefined) return
+    commit({ ...e0, shapes: e0.shapes.map(x => (x.uniao === u ? { ...x, uniao: undefined } : x)) })
   }
   function patchShape(id: number, fn: (s: Shape) => Shape) {
     const e0 = edRef.current
@@ -1306,6 +1339,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = pt(i); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
         ctx.strokeStyle = on && s.kind === 'fita' ? SEL : s.kind === 'perfil' ? s.tapeColor ?? '#f43f5e' : s.stroke
         ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.stroke(); ctx.setLineDash([])
+        // emenda: a fita segue até o próximo trecho unido
+        if (s.uniao !== undefined) {
+          const g = grupoDe(ed.shapes, s), i = g.findIndex(x => x.id === s.id)
+          if (i >= 0 && i < g.length - 1) {
+            const [ax, ay, bx, by] = emenda(s, g[i + 1])
+            const [a1, b1] = toScreen(ax, ay, w, h), [a2, b2] = toScreen(bx, by, w, h)
+            ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([])
+            ctx.fillStyle = ctx.strokeStyle as string; ctx.beginPath(); ctx.arc(a1, b1, 3, 0, Math.PI * 2); ctx.arc(a2, b2, 3, 0, Math.PI * 2); ctx.fill()
+          }
+        }
         continue
       }
       if (s.kind === 'fonte') {
@@ -2096,9 +2139,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const sobreNome = tool === 'select' && !!cursor && !!model && !!nomeDeAmbienteEm(cursor.x, cursor.y)
   const cursorCss = tool === 'pan' ? 'grab' : tool === 'select' ? (sobreNome ? 'move' : 'default') : 'crosshair'
 
-  const TB = ({ id, icon, label, k }: { id: Tool; icon: React.ReactNode; label: string; k: string }) => (
+  const TB = ({ id, icon, label, k, sempre }: { id: Tool; icon: React.ReactNode; label: string; k: string; sempre?: boolean }) => (
     <button onClick={() => { modeloTape.current = null; setTool(id) }} title={`${label} (${k})`}
-      className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === id ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>{icon}<span className="hidden 2xl:inline">{label}</span></button>
+      className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === id ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>{icon}<span className={sempre ? '' : 'hidden 2xl:inline'}>{label}</span></button>
   )
   const AB = ({ onClick, icon, label, disabled }: { onClick: () => void; icon: React.ReactNode; label: string; disabled?: boolean }) => (
     <button onClick={onClick} disabled={disabled} title={label}
@@ -2184,7 +2227,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="linha" icon={<Minus className="w-3.5 h-3.5 -rotate-45" />} label="Linha" k="L" />
               <TB id="retangulo" icon={<Square className="w-3.5 h-3.5" />} label="Retângulo" k="R" />
               <TB id="circulo" icon={<CircleIcon className="w-3.5 h-3.5" />} label="Círculo" k="C" />
-              <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" />
+              <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" sempre />
               <TB id="fita" icon={<MoreHorizontal className="w-3.5 h-3.5" />} label="Fita" k="F" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
               <TB id="distribuir" icon={<GripHorizontal className="w-3.5 h-3.5" />} label="Distribuir luz" k="D" />
@@ -2356,18 +2399,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {fonteModal && (() => {
                 const tape = ed.shapes.find(x => x.id === fonteModal.id)
                 if (!tape) return null
-                const comp = num(fonteModal.len) || tapeMeters(tape, model.unitToMeters)
+                const nUnidos = grupoDe(ed.shapes, tape).length
+                const comp = nUnidos > 1 ? metrosDoGrupo(ed.shapes, tape, model.unitToMeters) : num(fonteModal.len) || tapeMeters(tape, model.unitToMeters)
                 const wm = num(fonteModal.wm)
                 const r = wm > 0 ? dimensionarFonte(comp, wm, fonteModal.watts || undefined) : null
                 const jaTem = ed.shapes.some(x => x.kind === 'fonte' && x.link === tape.id)
                 return (
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                     <form className="w-96 max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default" onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
-                      <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Zap className="w-4 h-4 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'} — {fmtM(comp)}</p>
+                      <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Zap className="w-4 h-4 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
                       <CadSpecFields value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} showPower={false} nameLabel={tape.kind === 'perfil' ? 'Nome do perfil' : 'Modelo da fita'} tapeField={tape.kind === 'perfil'} />
-                      <label className="block text-[11px] text-gray-500">Metragem total (m)
+                      {nUnidos === 1 && <label className="block text-[11px] text-gray-500">Metragem total (m)
                         <input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" />
-                        <span className="text-[10px] text-gray-400">{tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho.' : 'Alterar vale pra legenda e pra fonte; o desenho não muda.'}</span></label>
+                        <span className="text-[10px] text-gray-400">{tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho.' : 'Alterar vale pra legenda e pra fonte; o desenho não muda.'}</span></label>}
                       <div className="flex gap-4 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">{tape.kind === 'perfil' ? 'Cor do perfil' : 'Cor da fita'} <input type="color" value={fonteModal.spec.color || '#e5e7eb'} onChange={e => setFonteModal({ ...fonteModal, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
                         {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Cor da fita <input type="color" value={fonteModal.tapeColor} onChange={e => setFonteModal({ ...fonteModal, tapeColor: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>}
@@ -2451,7 +2495,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}
           </div>
 
-          <div className="w-64 xl:w-72 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 150px))' }}>
+          <div className="w-80 2xl:w-96 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 150px))' }}>
             {attrCp && (
               <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3">
                 <p className="text-xs font-bold text-sky-800 uppercase mb-1">Atributos — {model.objs[attrCp.src].name}</p>
@@ -2478,9 +2522,24 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </section>
             )}
 
+            {(() => {
+              const ns = ed.shapes.filter(x => sel.includes('s' + x.id) && isTape(x))
+              if (ns.length < 2) return null
+              const jaUnidos = new Set(ns.map(cabecaDe)).size === 1 && ns[0].uniao !== undefined
+              return (
+                <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-sky-800 uppercase">{ns.length} trechos de perfil/fita</p>
+                  {jaUnidos
+                    ? <button onClick={() => separar(ns[0])} className="w-full text-xs font-medium border border-sky-600 text-sky-700 rounded-lg py-1.5">Separar</button>
+                    : <button onClick={() => unir(sel)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Unir (uma fita e uma fonte pro total)</button>}
+                  <p className="text-[10px] text-gray-400">Use pra cantos e emendas: a fita passa de um perfil pro outro e a fonte é calculada pela soma.</p>
+                </section>
+              )
+            })()}
             {tapeSel && (() => {
-              const comp = tapeMeters(tapeSel, model.unitToMeters)
-              const fontes = ed.shapes.filter(x => x.kind === 'fonte' && x.link === tapeSel.id)
+              const grupo = grupoDe(ed.shapes, tapeSel)
+              const comp = metrosDoGrupo(ed.shapes, tapeSel, model.unitToMeters)
+              const fontes = ed.shapes.filter(x => x.kind === 'fonte' && x.link === cabecaDe(tapeSel))
               const r = tapeSel.wm ? dimensionarFonte(comp, tapeSel.wm) : null
               const instalada = fontes.reduce((a, f) => a + (f.watts ?? 0), 0)
               const campo = (label: string, valor: string, aplicar: (v: number) => void, unidade: string, chave: string) => (
@@ -2495,7 +2554,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">{tapeSel.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}</p>
-                  {campo('Metragem', comp.toFixed(2), v => patchShape(tapeSel.id, x => (x.pts.length === 4 ? { ...setLength(x, v / model.unitToMeters), metros: undefined } : { ...x, metros: v })), 'm', 'len')}
+                  {grupo.length > 1 && <p className="text-[11px] text-sky-800">Unido a mais {grupo.length - 1} — uma fita só, {fmtM(comp)} no total. <button onClick={() => separar(tapeSel)} className="underline">Separar</button></p>}
+                  {campo(grupo.length > 1 ? 'Este trecho' : 'Metragem', tapeMeters(tapeSel, model.unitToMeters).toFixed(2), v => patchShape(tapeSel.id, x => (x.pts.length === 4 ? { ...setLength(x, v / model.unitToMeters), metros: undefined } : { ...x, metros: v })), 'm', 'len')}
                   {tapeSel.kind === 'perfil' && campo('Espessura', ((tapeSel.w ?? 0) * model.unitToMeters * 100).toFixed(1), v => patchShape(tapeSel.id, x => ({ ...x, w: v / 100 / model.unitToMeters })), 'cm', 'esp')}
                   <div className="flex items-center gap-3 text-xs text-gray-600">
                     {tapeSel.kind === 'perfil' && <label className="flex items-center gap-1">Cor do perfil <input type="color" value={tapeSel.stroke} onChange={e => patchShape(tapeSel.id, x => ({ ...x, stroke: e.target.value }))} className="w-6 h-6 p-0 border-0" /></label>}
