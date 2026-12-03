@@ -238,6 +238,13 @@ function currentBlockLabel(editor: Editor) {
   return 'Texto'
 }
 
+// Precisa ser uma função fixa (fora do componente): o BubbleMenu dispara uma
+// transação sempre que recebe um shouldShow novo e, com o editor
+// re-renderizando a cada transação, uma função nova por render vira laço
+// infinito (erro React #185 ao recolher o menu lateral).
+const bubbleShouldShow = ({ editor: ed, state }: { editor: Editor; state: Editor['state'] }) =>
+  !state.selection.empty && !ed.isActive('codeBlock') && !(state.selection instanceof CellSelection)
+
 // ── Editor ──────────────────────────────────────────────────────────────────
 
 export function DocumentEditor({
@@ -453,9 +460,7 @@ export function DocumentEditor({
       {/* Menu que aparece ao selecionar texto */}
       <BubbleMenu
         editor={editor}
-        shouldShow={({ editor: ed, state }) =>
-          !state.selection.empty && !ed.isActive('codeBlock') && !(state.selection instanceof CellSelection)
-        }
+        shouldShow={bubbleShouldShow}
         className="flex items-center gap-0.5 rounded-lg border border-gray-200 bg-white shadow-lg px-1 py-0.5"
       >
         <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} active={editor.isActive('bold')} title="Negrito"><Bold className="w-3.5 h-3.5" /></ToolbarButton>
