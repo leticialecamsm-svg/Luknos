@@ -15,10 +15,11 @@ import {
   AlignLeft, AlignCenter, AlignRight,
   Heading1, Heading2, Heading3,
   Highlighter, Link2, Link2Off, Undo, Redo,
-  Minus,
+  Minus, ChevronDown, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Editor } from '@tiptap/react'
 
 function ToolbarButton({
   onClick, active, disabled, title, children,
@@ -46,6 +47,100 @@ function ToolbarButton({
   )
 }
 
+const HIGHLIGHT_COLORS = [
+  { name: 'Amarelo', color: '#fef08a' },
+  { name: 'Verde', color: '#bbf7d0' },
+  { name: 'Azul', color: '#bfdbfe' },
+  { name: 'Rosa', color: '#fbcfe8' },
+  { name: 'Lilás', color: '#ddd6fe' },
+  { name: 'Laranja', color: '#fed7aa' },
+  { name: 'Vermelho', color: '#fecaca' },
+  { name: 'Cinza', color: '#e5e7eb' },
+]
+
+function HighlightPicker({ editor }: { editor: Editor }) {
+  const [open, setOpen] = useState(false)
+  const [lastColor, setLastColor] = useState(HIGHLIGHT_COLORS[0].color)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [open])
+
+  const activeColor: string | undefined = editor.isActive('highlight')
+    ? (editor.getAttributes('highlight').color ?? HIGHLIGHT_COLORS[0].color)
+    : undefined
+
+  const apply = (color: string) => {
+    setLastColor(color)
+    editor.chain().focus().setHighlight({ color }).run()
+    setOpen(false)
+  }
+
+  return (
+    <div ref={ref} className="relative flex items-center">
+      <button
+        type="button"
+        title="Destaque"
+        onMouseDown={e => {
+          e.preventDefault()
+          if (activeColor) editor.chain().focus().unsetHighlight().run()
+          else editor.chain().focus().setHighlight({ color: lastColor }).run()
+        }}
+        className={cn(
+          'p-1.5 rounded-l-md transition-colors flex flex-col items-center gap-0.5',
+          activeColor ? 'bg-brand-100 text-brand-700' : 'text-gray-600 hover:bg-gray-100',
+        )}
+      >
+        <Highlighter className="w-3.5 h-3.5" />
+        <span className="block w-3.5 h-[3px] rounded-full" style={{ background: activeColor ?? lastColor }} />
+      </button>
+      <button
+        type="button"
+        title="Escolher cor do destaque"
+        onMouseDown={e => { e.preventDefault(); setOpen(o => !o) }}
+        className={cn(
+          'px-0.5 py-1.5 rounded-r-md transition-colors self-stretch',
+          open ? 'bg-gray-200 text-gray-700' : 'text-gray-500 hover:bg-gray-100',
+        )}
+      >
+        <ChevronDown className="w-3 h-3" />
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-1 z-20 bg-white border border-gray-200 rounded-lg shadow-lg p-2 w-[156px]">
+          <div className="grid grid-cols-4 gap-1.5">
+            {HIGHLIGHT_COLORS.map(c => (
+              <button
+                key={c.color}
+                type="button"
+                title={c.name}
+                onMouseDown={e => { e.preventDefault(); apply(c.color) }}
+                className={cn(
+                  'w-7 h-7 rounded-md border transition-transform hover:scale-110',
+                  activeColor === c.color ? 'border-gray-700 ring-1 ring-gray-700' : 'border-gray-200',
+                )}
+                style={{ background: c.color }}
+              />
+            ))}
+          </div>
+          <button
+            type="button"
+            onMouseDown={e => { e.preventDefault(); editor.chain().focus().unsetHighlight().run(); setOpen(false) }}
+            className="mt-2 w-full flex items-center justify-center gap-1 text-xs text-gray-600 hover:bg-gray-100 rounded-md py-1"
+          >
+            <X className="w-3 h-3" /> Remover destaque
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
 function Divider() {
   return <div className="w-px h-5 bg-gray-200 mx-0.5" />
 }
@@ -66,7 +161,7 @@ export function DocumentEditor({
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
       Underline,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
-      Highlight.configure({ multicolor: false }),
+      Highlight.configure({ multicolor: true }),
       TaskList,
       TaskItem.configure({ nested: true }),
       Link.configure({ openOnClick: false, autolink: true }),
@@ -141,9 +236,7 @@ export function DocumentEditor({
         <ToolbarButton onClick={() => editor.chain().focus().toggleStrike().run()} active={editor.isActive('strike')} title="Tachado">
           <Strikethrough className="w-3.5 h-3.5" />
         </ToolbarButton>
-        <ToolbarButton onClick={() => editor.chain().focus().toggleHighlight().run()} active={editor.isActive('highlight')} title="Destaque">
-          <Highlighter className="w-3.5 h-3.5" />
-        </ToolbarButton>
+        <HighlightPicker editor={editor} />
         <Divider />
 
         {/* Listas */}
