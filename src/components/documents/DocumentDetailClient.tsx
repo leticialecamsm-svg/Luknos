@@ -1,9 +1,8 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { ChevronLeft, Save, Loader2, ExternalLink, Link as LinkIcon, X, ChevronDown } from 'lucide-react'
-import { updateDocument, getSolicitationsList, type DocumentFull, type SolicitationOption } from '@/lib/documents/actions'
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { ChevronLeft, Check, Loader2, ExternalLink, Link as LinkIcon, X, ChevronDown } from 'lucide-react'
+import { getSolicitationsList, type DocumentFull, type SolicitationOption } from '@/lib/documents/actions'
 import { DocumentEditor } from '@/components/documents/DocumentEditor'
 import { formatDate } from '@/lib/utils'
 import Link from 'next/link'
@@ -21,16 +20,82 @@ const STAGE_LABELS: Record<string, string> = {
 const STAGES = Object.entries(STAGE_LABELS)
 
 export function DocumentDetailClient({ doc }: { doc: DocumentFull }) {
-  const router = useRouter()
   const [title, setTitle] = useState(doc.title)
-  const [content, setContent] = useState<any>(doc.content)
   const [solicitationId, setSolicitationId] = useState<string | null>(doc.solicitation_id)
   const [solicitationNumber, setSolicitationNumber] = useState<number | null>(doc.solicitation_number)
   const [solicitationTitle, setSolicitationTitle] = useState<string | null>(doc.solicitation_title)
   const [stage, setStage] = useState<string | null>(doc.stage)
-  const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [isDirty, setIsDirty] = useState(false)
+  // Autosave: grava sozinho ~0,8 s depois da última alteração, sem botão.
+  // 'dirty' = há mudança ainda não enviada; 'saving' = enviando.
+  const [saveState, setSaveState] = useState<'idle' | 'dirty' | 'saving' | 'saved' | 'error'>('idle')
+  const latest = useRef({ title: doc.title, content: doc.content as any, solicitation_id: doc.solicitation_id, stage: doc.stage })
+  const version = useRef(0)       // sobe a cada alteração
+  const savedVersion = useRef(0)  // última versão confirmada no banco
+  const inFlight = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const saveNow = useCallback(async () => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null }
+    if (inFlight.current || version.current === savedVersion.current) return
+    inFlight.current = true
+    const sending = version.current
+    setSaveState('saving')
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(latest.current),
+      })
+      if (!res.ok) throw new Error(String(res.status))
+      savedVersion.current = sending
+      inFlight.current = false
+      if (version.current !== sending) { void saveNow(); return }
+      setSaveState('saved')
+    } catch {
+      inFlight.current = false
+      setSaveState('error')
+      // tenta de novo sozinho em alguns segundos
+      timer.current = setTimeout(() => { void saveNow() }, 4000)
+    }
+  }, [doc.id])
+
+  const markChanged = useCallback((patch: Partial<typeof latest.current>) => {
+    latest.current = { ...latest.current, ...patch }
+    version.current += 1
+    setSaveState(s => (s === 'saving' ? s : 'dirty'))
+    if (timer.current) clearTimeout(timer.current)
+    timer.current = setTimeout(() => { void saveNow() }, 800)
+  }, [saveNow])
+
+  // Ao sair do documento (trocar de página, fechar aba), envia o que faltar
+  // em segundo plano — não precisa esperar a gravação para trocar.
+  useEffect(() => {
+    const flushOnExit = () => {
+      if (version.current === savedVersion.current) return
+      if (timer.current) { clearTimeout(timer.current); timer.current = null }
+      const body = JSON.stringify(latest.current)
+      savedVersion.current = version.current
+      fetch(`/api/documents/${doc.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        keepalive: body.length < 60000,
+      }).catch(() => {})
+    }
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      // keepalive só aceita até ~64 KB; acima disso avisa antes de fechar a aba
+      if (version.current !== savedVersion.current && JSON.stringify(latest.current).length >= 60000) {
+        e.preventDefault(); e.returnValue = ''
+      }
+    }
+    window.addEventListener('pagehide', flushOnExit)
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => {
+      window.removeEventListener('pagehide', flushOnExit)
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      flushOnExit()
+    }
+  }, [doc.id])
 
   // Solicitation picker state
   const [solPickerOpen, setSolPickerOpen] = useState(false)
@@ -54,7 +119,7 @@ export function DocumentDetailClient({ doc }: { doc: DocumentFull }) {
     setSolicitationTitle(sol.title)
     setSolPickerOpen(false)
     setSolSearch('')
-    setIsDirty(true)
+    markChanged({ solicitation_id: sol.id })
   }
 
   function clearSolicitation() {
@@ -62,31 +127,16 @@ export function DocumentDetailClient({ doc }: { doc: DocumentFull }) {
     setSolicitationNumber(null)
     setSolicitationTitle(null)
     setStage(null)
-    setIsDirty(true)
+    markChanged({ solicitation_id: null, stage: null })
   }
 
   function handleTitleChange(e: React.ChangeEvent<HTMLInputElement>) {
     setTitle(e.target.value)
-    setIsDirty(true)
+    markChanged({ title: e.target.value })
   }
 
   function handleContentChange(json: any) {
-    setContent(json)
-    setIsDirty(true)
-  }
-
-  async function handleSave() {
-    setSaving(true)
-    await updateDocument(doc.id, {
-      title,
-      content,
-      solicitation_id: solicitationId,
-      stage,
-    })
-    setSaving(false)
-    setSaved(true)
-    setIsDirty(false)
-    setTimeout(() => setSaved(false), 2500)
+    markChanged({ content: json })
   }
 
   const filteredSols = solSearch.trim()
@@ -112,23 +162,17 @@ export function DocumentDetailClient({ doc }: { doc: DocumentFull }) {
         </Link>
         <div className="flex-1 min-w-0">
           <span className="text-xs text-gray-400">
-            {saved ? (
-              <span className="text-green-600 font-medium">Salvo</span>
-            ) : isDirty ? (
-              <span className="text-amber-500">Alterações não salvas</span>
+            {saveState === 'saving' || saveState === 'dirty' ? (
+              <span className="inline-flex items-center gap-1 text-gray-400"><Loader2 className="w-3 h-3 animate-spin" />Salvando…</span>
+            ) : saveState === 'saved' ? (
+              <span className="inline-flex items-center gap-1 text-green-600"><Check className="w-3 h-3" />Salvo automaticamente</span>
+            ) : saveState === 'error' ? (
+              <span className="text-red-500">Não foi possível salvar — tentando de novo…</span>
             ) : (
               <span>Editado {timeLabel}{doc.updater_name ? ` por ${doc.updater_name.split(' ')[0]}` : ''}</span>
             )}
           </span>
         </div>
-        <button
-          onClick={handleSave}
-          disabled={saving || !isDirty}
-          className="flex items-center gap-1.5 text-sm font-medium px-3 py-1.5 rounded-lg transition-all disabled:opacity-40 disabled:cursor-not-allowed bg-brand-600 text-white hover:bg-brand-700 disabled:bg-gray-200 disabled:text-gray-400"
-        >
-          {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-          Salvar
-        </button>
       </div>
 
       {/* Título */}
@@ -163,7 +207,7 @@ export function DocumentDetailClient({ doc }: { doc: DocumentFull }) {
               <div className="relative">
                 <select
                   value={stage ?? ''}
-                  onChange={e => { setStage(e.target.value || null); setIsDirty(true) }}
+                  onChange={e => { setStage(e.target.value || null); markChanged({ stage: e.target.value || null }) }}
                   className="appearance-none text-xs border border-gray-200 rounded-full px-3 py-1 pr-6 bg-white text-gray-600 hover:border-gray-300 cursor-pointer outline-none"
                 >
                   <option value="">Sem etapa</option>
