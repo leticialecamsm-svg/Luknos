@@ -23,30 +23,25 @@ export function CadAccessCard() {
 
   const liberados = rows?.filter(r => r.liberado) ?? []
   return (
-    <section className="border border-surface-border rounded-card bg-white p-3">
-      <button onClick={() => setAberto(a => !a)} className="flex items-center gap-2 w-full text-left">
-        <Users className="w-4 h-4 text-brand-600" />
-        <span className="text-sm font-bold text-navy">Quem pode usar o laboratório</span>
-        <span className="text-xs text-navy-muted truncate">
-          {rows === null ? 'carregando...' : liberados.length ? liberados.map(r => r.name).join(', ') : 'só você'}
-        </span>
-        <span className="ml-auto text-xs text-brand-600 font-medium">{aberto ? 'fechar' : 'escolher'}</span>
+    <div className="relative">
+      <button onClick={() => setAberto(a => !a)} title={liberados.length ? `Liberado pra: ${liberados.map(r => r.name).join(', ')}` : 'Só você usa o laboratório'}
+        className="flex items-center gap-1.5 text-xs font-medium border border-surface-border rounded-lg px-2.5 py-1 text-navy-muted hover:bg-surface-secondary">
+        <Users className="w-3.5 h-3.5 text-brand-600" /> Acesso{rows ? ` (${liberados.length})` : ''}
       </button>
       {aberto && (
-        <div className="mt-3 grid sm:grid-cols-2 lg:grid-cols-3 gap-1">
+        <div className="absolute right-0 top-full mt-1 z-50 w-80 bg-white border border-surface-border rounded-xl shadow-xl p-2">
+          <p className="text-xs font-bold text-navy px-2 pb-1">Quem pode usar o laboratório</p>
           {(rows ?? []).map(m => (
             <label key={m.id} className="flex items-center gap-2 text-sm px-2 py-1.5 rounded-lg hover:bg-surface-secondary cursor-pointer">
               <input type="checkbox" checked={m.liberado} onChange={() => alternar(m)} className="accent-brand-600" />
               <span className="font-medium text-navy">{m.name}</span>
-              <span className="text-xs text-gray-400 truncate">{m.email}</span>
+              <span className="text-[11px] text-gray-400 truncate">{m.email}</span>
             </label>
           ))}
-          <p className="sm:col-span-2 lg:col-span-3 text-xs text-navy-muted px-2 pt-1">
-            Cada pessoa vê só os desenhos dela. A biblioteca de blocos é a mesma pra todos. Link pra mandar: app.luknos.com.br/dashboard/project-reading/cad-lab
-          </p>
+          <p className="text-[11px] text-navy-muted px-2 pt-1">Cada pessoa vê só os desenhos dela. A biblioteca de blocos é a mesma pra todos.</p>
+          {erro && <p className="text-xs text-red-600 px-2 pt-1">{erro}</p>}
         </div>
       )}
-      {erro && <p className="text-xs text-red-600 mt-2">{erro}</p>}
-    </section>
+    </div>
   )
 }

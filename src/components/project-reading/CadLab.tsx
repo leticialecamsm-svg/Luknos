@@ -98,7 +98,7 @@ function fontePoly(s: Shape): number[] {
 const polyOf = (s: Shape) => (s.kind === 'perfil' ? perfilPoly(s) : s.kind === 'fonte' ? fontePoly(s) : null)
 const fmtM = (v: number) => v.toFixed(2).replace('.', ',') + ' m'
 
-export function CadLab() {
+export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [model, setModel] = useState<CadModel | null>(null)
@@ -2098,27 +2098,27 @@ export function CadLab() {
 
   const TB = ({ id, icon, label, k }: { id: Tool; icon: React.ReactNode; label: string; k: string }) => (
     <button onClick={() => { modeloTape.current = null; setTool(id) }} title={`${label} (${k})`}
-      className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === id ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>{icon} {label}</button>
+      className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === id ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>{icon}<span className="hidden 2xl:inline">{label}</span></button>
   )
   const AB = ({ onClick, icon, label, disabled }: { onClick: () => void; icon: React.ReactNode; label: string; disabled?: boolean }) => (
     <button onClick={onClick} disabled={disabled} title={label}
-      className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-navy-muted hover:bg-surface-secondary disabled:opacity-35 disabled:hover:bg-transparent">{icon}<span className="hidden xl:inline">{label}</span></button>
+      className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs text-navy-muted hover:bg-surface-secondary disabled:opacity-35 disabled:hover:bg-transparent">{icon}<span className="hidden 2xl:inline">{label}</span></button>
   )
 
   return (
     <div className="space-y-3">
-      <div>
+      {!model && !drawing && (<div className="flex items-start gap-3"><div className="flex-1">
         <h1 className="text-2xl font-bold text-navy">Laboratório CAD <span className="text-xs font-semibold align-middle bg-amber-100 text-amber-700 rounded px-2 py-0.5">protótipo</span></h1>
         <p className="text-sm text-navy-muted">Abre DWG ou DXF no navegador. O arquivo e as suas alterações ficam salvos na sua conta. Camadas, blocos, snap, cotas, e edição: selecionar, mover, copiar, girar, espelhar, apagar, desenhar linhas, retângulos e círculos.</p>
-      </div>
+      </div>{acesso}</div>)}
 
-      <label className="flex items-center gap-3 border-2 border-dashed border-surface-border hover:border-brand-400 rounded-card px-4 py-3 cursor-pointer bg-gradient-card shadow-card">
+      {!drawing && <label className="flex items-center gap-3 border-2 border-dashed border-surface-border hover:border-brand-400 rounded-card px-4 py-3 cursor-pointer bg-gradient-card shadow-card">
         <input type="file" accept=".dwg,.dxf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
         {loading ? <Loader2 className="w-5 h-5 text-brand-500 animate-spin" /> : <Upload className="w-5 h-5 text-navy-muted/60" />}
         <span className="text-sm font-medium text-navy-muted">
           {loading ? 'Lendo o desenho (arquivos grandes levam alguns segundos)...' : fileName ? `${fileName} — clique pra trocar o arquivo` : 'Clique pra escolher um arquivo .dwg ou .dxf'}
         </span>
-      </label>
+      </label>}
       {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
 
       {drawing && (
@@ -2136,6 +2136,11 @@ export function CadLab() {
             </span>
           )}
           {saveStatus?.kind === 'erro' && drawing.id && <button onClick={() => flushSave()} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1">Tentar de novo</button>}
+          <label title={fileName ? `${fileName} — abrir outro arquivo .dwg/.dxf` : 'Abrir outro arquivo .dwg/.dxf'} className={cn('flex items-center gap-1 text-xs text-navy-muted hover:text-navy cursor-pointer', !saveStatus && 'ml-auto')}>
+            <input type="file" accept=".dwg,.dxf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
+            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Abrir outro
+          </label>
+          {acesso}
         </div>
       )}
 
@@ -2170,7 +2175,7 @@ export function CadLab() {
       {model && (
         <div className="flex gap-3 items-start">
           <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-x-1 gap-y-1 mb-1">
+            <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1 mb-2 px-1.5 py-1 border border-surface-border rounded-xl bg-white">
               <TB id="select" icon={<MousePointer className="w-3.5 h-3.5" />} label="Selecionar" k="V" />
               <TB id="pan" icon={<Hand className="w-3.5 h-3.5" />} label="Pan" k="H" />
               <TB id="ambiente" icon={<Shapes className="w-3.5 h-3.5" />} label="Ambiente" k="N" />
@@ -2187,17 +2192,8 @@ export function CadLab() {
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <button onClick={() => { setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
-              <button onClick={() => fit(0)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /> Ajustar</button>
-              <span className="ml-auto text-[11px] text-gray-400">
-                {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
-                <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
-                  {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
-                  {!UNIDADES.some(u => u[1] === model.unitToMeters) && <option value={model.unitToMeters}>{model.unitName}</option>}
-                </select>
-                {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-0.5 gap-y-1 mb-2">
+              <button onClick={() => fit(0)} title="Ajustar a planta na tela" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Ajustar</span></button>
+              <span className="w-px h-5 bg-gray-200 mx-1" />
               <AB onClick={undo} icon={<Undo2 className="w-3.5 h-3.5" />} label="Desfazer" disabled={!past.current.length} />
               <AB onClick={redo} icon={<Redo2 className="w-3.5 h-3.5" />} label="Refazer" disabled={!future.current.length} />
               <span className="w-px h-5 bg-gray-200 mx-1" />
@@ -2226,7 +2222,7 @@ export function CadLab() {
                 <input type="checkbox" checked={selShapes.length ? !!selShapes[0].fill : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
             </div>
-            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: '66vh', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
+            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 230px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null) }} onClick={onClick}
               onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
@@ -2444,10 +2440,18 @@ export function CadLab() {
               )}
               {tool === 'select' && sel.length > 0 && <div className="absolute left-2 top-2 text-[11px] bg-sky-50 border border-sky-200 rounded px-2 py-0.5 text-sky-700">{sel.length} selecionado(s) — arraste pra mover, Shift pra somar, Delete apaga</div>}
             </div>
+              <div className="mt-1 text-[11px] text-gray-400 text-right">
+                {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
+                <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
+                  {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
+                  {!UNIDADES.some(u => u[1] === model.unitToMeters) && <option value={model.unitToMeters}>{model.unitName}</option>}
+                </select>
+                {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
+              </div>
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}
           </div>
 
-          <div className="w-72 shrink-0 space-y-3 max-h-[80vh] overflow-y-auto">
+          <div className="w-64 xl:w-72 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 150px))' }}>
             {attrCp && (
               <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3">
                 <p className="text-xs font-bold text-sky-800 uppercase mb-1">Atributos — {model.objs[attrCp.src].name}</p>

@@ -11,10 +11,5 @@ export default async function CadLabPage() {
   const a = await cadLabAccess()
   if (!a.userId) redirect('/auth/login')
   if (!a.allowed) notFound()
-  return (
-    <div className="space-y-3">
-      {a.owner && <CadAccessCard />}
-      <CadLab />
-    </div>
-  )
+  return <CadLab acesso={a.owner ? <CadAccessCard /> : undefined} />
 }
