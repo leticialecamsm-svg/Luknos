@@ -28,6 +28,8 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (input.content !== undefined) updates.content = input.content
   if ('solicitation_id' in input) updates.solicitation_id = input.solicitation_id ?? null
   if ('stage' in input) updates.stage = input.stage ?? null
+  if ('icon' in input) updates.icon = input.icon ?? null
+  if ('folder_id' in input) updates.folder_id = input.folder_id ?? null
 
   const { error } = await createAdminClient().from('documents').update(updates).eq('id', id)
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })

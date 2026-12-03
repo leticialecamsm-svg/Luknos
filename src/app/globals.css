@@ -201,3 +201,66 @@
 .tiptap-content ul[data-type="taskList"] li[data-checked="true"] > div { text-decoration: line-through; color: #9ca3af; }
 /* Placeholder */
 .tiptap-content p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: #d1d5db; pointer-events: none; float: left; height: 0; }
+
+/* ── Anotações estilo Notion (.notion dentro de .tiptap-content) ─────────── */
+.tiptap-content.notion { font-size: 1rem; line-height: 1.65; color: #37352f; }
+.tiptap-content.notion h1 { font-size: 1.875rem; line-height: 1.25; margin: 1.6rem 0 0.4rem; letter-spacing: -0.01em; }
+.tiptap-content.notion h2 { font-size: 1.5rem; line-height: 1.3; margin: 1.4rem 0 0.35rem; }
+.tiptap-content.notion h3 { font-size: 1.25rem; line-height: 1.3; margin: 1.1rem 0 0.3rem; }
+.tiptap-content.notion p { margin: 0.15rem 0; min-height: 1.65em; }
+.tiptap-content.notion li > p { margin: 0; }
+.tiptap-content.notion blockquote { border-left: 3px solid #37352f; color: inherit; font-style: normal; padding: 0.1rem 0 0.1rem 0.9rem; }
+.tiptap-content.notion sub { vertical-align: sub; font-size: 0.75em; }
+.tiptap-content.notion sup { vertical-align: super; font-size: 0.75em; }
+.tiptap-content.notion code { color: #eb5757; background: rgba(135,131,120,0.15); }
+.tiptap-content.notion pre { background: #f7f6f3; color: #37352f; border-radius: 6px; }
+.tiptap-content.notion pre code { color: inherit; background: none; padding: 0; }
+
+/* placeholder em qualquer linha vazia (só a linha atual, como no Notion) */
+.tiptap-content.notion .is-empty::before {
+  content: attr(data-placeholder); color: #b4b4b0; pointer-events: none; float: left; height: 0;
+}
+
+/* Tabela */
+.tiptap-content.notion .tableWrapper { overflow-x: auto; margin: 0.75rem 0; }
+.tiptap-content.notion table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 0; }
+.tiptap-content.notion td, .tiptap-content.notion th {
+  border: 1px solid #e9e9e7; padding: 6px 10px; vertical-align: top; position: relative; min-width: 80px;
+}
+.tiptap-content.notion th { background: #f7f6f3; font-weight: 600; text-align: left; }
+.tiptap-content.notion td > p, .tiptap-content.notion th > p { margin: 0; }
+.tiptap-content.notion .selectedCell::after {
+  content: ''; position: absolute; inset: 0; background: rgba(35,131,226,0.12); pointer-events: none;
+}
+.tiptap-content.notion .column-resize-handle {
+  position: absolute; right: -2px; top: 0; bottom: -2px; width: 4px; background: #2383e2; pointer-events: none;
+}
+.tiptap-content.notion.resize-cursor, .notion .resize-cursor { cursor: col-resize; }
+
+/* Caixa de destaque (callout) */
+.tiptap-content.notion .callout {
+  position: relative; padding: 0.8rem 1rem 0.8rem 2.9rem; border-radius: 6px; margin: 0.6rem 0; background: #fbf3db;
+}
+.tiptap-content.notion .callout::before {
+  content: attr(data-emoji); position: absolute; left: 1rem; top: 0.8rem; font-size: 1.1rem; line-height: 1.65rem;
+}
+.tiptap-content.notion .callout[data-color="yellow"], .callout-swatch[data-color="yellow"] { background: #fbf3db; }
+.tiptap-content.notion .callout[data-color="blue"], .callout-swatch[data-color="blue"] { background: #e7f3f8; }
+.tiptap-content.notion .callout[data-color="green"], .callout-swatch[data-color="green"] { background: #edf3ec; }
+.tiptap-content.notion .callout[data-color="red"], .callout-swatch[data-color="red"] { background: #fdebec; }
+.tiptap-content.notion .callout[data-color="purple"], .callout-swatch[data-color="purple"] { background: #f6f3f9; }
+.tiptap-content.notion .callout[data-color="gray"], .callout-swatch[data-color="gray"] { background: #f1f1ef; }
+
+/* Lista recolhível (toggle) */
+.tiptap-content.notion .details { display: flex; gap: 0.25rem; margin: 0.2rem 0; }
+.tiptap-content.notion .details > button {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  width: 1.4rem; height: 1.4rem; margin-top: 0.15rem; border-radius: 4px; background: transparent; font-size: 0.6rem; color: #37352f;
+}
+.tiptap-content.notion .details > button:hover { background: rgba(55,53,47,0.08); }
+.tiptap-content.notion .details > button::before { content: '\25B6'; transition: transform 0.15s; }
+.tiptap-content.notion .details.is-open > button::before { transform: rotate(90deg); }
+.tiptap-content.notion .details > div { flex: 1; min-width: 0; }
+.tiptap-content.notion .details summary { list-style: none; font-weight: 500; }
+.tiptap-content.notion .details summary::-webkit-details-marker { display: none; }
+.tiptap-content.notion .details [data-type="detailsContent"] { padding-left: 0.1rem; }

@@ -17,6 +17,18 @@ export type DocumentSummary = {
   updater_name: string | null
   created_at: string
   updated_at: string
+  folder_id: string | null
+  icon: string | null
+  deleted_at: string | null
+}
+
+export type DocumentFolder = {
+  id: string
+  name: string
+  icon: string | null
+  parent_id: string | null
+  position: number
+  created_at: string
 }
 
 export type DocumentFull = DocumentSummary & {
@@ -53,18 +65,19 @@ async function guard(): Promise<{ user: NonNullable<Awaited<ReturnType<ReturnTyp
   return { user }
 }
 
-export async function getDocuments(solicitationId?: string): Promise<DocumentSummary[]> {
+export async function getDocuments(solicitationId?: string, opts: { includeTrash?: boolean } = {}): Promise<DocumentSummary[]> {
   const auth = await guard()
   if ('error' in auth) return []
   const db = createAdminClient()
 
   let query = db
     .from('documents')
-    .select('id, title, solicitation_id, stage, created_by, updated_by, created_at, updated_at')
+    .select('id, title, solicitation_id, stage, created_by, updated_by, created_at, updated_at, folder_id, icon, deleted_at')
     .order('updated_at', { ascending: false })
-    .limit(200)
+    .limit(1000)
 
   if (solicitationId) query = query.eq('solicitation_id', solicitationId)
+  if (!opts.includeTrash) query = query.is('deleted_at', null)
 
   const { data } = await query
   if (!data || data.length === 0) return []
@@ -97,6 +110,9 @@ export async function getDocuments(solicitationId?: string): Promise<DocumentSum
     updater_name: d.updated_by ? (usersMap[d.updated_by] ?? null) : null,
     created_at: d.created_at,
     updated_at: d.updated_at,
+    folder_id: d.folder_id ?? null,
+    icon: d.icon ?? null,
+    deleted_at: d.deleted_at ?? null,
   }))
 }
 
@@ -137,6 +153,9 @@ export async function getDocument(id: string): Promise<DocumentFull | null> {
     updater_name: data.updated_by ? (usersMap[data.updated_by] ?? null) : null,
     created_at: data.created_at,
     updated_at: data.updated_at,
+    folder_id: data.folder_id ?? null,
+    icon: data.icon ?? null,
+    deleted_at: data.deleted_at ?? null,
   }
 }
 
@@ -145,6 +164,7 @@ export async function createDocument(input: {
   content?: any
   solicitation_id?: string | null
   stage?: string | null
+  folder_id?: string | null
 }): Promise<{ ok: true; id: string } | { error: string }> {
   const auth = await guard()
   if ('error' in auth) return { error: auth.error }
@@ -155,6 +175,7 @@ export async function createDocument(input: {
     content: input.content ?? null,
     solicitation_id: input.solicitation_id ?? null,
     stage: input.stage ?? null,
+    folder_id: input.folder_id ?? null,
     created_by: auth.user.id,
     updated_by: auth.user.id,
   }).select('id').single()
@@ -191,6 +212,94 @@ export async function deleteDocument(id: string): Promise<{ ok: true } | { error
   const auth = await guard()
   if ('error' in auth) return { error: auth.error }
   const { error } = await createAdminClient().from('documents').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidatePath('/documentos')
+  return { ok: true }
+}
+
+// ── Pastas e lixeira (tela de Anotações) ─────────────────────────────────────
+
+export async function getFolders(): Promise<DocumentFolder[]> {
+  const auth = await guard()
+  if ('error' in auth) return []
+  const { data } = await createAdminClient()
+    .from('document_folders')
+    .select('id, name, icon, parent_id, position, created_at')
+    .order('position', { ascending: true })
+    .order('created_at', { ascending: true })
+  return (data ?? []) as DocumentFolder[]
+}
+
+export async function createFolder(input: { name?: string; parent_id?: string | null }): Promise<{ ok: true; folder: DocumentFolder } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const { data, error } = await createAdminClient()
+    .from('document_folders')
+    .insert({ name: input.name?.trim() || 'Nova pasta', parent_id: input.parent_id ?? null, created_by: auth.user.id })
+    .select('id, name, icon, parent_id, position, created_at')
+    .single()
+  if (error || !data) return { error: error?.message ?? 'Erro ao criar pasta' }
+  return { ok: true, folder: data as DocumentFolder }
+}
+
+export async function updateFolder(id: string, input: { name?: string; icon?: string | null; parent_id?: string | null }): Promise<{ ok: true } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const updates: Record<string, any> = {}
+  if (input.name !== undefined) updates.name = input.name.trim() || 'Sem nome'
+  if ('icon' in input) updates.icon = input.icon ?? null
+  if ('parent_id' in input) {
+    if (input.parent_id === id) return { error: 'Uma pasta não pode ficar dentro dela mesma' }
+    updates.parent_id = input.parent_id ?? null
+  }
+  const { error } = await createAdminClient().from('document_folders').update(updates).eq('id', id)
+  if (error) return { error: error.message }
+  return { ok: true }
+}
+
+/** Exclui a pasta; as anotações dentro dela (e das subpastas) vão para a lixeira. */
+export async function deleteFolder(id: string): Promise<{ ok: true } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const db = createAdminClient()
+  const { data: all } = await db.from('document_folders').select('id, parent_id')
+  const ids = new Set<string>([id])
+  let grew = true
+  while (grew) {
+    grew = false
+    for (const f of (all ?? []) as { id: string; parent_id: string | null }[]) {
+      if (f.parent_id && ids.has(f.parent_id) && !ids.has(f.id)) { ids.add(f.id); grew = true }
+    }
+  }
+  const now = new Date().toISOString()
+  await db.from('documents').update({ deleted_at: now, folder_id: null }).in('folder_id', Array.from(ids)).is('deleted_at', null)
+  const { error } = await db.from('document_folders').delete().eq('id', id)
+  if (error) return { error: error.message }
+  revalidatePath('/documentos')
+  return { ok: true }
+}
+
+export async function moveDocument(id: string, folderId: string | null): Promise<{ ok: true } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const { error } = await createAdminClient().from('documents').update({ folder_id: folderId }).eq('id', id)
+  if (error) return { error: error.message }
+  return { ok: true }
+}
+
+export async function trashDocument(id: string): Promise<{ ok: true } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const { error } = await createAdminClient().from('documents').update({ deleted_at: new Date().toISOString() }).eq('id', id)
+  if (error) return { error: error.message }
+  revalidatePath('/documentos')
+  return { ok: true }
+}
+
+export async function restoreDocument(id: string): Promise<{ ok: true } | { error: string }> {
+  const auth = await guard()
+  if ('error' in auth) return { error: auth.error }
+  const { error } = await createAdminClient().from('documents').update({ deleted_at: null }).eq('id', id)
   if (error) return { error: error.message }
   revalidatePath('/documentos')
   return { ok: true }

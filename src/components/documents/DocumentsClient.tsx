@@ -1,180 +1,144 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { FileText, Plus, Trash2, Clock, User, ExternalLink, Search, Loader2, Link as LinkIcon } from 'lucide-react'
-import { createDocument, deleteDocument, type DocumentSummary } from '@/lib/documents/actions'
-import { formatDate, cn } from '@/lib/utils'
-import { useConfirm } from '@/components/ui/useConfirm'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { FileText, Folder, Plus, Trash2, RotateCcw, Loader2, Link as LinkIcon, ChevronRight } from 'lucide-react'
+import { createDocument, restoreDocument, type DocumentSummary } from '@/lib/documents/actions'
+import { formatDate, cn } from '@/lib/utils'
+import { useNotes, folderPath } from './NotesContext'
 
-const STAGE_LABELS: Record<string, string> = {
-  visita: 'Visita',
-  projeto: 'Projeto',
-  orcamento: 'Orçamento',
-  negociacao: 'Negociação',
-  compra: 'Compra',
-  expedicao: 'Expedição',
-  instalacao: 'Instalação',
-  posVenda: 'Pós-venda',
+function when(iso: string) {
+  const d = new Date(iso)
+  return new Date().toDateString() === d.toDateString()
+    ? `hoje, ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+    : formatDate(iso)
 }
 
-function DocRow({ doc, onDelete }: { doc: DocumentSummary; onDelete: () => void }) {
-  const { confirm, ConfirmDialog } = useConfirm()
-
-  async function handleDelete(e: React.MouseEvent) {
-    e.preventDefault(); e.stopPropagation()
-    const yes = await confirm(`Excluir "${doc.title}"? Essa ação não pode ser desfeita.`, 'Excluir')
-    if (!yes) return
-    await deleteDocument(doc.id)
-    onDelete()
-  }
-
-  const updatedAt = new Date(doc.updated_at)
-  const isToday = new Date().toDateString() === updatedAt.toDateString()
-  const timeLabel = isToday
-    ? updatedAt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    : formatDate(doc.updated_at)
-
-  return (
-    <>
-      <Link
-        href={`/documentos/${doc.id}`}
-        className="group flex items-center gap-4 px-4 py-3 rounded-xl border border-transparent hover:border-gray-100 hover:bg-gray-50 transition-all"
-      >
-        <div className="shrink-0 w-8 h-8 rounded-lg bg-brand-50 flex items-center justify-center">
-          <FileText className="w-3.5 h-3.5 text-brand-500" />
-        </div>
-
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-medium text-gray-800 truncate">{doc.title || 'Sem título'}</p>
-          <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-            {doc.solicitation_number && (
-              <span className="text-xs text-brand-600 font-medium flex items-center gap-1">
-                <LinkIcon className="w-2.5 h-2.5" />
-                Sol. #{doc.solicitation_number}
-                {doc.stage && <span className="text-brand-400">· {STAGE_LABELS[doc.stage] ?? doc.stage}</span>}
-              </span>
-            )}
-            <span className="text-xs text-gray-400 flex items-center gap-1">
-              <Clock className="w-2.5 h-2.5" /> {timeLabel}
-            </span>
-            {doc.updater_name && (
-              <span className="text-xs text-gray-400 flex items-center gap-1">
-                <User className="w-2.5 h-2.5" /> {doc.updater_name.split(' ')[0]}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleDelete}
-          className="shrink-0 opacity-0 group-hover:opacity-100 p-1.5 rounded-lg text-gray-300 hover:text-red-500 hover:bg-red-50 transition-all"
-        >
-          <Trash2 className="w-3.5 h-3.5" />
-        </button>
-      </Link>
-      {ConfirmDialog}
-    </>
-  )
-}
-
-export function DocumentsClient({ initialDocs }: { initialDocs: DocumentSummary[] }) {
+export function DocumentsClient({
+  folderId, trash, trashed,
+}: {
+  folderId: string | null
+  trash: boolean
+  trashed: DocumentSummary[]
+}) {
+  const notes = useNotes()!
   const router = useRouter()
-  const [docs, setDocs] = useState(initialDocs)
   const [creating, setCreating] = useState(false)
-  const [search, setSearch] = useState('')
+  const [trashList, setTrashList] = useState(trashed)
+
+  const folder = folderId ? notes.folders.find(f => f.id === folderId) ?? null : null
+  const path = folderPath(notes.folders, folderId)
+  const subfolders = notes.folders.filter(f => f.parent_id === (folderId ?? null))
+
+  const list = trash
+    ? trashList
+    : [...notes.docs]
+        .filter(d => (folderId ? d.folder_id === folderId : true))
+        .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
 
   async function handleNew() {
     setCreating(true)
-    const res = await createDocument({ title: 'Sem título' })
+    const res = await createDocument({ title: '', folder_id: folderId })
     setCreating(false)
     if ('error' in res) return
+    const now = new Date().toISOString()
+    notes.addDoc({
+      id: res.id, title: '', solicitation_id: null, solicitation_number: null, solicitation_title: null,
+      stage: null, created_by: null, creator_name: null, updated_by: null, updater_name: null,
+      created_at: now, updated_at: now, folder_id: folderId, icon: null, deleted_at: null,
+    })
     router.push(`/documentos/${res.id}`)
   }
 
-  const filtered = search.trim()
-    ? docs.filter(d =>
-        d.title.toLowerCase().includes(search.toLowerCase()) ||
-        (d.solicitation_title ?? '').toLowerCase().includes(search.toLowerCase()) ||
-        String(d.solicitation_number ?? '').includes(search)
-      )
-    : docs
-
-  // Group by date
-  const today = new Date().toDateString()
-  const yesterday = new Date(Date.now() - 86400000).toDateString()
-
-  function getGroup(doc: DocumentSummary) {
-    const d = new Date(doc.updated_at).toDateString()
-    if (d === today) return 'Hoje'
-    if (d === yesterday) return 'Ontem'
-    return formatDate(doc.updated_at)
+  async function handleRestore(d: DocumentSummary) {
+    setTrashList(l => l.filter(x => x.id !== d.id))
+    notes.addDoc({ ...d, deleted_at: null })
+    await restoreDocument(d.id)
   }
 
-  const groups: { label: string; docs: DocumentSummary[] }[] = []
-  for (const doc of filtered) {
-    const label = search.trim() ? 'Resultados' : getGroup(doc)
-    const last = groups[groups.length - 1]
-    if (last && last.label === label) last.docs.push(doc)
-    else groups.push({ label, docs: [doc] })
-  }
+  const title = trash ? 'Lixeira' : folder ? folder.name : 'Todas as anotações'
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-lg font-semibold text-gray-900">Documentos</h1>
-        <button
-          onClick={handleNew}
-          disabled={creating}
-          className="btn-primary flex items-center gap-1.5 px-3 py-1.5 text-sm"
-        >
-          {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
-          Novo
-        </button>
+    <div className="max-w-5xl mx-auto px-10 py-10">
+      {path.length > 1 && (
+        <nav className="flex items-center gap-1 text-[13px] text-gray-400 mb-2">
+          {path.slice(0, -1).map(p => (
+            <span key={p.id} className="flex items-center gap-1">
+              <Link href={`/documentos?pasta=${p.id}`} className="hover:text-gray-700">{p.name}</Link>
+              <ChevronRight className="w-3 h-3" />
+            </span>
+          ))}
+        </nav>
+      )}
+      <div className="flex items-center gap-3 mb-1">
+        {trash ? <Trash2 className="w-7 h-7 text-gray-400" /> : folder ? <Folder className="w-7 h-7 text-amber-500" /> : null}
+        <h1 className="flex-1 text-[32px] font-bold text-gray-900 tracking-tight">{title}</h1>
+        {!trash && (
+          <button onClick={handleNew} disabled={creating} className="btn-primary flex items-center gap-1.5 px-3 py-1.5 text-sm">
+            {creating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            Nova anotação
+          </button>
+        )}
       </div>
+      <p className="text-sm text-gray-400 mb-8">
+        {trash
+          ? 'Anotações excluídas. Restaure para voltar a usar.'
+          : `${list.length} ${list.length === 1 ? 'anotação' : 'anotações'}${folder ? ' nesta pasta' : ''}`}
+      </p>
 
-      {/* Busca */}
-      <div className="relative mb-6">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-        <input
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder="Buscar documentos…"
-          className="input w-full pl-9 text-sm py-2"
-        />
-      </div>
+      {!trash && folderId && subfolders.length > 0 && (
+        <div className="flex flex-wrap gap-2 mb-6">
+          {subfolders.map(f => (
+            <Link key={f.id} href={`/documentos?pasta=${f.id}`}
+              className="flex items-center gap-2 px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-700 hover:bg-gray-50">
+              <Folder className="w-4 h-4 text-amber-500" /> {f.name}
+            </Link>
+          ))}
+        </div>
+      )}
 
-      {filtered.length === 0 ? (
-        <div className="text-center py-16">
-          <FileText className="w-8 h-8 text-gray-200 mx-auto mb-3" />
-          <p className="text-gray-400 text-sm">
-            {search ? 'Nenhum documento encontrado' : 'Nenhum documento ainda'}
-          </p>
-          {!search && (
-            <button onClick={handleNew} disabled={creating} className="btn-secondary mt-4 text-sm px-4 py-2">
-              Criar primeiro documento
-            </button>
-          )}
+      {list.length === 0 ? (
+        <div className="text-center py-20 text-gray-400">
+          <FileText className="w-10 h-10 mx-auto mb-3 text-gray-200" />
+          <p className="text-sm">{trash ? 'A lixeira está vazia' : 'Nenhuma anotação aqui ainda'}</p>
         </div>
       ) : (
-        <div className="space-y-5">
-          {groups.map(group => (
-            <div key={group.label}>
-              <p className="text-xs font-medium text-gray-400 px-4 mb-1">{group.label}</p>
-              <div>
-                {group.docs.map(doc => (
-                  <DocRow
-                    key={doc.id}
-                    doc={doc}
-                    onDelete={() => setDocs(ds => ds.filter(d => d.id !== doc.id))}
-                  />
-                ))}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {list.map(d => {
+            const fp = folderPath(notes.folders, d.folder_id)
+            const card = (
+              <>
+                <div className="flex items-start gap-2 mb-2">
+                  {d.icon ? <span className="text-xl leading-none">{d.icon}</span> : <FileText className="w-5 h-5 text-gray-300 shrink-0" />}
+                  <p className="flex-1 font-semibold text-gray-800 text-[15px] leading-snug line-clamp-2">{d.title || 'Sem título'}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400 mt-auto">
+                  {!folderId && fp.length > 0 && (
+                    <span className="flex items-center gap-1"><Folder className="w-3 h-3" />{fp.map(f => f.name).join(' / ')}</span>
+                  )}
+                  {d.solicitation_number && (
+                    <span className="flex items-center gap-1 text-brand-600"><LinkIcon className="w-3 h-3" />Sol. #{d.solicitation_number}</span>
+                  )}
+                  <span>{when(trash && d.deleted_at ? d.deleted_at : d.updated_at)}{d.updater_name ? ` · ${d.updater_name.split(' ')[0]}` : ''}</span>
+                </div>
+              </>
+            )
+            return trash ? (
+              <div key={d.id} className="flex flex-col min-h-[110px] p-4 rounded-xl border border-gray-200 bg-white">
+                {card}
+                <button onClick={() => handleRestore(d)}
+                  className="mt-3 self-start flex items-center gap-1.5 text-xs font-medium text-brand-700 hover:underline">
+                  <RotateCcw className="w-3.5 h-3.5" /> Restaurar
+                </button>
               </div>
-            </div>
-          ))}
+            ) : (
+              <Link key={d.id} href={`/documentos/${d.id}`}
+                className={cn('flex flex-col min-h-[110px] p-4 rounded-xl border border-gray-200 bg-white hover:border-gray-300 hover:shadow-sm transition-all')}>
+                {card}
+              </Link>
+            )
+          })}
         </div>
       )}
     </div>
