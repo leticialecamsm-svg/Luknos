@@ -38,6 +38,7 @@ export const EMPTY_EDITS: Edits = { ov: {}, cp: [], shapes: [], dims: [], next: 
 export interface SavedState {
   v: 1
   ov: [string, M6 | null][]
+  ovg?: [M6 | null, string[]][] // mesmas alterações agrupadas por matriz (girar o desenho todo = 1 grupo)
   cp: { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }[]
   shapes: Shape[]
   dims: Dim[]
@@ -74,6 +75,17 @@ export function refitSizes(model: CadModel, ed: Edits, libDefs: Map<string, LibB
   }
 }
 
+// guardar cada objeto com a sua matriz estoura o tamanho do envio em desenhos grandes girados por inteiro
+function agruparOv(model: CadModel, ov: Edits['ov']): [M6 | null, string[]][] {
+  const g = new Map<string, [M6 | null, string[]]>()
+  for (const [i, xf] of Object.entries(ov)) {
+    const k = JSON.stringify(xf)
+    let e = g.get(k); if (!e) g.set(k, (e = [xf, []]))
+    e[1].push(model.objs[Number(i)].h)
+  }
+  return Array.from(g.values())
+}
+
 export function serializeState(model: CadModel, ed: Edits, layerVis: boolean[], libDefs: Map<string, LibBlock>, plot?: PlotInfo): SavedState {
   const used = new Set<string>()
   const cp: SavedState['cp'] = ed.cp.map(c => {
@@ -83,7 +95,8 @@ export function serializeState(model: CadModel, ed: Edits, layerVis: boolean[], 
   })
   return {
     v: 1,
-    ov: Object.entries(ed.ov).map(([i, xf]) => [model.objs[Number(i)].h, xf]),
+    ov: [],
+    ovg: agruparOv(model, ed.ov),
     cp, shapes: ed.shapes, dims: ed.dims, next: ed.next, modelos: ed.modelos,
     libs: Array.from(used).map(n => libDefs.get(n)).filter((b): b is LibBlock => !!b),
     hidden: model.layers.filter((_, i) => !layerVis[i]).map(l => l.name),
@@ -116,6 +129,7 @@ export function restoreState(base: CadModel, saved: SavedState) {
   let lost = 0
   const ov: Edits['ov'] = {}
   for (const [h, xf] of saved.ov ?? []) { const i = byHandle.get(h); if (i === undefined) lost++; else ov[i] = xf }
+  for (const [xf, hs] of saved.ovg ?? []) for (const h of hs) { const i = byHandle.get(h); if (i === undefined) lost++; else ov[i] = xf }
   const cp: Cp[] = []
   for (const c of saved.cp ?? []) {
     const src = 'lib' in c.ref ? libObj.get(c.ref.lib) : byHandle.get(c.ref.h)

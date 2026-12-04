@@ -570,9 +570,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── identificar luminárias pelo símbolo (da legenda ou da planta) ──
   const SIMB = 'Símbolo: '
   function identificar(box: [number, number, number, number]) {
-    const m = modelRef.current; if (!m) return
+    const m0 = modelRef.current; if (!m0) return
     const e0 = edRef.current
-    const pular = (i: number) => !layerVis[m.segLayer[i]] || m.segObj[i] in e0.ov || m.objs[m.segObj[i]].kind === 'LIB'
+    // procura no desenho como ele está na tela (objetos girados/movidos já no lugar)
+    const segs = Float64Array.from(m0.segs)
+    for (let i = 0; i < m0.segLayer.length; i++) {
+      const xf = e0.ov[m0.segObj[i]]; if (!xf) continue
+      const [x1, y1] = ap6(xf, segs[i * 4], segs[i * 4 + 1]), [x2, y2] = ap6(xf, segs[i * 4 + 2], segs[i * 4 + 3])
+      segs[i * 4] = x1; segs[i * 4 + 1] = y1; segs[i * 4 + 2] = x2; segs[i * 4 + 3] = y2
+    }
+    const texts = m0.texts.map(t => { const xf = e0.ov[t.obj]; if (!xf) return t; const [x, y] = ap6(xf, t.x, t.y); return { ...t, x, y } })
+    const m = { ...m0, segs, texts: texts.filter(t => e0.ov[t.obj] !== null) }
+    const pular = (i: number) => !layerVis[m.segLayer[i]] || e0.ov[m.segObj[i]] === null || m.objs[m.segObj[i]].kind === 'LIB'
     const mod = modeloDaCaixa(m, box, pular)
     if (!mod) { setAviso('Não achei desenho dentro da caixa (ou é grande demais). Faça a caixa bem justa em volta de UM símbolo.'); return }
     const achados = acharIguais(m, mod, { ignorar: box, pular })
@@ -602,8 +611,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const a of achados) {
       const r = mod.size * Math.hypot(a.xf[0], a.xf[1]) * 0.6
       for (const o of Array.from(new Set(a.segs.map(i => m2.segObj[i])))) {
-        const ob = m2.objs[o]
-        if (ob.bbox[0] >= a.cx - r && ob.bbox[2] <= a.cx + r && ob.bbox[1] >= a.cy - r && ob.bbox[3] <= a.cy + r) ov[o] = null
+        const bb = m2.objs[o].bbox, xf = e0.ov[o]
+        const cs = [[bb[0], bb[1]], [bb[2], bb[1]], [bb[2], bb[3]], [bb[0], bb[3]]].map(([x, y]) => (xf ? ap6(xf, x, y) : [x, y]))
+        if (cs.every(([x, y]) => x >= a.cx - r && x <= a.cx + r && y >= a.cy - r && y <= a.cy + r)) ov[o] = null
       }
     }
     const spec: Spec = { ...guessSpec(nome), name: nome }
