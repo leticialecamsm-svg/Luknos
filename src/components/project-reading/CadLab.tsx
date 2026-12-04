@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  Scaling, ScanSearch, MoveDiagonal, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  Scaling, ScanSearch, MoveDiagonal, Scissors, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -21,11 +21,12 @@ import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
+import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia']
@@ -512,6 +513,89 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit({ ...acc, dims, next })
     setTool('select'); setSel(novos)
     setAviso(`Distribuídas ${plano.centros.length}: ${fmtM(plano.passo * u2m)} entre elas, ${fmtM((plano.passo * u2m) / 2)} nas pontas.`)
+  }
+  // ── Aparar (trim) ────────────────────────────────────────────────────────
+  type Alvo = { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number } | null
+  // percorre tudo o que aparece na tela, já no lugar; `alvo` = de quem é o traço (null = só corta)
+  function cadaTraco(cb: (q: Seg4, alvo: Alvo, k: number) => void) {
+    const m = modelRef.current!, e0 = edRef.current
+    for (let i = 0; i < m.segLayer.length; i++) {
+      const o = m.segObj[i]
+      if (!layerVis[m.segLayer[i]] || o in e0.ov || m.objs[o].kind === 'LIB') continue
+      cb([m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3]], { t: 'o', obj: o }, i - m.objs[o].s0)
+    }
+    const inst = (obj: number, xf: M6, alvo: Alvo) => {
+      const o = m.objs[obj]; if (!o || !layerVis[o.layer]) return
+      for (let i = o.s0; i < o.s1; i++) { const [a, b] = ap6(xf, m.segs[i * 4], m.segs[i * 4 + 1]), [c, d] = ap6(xf, m.segs[i * 4 + 2], m.segs[i * 4 + 3]); cb([a, b, c, d], alvo, i - o.s0) }
+    }
+    for (const k of Object.keys(e0.ov)) { const v = e0.ov[Number(k)]; if (v) inst(Number(k), v, m.objs[Number(k)].kind === 'LIB' ? null : { t: 'o', obj: Number(k) }) }
+    for (const c of e0.cp) inst(c.src, c.xf, m.objs[c.src]?.kind === 'LIB' ? null : { t: 'c', id: c.id, obj: c.src })
+    for (const sh of e0.shapes) {
+      const pts = sh.kind === 'rect' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'ambiente' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'line' || sh.kind === 'fita' ? sh.pts : null
+      if (!pts) continue
+      const alvo: Alvo = sh.kind === 'line' || sh.kind === 'rect' ? { t: 's', id: sh.id } : null
+      for (let i = 0; i + 3 < pts.length; i += 2) cb([pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], alvo, i / 2)
+    }
+  }
+  function aparar(wx: number, wy: number) {
+    const m = modelRef.current; if (!m) return
+    const e0 = edRef.current, tol = 8 / view.current.scale
+    let hit: { q: Seg4; alvo: Alvo; k: number } | null = null, bd = tol
+    cadaTraco((q, alvo, k) => {
+      if (!alvo) return
+      if (wx < Math.min(q[0], q[2]) - bd || wx > Math.max(q[0], q[2]) + bd || wy < Math.min(q[1], q[3]) - bd || wy > Math.max(q[1], q[3]) + bd) return
+      const d = distSeg(wx, wy, q[0], q[1], q[2], q[3]); if (d < bd) { bd = d; hit = { q, alvo, k } }
+    })
+    if (!hit) { setAviso('Clique em cima do pedaço de linha que deve sumir.'); return }
+    const h: { q: Seg4; alvo: NonNullable<Alvo>; k: number } = hit
+    const q = h.q, L2 = (q[2] - q[0]) ** 2 + (q[3] - q[1]) ** 2
+    const tc = Math.max(0, Math.min(1, ((wx - q[0]) * (q[2] - q[0]) + (wy - q[1]) * (q[3] - q[1])) / (L2 || 1)))
+    const ts: number[] = []
+    cadaTraco((r, alvo, k) => {
+      if (alvo && h.alvo.t === alvo.t && k === h.k && ('id' in alvo ? alvo.id === (h.alvo as any).id : alvo.obj === (h.alvo as any).obj)) return
+      if (Math.max(r[0], r[2]) < Math.min(q[0], q[2]) || Math.min(r[0], r[2]) > Math.max(q[0], q[2]) || Math.max(r[1], r[3]) < Math.min(q[1], q[3]) || Math.min(r[1], r[3]) > Math.max(q[1], q[3])) return
+      const t = cruzamento(q, r); if (t !== null) ts.push(t)
+    })
+    const [lo, hi] = trechoAparar(ts, tc)
+    // traços do dono, já no lugar, trocando o clicado pelo que sobra dele
+    const dono: Seg4[] = []
+    let cor = '#e5e7eb'; let base: Shape | null = null
+    if (h.alvo.t === 's') {
+      const sh = e0.shapes.find(x => x.id === (h.alvo as any).id)!; base = sh; cor = sh.stroke
+      const pts = sh.kind === 'rect' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.pts
+      for (let i = 0; i + 3 < pts.length; i += 2) dono.push([pts[i], pts[i + 1], pts[i + 2], pts[i + 3]])
+    } else {
+      const ob = m.objs[h.alvo.obj]
+      if (ob.t1 > ob.t0 || ob.f1 > ob.f0) { setAviso('Esse objeto tem texto ou preenchimento — não dá pra aparar.'); return }
+      const xf: M6 | null = h.alvo.t === 'c' ? e0.cp.find(c => c.id === (h.alvo as any).id)!.xf : (e0.ov[h.alvo.obj] ?? null)
+      const i0 = ob.s0
+      cor = m.segCol[i0] ? m.palette[m.segCol[i0]] : m.layers[m.segLayer[i0]].color
+      for (let i = ob.s0; i < ob.s1; i++) {
+        let a: [number, number] = [m.segs[i * 4], m.segs[i * 4 + 1]], b: [number, number] = [m.segs[i * 4 + 2], m.segs[i * 4 + 3]]
+        if (xf) { a = ap6(xf, a[0], a[1]); b = ap6(xf, b[0], b[1]) }
+        dono.push([a[0], a[1], b[0], b[1]])
+      }
+    }
+    const em = (t: number) => [q[0] + (q[2] - q[0]) * t, q[1] + (q[3] - q[1]) * t]
+    const pedacos: Seg4[] = []
+    if (lo > 1e-9) pedacos.push([q[0], q[1], ...em(lo)] as Seg4)
+    if (hi < 1 - 1e-9) pedacos.push([...em(hi), q[2], q[3]] as Seg4)
+    const resto = [...dono.slice(0, h.k), ...pedacos, ...dono.slice(h.k + 1)]
+    // junta de novo em polilinhas onde as pontas se encostam
+    const eps = 1e-6 * (Math.sqrt(L2) || 1)
+    const cadeias: number[][] = []
+    for (const r of resto) {
+      const c = cadeias[cadeias.length - 1]
+      if (c && Math.abs(c[c.length - 2] - r[0]) < eps && Math.abs(c[c.length - 1] - r[1]) < eps) c.push(r[2], r[3]); else cadeias.push([...r])
+    }
+    let next = e0.next
+    const novas: Shape[] = cadeias.map(pts => ({ ...(base && base.kind === 'line' ? base : { stroke: cor, fill: null, dash: base?.dash }), id: next++, kind: 'line' as const, pts, fill: null }))
+    const shapes = e0.shapes.filter(x => !(h.alvo.t === 's' && x.id === (h.alvo as any).id))
+    let ov = e0.ov, cp = e0.cp
+    if (h.alvo.t === 'o') ov = { ...ov, [h.alvo.obj]: null }
+    if (h.alvo.t === 'c') cp = cp.filter(c => c.id !== (h.alvo as any).id)
+    commit({ ...e0, ov, cp, shapes: [...shapes, ...novas], next })
+    setAviso(null)
   }
   const modelaveis = (keys: string[]) => keys.filter(k => k[0] === 'o' || k[0] === 'c')
   // ── PDF ──────────────────────────────────────────────────────────────────
@@ -1945,6 +2029,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
     }
+    if (tool === 'aparar') { const { px, py, w, h } = pos(e); aparar(...toWorld(px, py, w, h)); return }
     if (tool === 'guia') {
       if (!draft.length) { setDraft([p]); return }
       const dx = p[0] - draft[0][0], dy = p[1] - draft[0][1], L = Math.hypot(dx, dy)
@@ -2237,6 +2322,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'm') setTool('medir')
       else if (k === 'k') setTool('escalar')
       else if (k === 'g') setTool('guia')
+      else if (k === 'x') setTool('aparar')
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -2372,6 +2458,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="circulo" icon={<CircleIcon className="w-3.5 h-3.5" />} label="Círculo" k="C" />
               <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" sempre />
               <TB id="fita" icon={<MoreHorizontal className="w-3.5 h-3.5" />} label="Fita" k="F" />
+              <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
               <TB id="distribuir" icon={<GripHorizontal className="w-3.5 h-3.5" />} label="Distribuir luz" k="D" />
@@ -2460,6 +2547,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'aparar' && 'Aparar: clique no pedaço de linha que deve sumir (vai até o cruzamento mais próximo de cada lado). Ctrl+Z desfaz.'}
                   {tool === 'guia' && (draft.length ? 'Clique outro ponto pra dar a direção (Shift solta o reto) — a linha atravessa o desenho todo' : 'Linha guia: clique num ponto por onde ela passa')}
                   {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
                   {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
