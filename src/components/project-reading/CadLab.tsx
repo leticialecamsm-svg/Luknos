@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  Scaling, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  Scaling, ScanSearch, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -21,10 +21,11 @@ import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
+import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar']
@@ -146,6 +147,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [centroA, setCentroA] = useState<Seg | null>(null)
   const [segHover, setSegHover] = useState<Seg | null>(null)
   // distribuir luz: pontos clicados e parâmetros
+  const [ident, setIdent] = useState<{ mod: Modelo; achados: Achado[]; nome: string; qtd: number | null } | null>(null)
   const [dist, setDist] = useState<{ pts: [number, number][]; escolhendo: boolean }>({ pts: [], escolhendo: false })
   const [distAfast, setDistAfast] = useState('50')
   const [distQtd, setDistQtd] = useState('4')
@@ -565,11 +567,61 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     else commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'ambiente', pts: m.pts!, text: name, stroke: m.color, fill: null }], next: e0.next + 1 })
   }
   const renameRoom = (r: Shape) => setRoomModal({ id: r.id, name: r.text ?? '', color: r.stroke })
+  // ── identificar luminárias pelo símbolo (da legenda ou da planta) ──
+  const SIMB = 'Símbolo: '
+  function identificar(box: [number, number, number, number]) {
+    const m = modelRef.current; if (!m) return
+    const e0 = edRef.current
+    const pular = (i: number) => !layerVis[m.segLayer[i]] || m.segObj[i] in e0.ov || m.objs[m.segObj[i]].kind === 'LIB'
+    const mod = modeloDaCaixa(m, box, pular)
+    if (!mod) { setAviso('Não achei desenho dentro da caixa (ou é grande demais). Faça a caixa bem justa em volta de UM símbolo.'); return }
+    const achados = acharIguais(m, mod, { ignorar: box, pular })
+    const d = descricaoAoLado(m, [mod.cx - mod.size / 2, mod.cy - mod.size / 2, mod.cx + mod.size / 2, mod.cy + mod.size / 2])
+    setIdent({ mod, achados, nome: d.nome, qtd: d.qtd }); setAviso(null)
+  }
+  function confirmarIdent() {
+    const m = modelRef.current; if (!m || !ident || !ident.achados.length) return
+    const { mod, achados } = ident
+    const nome = ident.nome.trim() || 'Luminária'
+    // o símbolo vira bloco no tamanho em que aparece na planta (escala mediana dos achados)
+    const esc = achados.map(a => Math.hypot(a.xf[0], a.xf[1])).sort((a, b) => a - b)[Math.floor(achados.length / 2)]
+    const cols: string[] = [], segC: number[] = [], segs: number[] = []
+    for (let k = 0; k < mod.layers.length; k++) {
+      const c = m.layers[mod.layers[k]].color; let ci = cols.indexOf(c); if (ci < 0) { cols.push(c); ci = cols.length - 1 }
+      segs.push(...mod.segs.slice(k * 4, k * 4 + 4).map(v => v * esc)); segC.push(ci)
+    }
+    const h = (mod.size * esc) / 2
+    let nomeBloco = SIMB + nome.slice(0, 50), n = 2
+    while (libDefs.current.has(nomeBloco)) nomeBloco = `${SIMB}${nome.slice(0, 46)} (${n++})`
+    const bloco: LibBlock = { name: nomeBloco, unitToMeters: m.unitToMeters, cols, segs, segC, texts: [], fills: [], bbox: [-h, -h, h, h] }
+    const obj = ensureObj(bloco)
+    const m2 = modelRef.current!
+    const e0 = edRef.current
+    const ov = { ...e0.ov }
+    // apaga as linhas soltas de cada achado (só objetos que estão inteiros dentro dele)
+    for (const a of achados) {
+      const r = mod.size * Math.hypot(a.xf[0], a.xf[1]) * 0.6
+      for (const o of Array.from(new Set(a.segs.map(i => m2.segObj[i])))) {
+        const ob = m2.objs[o]
+        if (ob.bbox[0] >= a.cx - r && ob.bbox[2] <= a.cx + r && ob.bbox[1] >= a.cy - r && ob.bbox[3] <= a.cy + r) ov[o] = null
+      }
+    }
+    const spec: Spec = { ...guessSpec(nome), name: nome }
+    let next = e0.next
+    const cp = [...e0.cp]
+    for (const a of achados) { const s = Math.hypot(a.xf[0], a.xf[1]) || 1; cp.push({ id: next++, src: obj, xf: [a.xf[0] / s, a.xf[1] / s, a.xf[2] / s, a.xf[3] / s, a.cx, a.cy], spec }) }
+    commit({ ...e0, ov, cp, next })
+    setAviso(`${achados.length} "${nome}" viraram luminárias na legenda. Dá pra conferir e trocar as especificações clicando nelas.`)
+    setIdent(null)
+  }
+
   // troca manual da unidade: blocos voltam ao tamanho real e as medidas acompanham
   function trocarUnidade(v: number, nome?: string) {
     const m = modelRef.current
     if (!m || !(v > 0) || v === m.unitToMeters) return
     const next = { ...m, unitToMeters: v, unitName: nome ?? unitName(v), unitKnown: true }
+    // símbolos achados no desenho acompanham o desenho (não são peças de tamanho real)
+    libDefs.current.forEach((d, k) => { if (k.startsWith(SIMB)) libDefs.current.set(k, { ...d, unitToMeters: v }) })
     modelRef.current = next; setModel(next); setPlacing(null); setTool('select'); setPlaceScale('1')
     commit(refitSizes(next, edRef.current, libDefs.current, m.unitToMeters))
   }
@@ -1542,6 +1594,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       drawInst(placing.obj, matrizDeColocacao(cur), false, placing.spec.color || undefined)
       ctx.globalAlpha = 1
     }
+    if (ident && tool === 'identificar') {
+      ctx.strokeStyle = '#f97316'; ctx.lineWidth = 2
+      for (const a of ident.achados) {
+        const [x, y] = toScreen(a.cx, a.cy, w, h)
+        const r = Math.max(8, (ident.mod.size * Math.hypot(a.xf[0], a.xf[1]) * scale) * 0.75)
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke()
+      }
+      const [x0, y0] = toScreen(ident.mod.cx - ident.mod.size / 2, ident.mod.cy + ident.mod.size / 2, w, h)
+      ctx.setLineDash([4, 3]); ctx.strokeRect(x0, y0, ident.mod.size * scale, ident.mod.size * scale); ctx.setLineDash([])
+    }
     if (box) { ctx.strokeStyle = SEL; ctx.fillStyle = 'rgba(56,189,248,0.12)'; ctx.lineWidth = 1; ctx.setLineDash(box.x1 < box.x0 ? [5, 4] : []); ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); ctx.strokeRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0); ctx.setLineDash([]) }
     if (selBlock) {
       ctx.strokeStyle = '#d946ef'; ctx.fillStyle = 'rgba(217,70,239,0.25)'; ctx.lineWidth = 2
@@ -1659,7 +1721,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { px, py, w, h } = pos(e)
     if (e.button === 1 || (e.button === 0 && tool === 'pan')) { gesture.current = { type: 'pan', x: px, y: py, cx: view.current.cx, cy: view.current.cy }; return }
     if (e.button === 0 && tool === 'perfil' && !draft.length) { arrasto.current = { px, py, p: mirar(...toWorld(px, py, w, h), e.shiftKey).p }; return }
-    if (e.button === 0 && tool === 'plotar') { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
+    if (e.button === 0 && (tool === 'plotar' || tool === 'identificar')) { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
     if (e.button !== 0 || tool !== 'select') return
     const [wx, wy] = toWorld(px, py, w, h)
     if (selRef.current.length === 1) { // alça do perfil/fita selecionado tem prioridade
@@ -1777,6 +1839,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
+    if (g.type === 'box' && tool === 'identificar') {
+      setBox(null)
+      if (!box || !wrapRef.current || Math.abs(box.x1 - box.x0) < 4 || Math.abs(box.y1 - box.y0) < 4) return
+      const cw = wrapRef.current.clientWidth, ch = wrapRef.current.clientHeight
+      const [ax, ay] = toWorld(Math.min(box.x0, box.x1), Math.max(box.y0, box.y1), cw, ch)
+      const [bx, by] = toWorld(Math.max(box.x0, box.x1), Math.min(box.y0, box.y1), cw, ch)
+      identificar([ax, ay, bx, by])
+      return
+    }
     if (g.type === 'box' && tool === 'plotar') {
       setBox(null)
       if (!box || !wrapRef.current || Math.abs(box.x1 - box.x0) < 8 || Math.abs(box.y1 - box.y0) < 8) return
@@ -1833,7 +1904,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setDraft(tool === 'linha' ? [p] : []) // a linha continua do último ponto; Esc / botão direito termina
   }
   function onClick(e: React.MouseEvent) {
-    if (tool === 'select' || tool === 'pan' || tool === 'plotar') return
+    if (tool === 'select' || tool === 'pan' || tool === 'plotar' || tool === 'identificar') return
     if (textEditRef.current) return // o campo de texto está aberto (o blur confirma)
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
@@ -1921,7 +1992,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setDraft([]); if (tool !== 'inserir') setPlacing(null)
     limparReferencias(); setMedidas({ a: '', b: '' })
     if (tool !== 'perfil' && tool !== 'fita') modeloTape.current = null
-    setCentroA(null); setSegHover(null); setDist({ pts: [], escolhendo: false }); if (tool === 'centro' || tool === 'distribuir') setAviso(null)
+    setCentroA(null); setSegHover(null); setIdent(null); setDist({ pts: [], escolhendo: false }); if (tool === 'centro' || tool === 'distribuir') setAviso(null)
     // texto novo nasce legível no zoom atual (~14 px de altura); dá pra ajustar no campo "Texto"
     if ((tool === 'texto' || tool === 'seta') && model) setTextH(String(Number(((14 / view.current.scale) * model.unitToMeters).toPrecision(2))))
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2130,6 +2201,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'h') setTool('pan')
       else if (k === 'm') setTool('medir')
       else if (k === 'k') setTool('escalar')
+      else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
       else if (k === 'c') setTool('circulo')
@@ -2257,6 +2329,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="ambiente" icon={<Shapes className="w-3.5 h-3.5" />} label="Ambiente" k="N" />
               <TB id="medir" icon={<Ruler className="w-3.5 h-3.5" />} label="Cota" k="M" />
               <TB id="escalar" icon={<Scaling className="w-3.5 h-3.5" />} label="Escalar" k="K" />
+              <TB id="identificar" icon={<ScanSearch className="w-3.5 h-3.5" />} label="Achar luminárias" k="I" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <TB id="linha" icon={<Minus className="w-3.5 h-3.5 -rotate-45" />} label="Linha" k="L" />
               <TB id="retangulo" icon={<Square className="w-3.5 h-3.5" />} label="Retângulo" k="R" />
@@ -2349,6 +2422,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'texto' && 'Clique onde o texto começa e digite (Enter confirma). Duplo clique num texto edita.'}
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
+                  {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
                   {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
                   {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
                 </div>
@@ -2369,6 +2443,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <button type="button" onClick={() => { commit({ ...ed, shapes: ed.shapes.map(x => (x.id === roomModal.id ? { ...x, rotulo: undefined } : x)) }); setRoomModal(null) }} className="w-full text-[11px] text-brand-600 underline">Voltar o nome pro centro</button>
                     )}
                   </form>
+                </div>
+              )}
+              {tool === 'identificar' && ident && (
+                <div className="absolute right-2 top-2 z-10 w-72 space-y-2 text-xs bg-white border border-gray-200 rounded-xl shadow-xl p-3 text-gray-600 cursor-default" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                  <p className="font-bold text-navy">Achei {ident.achados.length} na planta{ident.qtd != null && <span className={cn('font-normal ml-1', ident.qtd === ident.achados.length ? 'text-green-600' : 'text-amber-600')}>(legenda diz {ident.qtd})</span>}</p>
+                  <p className="text-[11px] text-gray-500">Marcados com círculo laranja. Confira antes de confirmar.</p>
+                  <label className="block">Nome / descrição
+                    <textarea value={ident.nome} onChange={e => setIdent({ ...ident, nome: e.target.value })} onKeyDown={e => e.stopPropagation()} rows={3} className="mt-0.5 w-full text-xs border border-gray-200 rounded px-1.5 py-1" />
+                  </label>
+                  <button onClick={confirmarIdent} disabled={!ident.achados.length} className="w-full font-medium bg-brand-600 text-white rounded-lg py-1.5 disabled:opacity-40">Transformar em luminárias</button>
+                  <button onClick={() => setIdent(null)} className="w-full border border-gray-200 rounded-lg py-1 hover:bg-gray-50">Cancelar / outro símbolo</button>
                 </div>
               )}
               {tool === 'distribuir' && dist.pts.length === 3 && !dist.escolhendo && (() => {

@@ -113,6 +113,13 @@ export async function lerPaginaPdf(pdfjs: any, page: any): Promise<PdfPagina> {
     const h = Math.hypot(c, d); if (!h) continue
     textos.push({ x: e, y: f, h, rot: (Math.atan2(b, a) * 180) / Math.PI, text: s })
   }
+  // página girada no PDF (/Rotate): gira o desenho pra ficar como aparece na tela
+  const R = ((page.rotate ?? 0) % 360 + 360) % 360
+  if (R) {
+    const f = (-R * Math.PI) / 180, c = Math.round(Math.cos(f)), sn = Math.round(Math.sin(f))
+    for (const t of tracos) for (let i = 0; i < t.pts.length; i += 2) { const x = t.pts[i], y = t.pts[i + 1]; t.pts[i] = c * x - sn * y; t.pts[i + 1] = sn * x + c * y }
+    for (const t of textos) { const x = t.x, y = t.y; t.x = c * x - sn * y; t.y = sn * x + c * y; t.rot -= R }
+  }
   return { tracos, textos }
 }
 
@@ -131,7 +138,8 @@ export function paginaParaDxf(p: PdfPagina, k = PDF_ESCALA_INICIAL): string {
     ent.push(`0\nPOLYLINE\n8\n${L}\n66\n1\n70\n${t.fechado ? 1 : 0}\n${v.join('\n')}\n0\nSEQEND\n8\n${L}`)
   }
   for (const t of p.textos) {
-    const txt = t.text.replace(/[\r\n]+/g, ' ')
+    // acentos: \U+XXXX é o jeito que o DXF R12 entende sem depender da página de código
+    const txt = t.text.replace(/[\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, ch => '\\U+' + ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0'))
     ent.push(`0\nTEXT\n8\nPDF-TEXTO\n10\n${n(t.x)}\n20\n${n(t.y)}\n40\n${n(t.h * 0.8)}\n1\n${txt}${t.rot ? `\n50\n${t.rot.toFixed(3)}` : ''}`)
   }
   const layers = Array.from(camadas.entries()).map(([c, nm]) => `0\nLAYER\n2\n${nm}\n70\n0\n62\n${c}\n6\nCONTINUOUS`)
