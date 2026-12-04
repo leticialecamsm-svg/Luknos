@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  Scaling, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -20,13 +20,14 @@ import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
+import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir']
-const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar']
+const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
 const mul6 = (p: M6, q: M6): M6 => [
@@ -565,10 +566,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const renameRoom = (r: Shape) => setRoomModal({ id: r.id, name: r.text ?? '', color: r.stroke })
   // troca manual da unidade: blocos voltam ao tamanho real e as medidas acompanham
-  function trocarUnidade(v: number) {
+  function trocarUnidade(v: number, nome?: string) {
     const m = modelRef.current
-    if (!m || v === m.unitToMeters) return
-    const next = { ...m, unitToMeters: v, unitName: unitName(v), unitKnown: true }
+    if (!m || !(v > 0) || v === m.unitToMeters) return
+    const next = { ...m, unitToMeters: v, unitName: nome ?? unitName(v), unitKnown: true }
     modelRef.current = next; setModel(next); setPlacing(null); setTool('select'); setPlaceScale('1')
     commit(refitSizes(next, edRef.current, libDefs.current, m.unitToMeters))
   }
@@ -911,6 +912,24 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     asLoaded.current = { ed: edits, vis, plot: info }
     needFit.current = true
     setEd(edits); setLayerVis(vis); setModel(m)
+  }
+
+  // PDF vetorial (plotado do AutoCAD/Revit) vira DXF aqui mesmo e abre como desenho normal
+  async function abrirArquivo(file: File) {
+    if (!/\.pdf$/i.test(file.name)) return handleFile(file)
+    setError(null); setLoading(true); setFileName(file.name)
+    try {
+      let r = await pdfParaDxf(file, 1)
+      if (r.paginas > 1) {
+        const pg = Number(window.prompt(`O PDF tem ${r.paginas} páginas. Qual abrir?`, '1'))
+        if (!(pg >= 1)) { setLoading(false); return }
+        if (pg !== 1) r = await pdfParaDxf(file, pg)
+      }
+      await handleFile(r.dxf)
+      setAviso(`PDF convertido: ${r.tracos.toLocaleString('pt-BR')} traços e ${r.textos} textos. A escala é aproximada — use "Escalar" (tecla K) numa medida conhecida pra acertar.`)
+    } catch (e: any) {
+      setError(e?.message ?? 'Não consegui ler o PDF.'); setLoading(false)
+    }
   }
 
   async function handleFile(file: File) {
@@ -1507,6 +1526,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (tool === 'seta') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
       if (tool === 'retangulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.strokeRect(x1, y1, x2 - x1, y2 - y1) })
       if (tool === 'circulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h); ctx.beginPath(); ctx.arc(x1, y1, Math.hypot(cur[0] - draft[0][0], cur[1] - draft[0][1]) * scale, 0, Math.PI * 2); ctx.stroke() })
+      if (tool === 'escalar') drawDim({ id: 0, ax: draft[0][0], ay: draft[0][1], bx: cur[0], by: cur[1], off: 0 }, '#f97316', 1.25)
       if (tool === 'medir') {
         if (draft.length === 1) drawDim({ id: 0, ax: draft[0][0], ay: draft[0][1], bx: cur[0], by: cur[1], off: 0 }, '#fbbf24', 1.25)
         else {
@@ -1874,6 +1894,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (tool === 'linha' || tool === 'retangulo' || tool === 'circulo') {
       if (!draft.length) { setMedidas({ a: '', b: '' }); setDraft([p]); return }
       criarForma(comMedida(p))
+    } else if (tool === 'escalar') {
+      if (!draft.length) { setDraft([p]); return }
+      const d = Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]); if (d < 1e-9) return
+      const m = modelRef.current; if (!m) return
+      const atual = (d * m.unitToMeters).toFixed(3).replace('.', ',')
+      const r = window.prompt(`Medida real entre os dois pontos, em metros (hoje mede ${atual} m):`, atual)
+      setDraft([])
+      const real = r ? Number(r.replace(',', '.')) : NaN
+      if (!(real > 0)) return
+      trocarUnidade((real / d), 'escala calibrada')
+      setAviso(`Desenho escalado: os dois pontos agora medem ${real.toString().replace('.', ',')} m. Todas as medidas acompanharam.`)
+      setTool('select')
     } else if (tool === 'medir') {
       if (draft.length < 2) { if (draft.length === 1 && Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) < 1e-9) return; setDraft([...draft, p]); return }
       const d: Dim = { id: e0.next, ax: draft[0][0], ay: draft[0][1], bx: draft[1][0], by: draft[1][1], off: 0 }
@@ -2097,6 +2129,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
       else if (k === 'm') setTool('medir')
+      else if (k === 'k') setTool('escalar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
       else if (k === 'c') setTool('circulo')
@@ -2156,10 +2189,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       </div>{acesso}</div>)}
 
       {!drawing && <label className="flex items-center gap-3 border-2 border-dashed border-surface-border hover:border-brand-400 rounded-card px-4 py-3 cursor-pointer bg-gradient-card shadow-card">
-        <input type="file" accept=".dwg,.dxf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
+        <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) abrirArquivo(f); e.target.value = '' }} />
         {loading ? <Loader2 className="w-5 h-5 text-brand-500 animate-spin" /> : <Upload className="w-5 h-5 text-navy-muted/60" />}
         <span className="text-sm font-medium text-navy-muted">
-          {loading ? 'Lendo o desenho (arquivos grandes levam alguns segundos)...' : fileName ? `${fileName} — clique pra trocar o arquivo` : 'Clique pra escolher um arquivo .dwg ou .dxf'}
+          {loading ? 'Lendo o desenho (arquivos grandes levam alguns segundos)...' : fileName ? `${fileName} — clique pra trocar o arquivo` : 'Clique pra escolher um arquivo .dwg, .dxf ou PDF (de AutoCAD)'}
         </span>
       </label>}
       {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
@@ -2180,7 +2213,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           )}
           {saveStatus?.kind === 'erro' && drawing.id && <button onClick={() => flushSave()} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1">Tentar de novo</button>}
           <label title={fileName ? `${fileName} — abrir outro arquivo .dwg/.dxf` : 'Abrir outro arquivo .dwg/.dxf'} className={cn('flex items-center gap-1 text-xs text-navy-muted hover:text-navy cursor-pointer', !saveStatus && 'ml-auto')}>
-            <input type="file" accept=".dwg,.dxf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) handleFile(f); e.target.value = '' }} />
+            <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) abrirArquivo(f); e.target.value = '' }} />
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Abrir outro
           </label>
           {acesso}
@@ -2223,6 +2256,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="pan" icon={<Hand className="w-3.5 h-3.5" />} label="Pan" k="H" />
               <TB id="ambiente" icon={<Shapes className="w-3.5 h-3.5" />} label="Ambiente" k="N" />
               <TB id="medir" icon={<Ruler className="w-3.5 h-3.5" />} label="Cota" k="M" />
+              <TB id="escalar" icon={<Scaling className="w-3.5 h-3.5" />} label="Escalar" k="K" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <TB id="linha" icon={<Minus className="w-3.5 h-3.5 -rotate-45" />} label="Linha" k="L" />
               <TB id="retangulo" icon={<Square className="w-3.5 h-3.5" />} label="Retângulo" k="R" />
@@ -2315,6 +2349,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'texto' && 'Clique onde o texto começa e digite (Enter confirma). Duplo clique num texto edita.'}
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
+                  {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
                   {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
                 </div>
               )}

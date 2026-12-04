@@ -103,7 +103,7 @@ export function atualizarBlocos(saved: SavedState, atuais: Map<string, LibBlock>
 
 export function restoreState(base: CadModel, saved: SavedState) {
   const unit = saved.unit ?? base.unitToMeters
-  let model: CadModel = unit === base.unitToMeters ? base : { ...base, unitToMeters: unit, unitName: unitName(unit) }
+  let model: CadModel = unit === base.unitToMeters ? base : { ...base, unitToMeters: unit, unitName: unitName(unit) === 'unidades' ? 'escala calibrada' : unitName(unit) }
   const libObj = new Map<string, number>()
   const libDefs = new Map<string, LibBlock>()
   for (const b of saved.libs ?? []) {
