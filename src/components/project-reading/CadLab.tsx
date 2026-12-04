@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  Scaling, ScanSearch, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  Scaling, ScanSearch, MoveDiagonal, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -25,10 +25,10 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar']
-const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia']
+const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
 const mul6 = (p: M6, q: M6): M6 => [
@@ -1585,6 +1585,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const [x, y] = toScreen(end[0], end[1], w, h); ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(fmtM(Math.hypot(end[0] - draft[0][0], end[1] - draft[0][1]) * model.unitToMeters), x + 8, y - 8)
       })
       if (tool === 'ambiente') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); if (draft.length > 1) ctx.closePath(); ctx.stroke(); const [fx, fy] = toScreen(draft[0][0], draft[0][1], w, h); ctx.strokeRect(fx - 6, fy - 6, 12, 12) })
+      if (tool === 'guia') guide(() => {
+        const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h)
+        const L = Math.hypot(x2 - x1, y2 - y1) || 1, k = 1e4 / L
+        ctx.beginPath(); ctx.moveTo(x1 - (x2 - x1) * k, y1 - (y2 - y1) * k); ctx.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k); ctx.stroke()
+      })
       if (tool === 'seta') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
       if (tool === 'retangulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.strokeRect(x1, y1, x2 - x1, y2 - y1) })
       if (tool === 'circulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h); ctx.beginPath(); ctx.arc(x1, y1, Math.hypot(cur[0] - draft[0][0], cur[1] - draft[0][1]) * scale, 0, Math.PI * 2); ctx.stroke() })
@@ -1927,11 +1932,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const seg = pickSegment(...toWorld(px, py, w, h))
       if (!seg) { setAviso('Clique em cima de uma linha.'); return }
       if (!centroA) { setCentroA(seg); setAviso(null); return }
-      const c = centerline(centroA, seg)
+      const c0 = centerline(centroA, seg)
       setCentroA(null)
+      // estica 3 m pra cada lado (a linha só do trecho das paredes ficava curta demais)
+      let c = c0
+      if (c0 && modelRef.current) {
+        const L = Math.hypot(c0[2] - c0[0], c0[3] - c0[1]), ex = 3 / modelRef.current.unitToMeters
+        const ux = (c0[2] - c0[0]) / L, uy = (c0[3] - c0[1]) / L
+        c = [c0[0] - ux * ex, c0[1] - uy * ex, c0[2] + ux * ex, c0[3] + uy * ex]
+      }
       if (!c) { setAviso('Não deu pra criar a linha central com essas duas linhas.'); return }
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
+    }
+    if (tool === 'guia') {
+      if (!draft.length) { setDraft([p]); return }
+      const dx = p[0] - draft[0][0], dy = p[1] - draft[0][1], L = Math.hypot(dx, dy)
+      if (L < 1e-9) return
+      // "infinita": atravessa o desenho todo com folga pros dois lados
+      const m = modelRef.current!
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
+      for (let i = 0; i < m.segs.length; i += 2) { const x = m.segs[i], y = m.segs[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+      const ext = Math.max(Math.hypot(x1 - x0, y1 - y0), 50 / m.unitToMeters)
+      const ux = dx / L, uy = dy / L, [ax, ay] = draft[0]
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [ax - ux * ext, ay - uy * ext, ax + ux * ext, ay + uy * ext], stroke: '#22d3ee', fill: null, dash: true }], next: e0.next + 1 })
+      setDraft([]); return
     }
     if (tool === 'distribuir') {
       if (dist.escolhendo) {
@@ -2211,6 +2236,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'h') setTool('pan')
       else if (k === 'm') setTool('medir')
       else if (k === 'k') setTool('escalar')
+      else if (k === 'g') setTool('guia')
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -2346,6 +2372,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="circulo" icon={<CircleIcon className="w-3.5 h-3.5" />} label="Círculo" k="C" />
               <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" sempre />
               <TB id="fita" icon={<MoreHorizontal className="w-3.5 h-3.5" />} label="Fita" k="F" />
+              <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
               <TB id="distribuir" icon={<GripHorizontal className="w-3.5 h-3.5" />} label="Distribuir luz" k="D" />
               <TB id="texto" icon={<TypeIcon className="w-3.5 h-3.5" />} label="Texto" k="T" />
@@ -2433,6 +2460,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'guia' && (draft.length ? 'Clique outro ponto pra dar a direção (Shift solta o reto) — a linha atravessa o desenho todo' : 'Linha guia: clique num ponto por onde ela passa')}
                   {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
                   {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
                 </div>
