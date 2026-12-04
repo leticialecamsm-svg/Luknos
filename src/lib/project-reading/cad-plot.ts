@@ -307,7 +307,7 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   const baseTit = L.lateral ? FRAME.banda - 22 : L.regiao.y + L.regiao.h + 8
   text('PLANTA DE LUMINÁRIAS', FRAME.x1 - 6, baseTit, 6.5, { align: 'right' })
   text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
-  text(`ESCALA ______________ ${L.rotuloEscala}`, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' })
+  if (info.escala) text(`ESCALA ${L.rotuloEscala}`, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' }) // "ajustada" não aparece
 
   // legenda
   if (L.tabelas) {
