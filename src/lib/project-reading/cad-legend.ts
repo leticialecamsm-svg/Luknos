@@ -4,13 +4,14 @@ import type { CadModel } from './cad'
 import type { Edits, Shape, Spec } from './cad-state'
 import { tapeMeters } from './cad-tape'
 import { roomAt, midOfPath } from './cad-rooms'
+import { pontoEm, comprimento, TRILHO_NOME } from './cad-trilho'
 
 export const MONTAGENS = ['', 'Embutir', 'Sobrepor', 'Pendente', 'Arandela', 'Trilho']
 export const CORES_LUZ = ['', '2400K', '2700K', '3000K', '4000K', '5000K', '6500K', 'RGB']
 
 export interface Item {
   key: string
-  kind: 'bloco' | 'perfil' | 'fita' | 'fonte'
+  kind: 'bloco' | 'perfil' | 'fita' | 'fonte' | 'trilho' | 'peca' // peca: spot/linear no trilho (block = tipo)
   block?: string
   name: string
   mounting: string
@@ -75,6 +76,13 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number): 
         color: s.stroke, tapeColor: s.kind === 'perfil' ? s.tapeColor : undefined,
         tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined,
       }, 's' + s.id, midOfPath(s.pts), sp?.rooms, tapeMeters(s, unitToMeters))
+    } else if (s.kind === 'trilho') {
+      const sp = s.spec
+      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
+      for (const it of s.itens ?? []) {
+        const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
+        add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '' }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
+      }
     } else if (s.kind === 'fonte') {
       const sp = s.spec
       // fonte guardada fora dos ambientes conta no ambiente da fita que ela alimenta
@@ -84,11 +92,11 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number): 
     }
   }
   rooms.forEach((set, key) => { map.get(key)!.rooms = Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).join(', ') })
-  const ordem = { bloco: 0, perfil: 1, fita: 2, fonte: 3 }
+  const ordem = { bloco: 0, peca: 1, trilho: 2, perfil: 3, fita: 4, fonte: 5 }
   return Array.from(map.values()).sort((a, b) => ordem[a.kind] - ordem[b.kind] || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
 }
 
-export const qtyLabel = (it: Item) => (it.kind === 'perfil' || it.kind === 'fita' ? `${br(it.meters)} m (${it.qty} pç)` : `${it.qty} un`)
+export const qtyLabel = (it: Item) => (it.kind === 'perfil' || it.kind === 'fita' || it.kind === 'trilho' ? `${br(it.meters)} m (${it.qty} pç)` : `${it.qty} un`)
 
 // o nome digitado vale; o do bloco original e a espessura do perfil não aparecem.
 // Na fonte, potência e tensão vão junto do nome ("Fonte 18w 12v").

@@ -1,4 +1,4 @@
-import type { TrilhoItem } from './cad-trilho'
+import type { TrilhoItem, TrilhoTipo } from './cad-trilho'
 // Estado editável do laboratório CAD e sua forma salva.
 // Os objetos do arquivo são referenciados pelo "handle" do CAD (estável), e não
 // pela posição na lista — assim um desenho salvo continua certo mesmo se o
@@ -24,6 +24,7 @@ export interface Shape {
   metros?: number // fita/perfil: metragem informada à mão (quando o desenho não mostra tudo)
   link?: number // fonte: id da fita/perfil que ela alimenta
   uniao?: number // perfis/fitas unidos: id do primeiro; a fita é uma só e a fonte liga nele
+  specs?: Partial<Record<TrilhoTipo, Spec>> // trilho: especificação de cada tipo de peça (nome, potência, facho...)
   itens?: TrilhoItem[] // trilho: spots/lineares que correm nele
   rotulo?: [number, number] // ambiente: onde o nome foi arrastado (padrão: no centro)
 }

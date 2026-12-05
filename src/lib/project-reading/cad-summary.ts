@@ -11,7 +11,7 @@ const br = (n: number) => n.toFixed(2).replace('.', ',')
 export const SEM_AMBIENTE = 'Sem ambiente marcado'
 
 function linha(it: Item, qty: number, meters: number): LinhaResumo {
-  const trecho = it.kind === 'perfil' || it.kind === 'fita'
+  const trecho = it.kind === 'perfil' || it.kind === 'fita' || it.kind === 'trilho'
   const pecas = trecho ? `${qty} ${qty === 1 ? 'peça' : 'peças'}` : ''
   return {
     qtd: trecho ? br(meters) : String(qty), un: trecho ? 'm' : 'un',

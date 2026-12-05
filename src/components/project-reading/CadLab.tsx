@@ -164,6 +164,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [aviso, setAviso] = useState<string | null>(null)
   // trilho
   const [trilhoQtd, setTrilhoQtd] = useState('3')
+  const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
   // perfil + fita
   const [perfilCm, setPerfilCm] = useState('3') // espessura
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
@@ -786,7 +787,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (it.kind === 'perfil') { setPerfilCm(String(Number(((s.w ?? 0) * m.unitToMeters * 100).toFixed(2)))); setPerfilCor(s.stroke); setFitaCor(s.tapeColor ?? fitaCor); setPerfilM('') }
       else setFitaCor(s.stroke)
       setSel([]); setDraft([]); setTool(it.kind)
-    }
+    } else if (it.kind === 'trilho' || it.kind === 'peca') { setSel([it.keys[0]]); setTool('select') }
   }
   function abrirTrazer() {
     setTrazer({ marcados: [] })
@@ -1409,6 +1410,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       const [a, b] = toScreen(mx - sw / 2, mid, w, h), [c] = toScreen(mx + sw / 2, mid, w, h)
       const th = Math.max(4 * ui, sh2 * 0.6 * view.current.scale)
+      if (it.kind === 'trilho') { ctx.strokeStyle = it.color || '#1f2937'; ctx.lineWidth = Math.max(3 * ui, th * 0.5); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke(); return }
+      if (it.kind === 'peca') {
+        const xm = (a + c) / 2
+        ctx.strokeStyle = '#1f2937'; ctx.lineWidth = Math.max(2 * ui, th * 0.25); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke()
+        ctx.lineWidth = 1.2 * ui; ctx.strokeStyle = '#111827'
+        if (it.block === 'spot') { ctx.beginPath(); ctx.arc(xm, b, th * 0.55, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.stroke() }
+        else { const L = (c - a) * (it.block === 'difusa' ? 0.6 : 0.4); ctx.fillStyle = it.block === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fillRect(xm - L / 2, b - th * 0.4, L, th * 0.8); ctx.strokeRect(xm - L / 2, b - th * 0.4, L, th * 0.8) }
+        return
+      }
       ctx.strokeStyle = it.color; ctx.lineWidth = 1.5
       if (it.kind === 'perfil') { ctx.globalAlpha = 0.5; ctx.fillStyle = it.color; ctx.fillRect(a, b - th / 2, c - a, th); ctx.globalAlpha = 1 }
       if (it.kind === 'perfil' || it.kind === 'fonte') ctx.strokeRect(a, b - th / 2, c - a, th)
@@ -1453,6 +1463,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
         ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
         if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+      }
+    }
+    if (printing ? plot.luz : verLuz) { // facho dos spots/lineares do trilho
+      for (const s of ed.shapes) {
+        if (s.kind !== 'trilho' || !s.itens?.length || !s.specs) continue
+        for (const it of s.itens) {
+          const l = s.specs[it.t]?.luz; if (!l || !(l.ies || l.fluxo)) continue
+          const f = fachoDe(l); if (!(f.e0 > 0)) continue
+          const q = pontoEm(s.pts, it.f)
+          const [sx, sy] = toScreen(q.x, q.y, w, h)
+          const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
+          if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
+          const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R)
+          for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${(0.5 * Math.min(1, lux(l, (f.r10 * 1.15 * k) / 10, f.curva) / LUX_CHEIO)).toFixed(3)})`)
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill()
+          const r50 = (f.r50 / model.unitToMeters) * scale
+          ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
+          ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
+          if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+        }
       }
     }
     // 4) movidos e cópias
@@ -2932,6 +2962,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <button onClick={() => patchTrilho(t.id, () => [])} className="text-[11px] px-2 py-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50">Tirar todos</button>
                     </div>
                   </>)}
+                  <div className="flex gap-1.5 flex-wrap items-center text-[11px]">
+                    <span className="text-gray-500">Especificar:</span>
+                    {(['trilho', ...conta.map(([k]) => k)] as (TrilhoTipo | 'trilho')[]).map(k => (
+                      <button key={k} onClick={() => setTrilhoEsp(trilhoEsp === k ? null : k)} className={`px-2 py-0.5 rounded border ${trilhoEsp === k ? 'border-brand-400 bg-brand-50 text-brand-700' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        {k === 'trilho' ? 'Trilho' : k === 'spot' ? 'Spot' : k === 'difusa' ? 'Difusa' : 'Pontual'}{(k === 'trilho' ? t.spec : t.specs?.[k])?.luz ? ' 💡' : ''}
+                      </button>
+                    ))}
+                  </div>
+                  {trilhoEsp && (trilhoEsp === 'trilho' || its.some(i => i.t === trilhoEsp)) && (
+                    <div className="border-t border-gray-100 pt-2">
+                      <p className="text-[10px] text-gray-500 mb-1">{trilhoEsp === 'trilho' ? 'O trilho (vai na legenda em metros)' : `Vale pra todos os ${TRILHO_NOME[trilhoEsp].toLowerCase()} deste trilho — o facho aparece em cada um`}</p>
+                      <CadSpecFields key={t.id + trilhoEsp} showPower={trilhoEsp !== 'trilho'}
+                        value={(trilhoEsp === 'trilho' ? t.spec : t.specs?.[trilhoEsp]) ?? { name: trilhoEsp === 'trilho' ? 'Trilho eletrificado' : TRILHO_NOME[trilhoEsp], mounting: trilhoEsp === 'trilho' ? 'Sobrepor' : 'Trilho', power: '', light: '', color: '' }}
+                        onChange={v => patchShape(t.id, x => (trilhoEsp === 'trilho' ? { ...x, spec: v } : { ...x, specs: { ...x.specs, [trilhoEsp]: v } }))} />
+                    </div>
+                  )}
                   <p className="text-[10px] text-gray-400">No desenho: arraste cada spot/luminária — ela corre por dentro do trilho, virando as esquinas. Os quadrados azuis mudam o formato do trilho.</p>
                 </div>
               )
