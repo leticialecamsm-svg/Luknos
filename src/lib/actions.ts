@@ -868,10 +868,35 @@ export async function closeSale(quoteId: string, data: {
     }
   }
 
+  // Sincroniza quote_owners com os responsáveis das etapas orçamento/negociacao
+  // da solicitação, igual ao que changeQuoteTemperature faz. Sem isso, a venda
+  // não aparece no dashboard de comissões dos vendedores envolvidos.
+  const admin = createAdminClient()
+  {
+    const { data: qRow } = await admin.from('quotes').select('solicitation_id').eq('id', quoteId).maybeSingle()
+    if (qRow?.solicitation_id) {
+      const { data: stageResps } = await admin
+        .from('solicitation_stage_responsibles')
+        .select('user_id, stage')
+        .eq('solicitation_id', qRow.solicitation_id)
+        .in('stage', ['orcamento', 'negociacao'])
+      if (stageResps && stageResps.length > 0) {
+        const orcamentoIds = new Set<string>(stageResps.filter((r: any) => r.stage === 'orcamento').map((r: any) => r.user_id as string))
+        const allIdsList = Array.from(new Set<string>(stageResps.map((r: any) => r.user_id as string)))
+        const owners = allIdsList.map((uid) => ({
+          quote_id: quoteId,
+          user_id: uid,
+          role: orcamentoIds.has(uid) ? 'primary' : 'collaborator',
+        }))
+        await admin.from('quote_owners').delete().eq('quote_id', quoteId)
+        await admin.from('quote_owners').insert(owners)
+      }
+    }
+  }
+
   // Cria comissão pra cada parceiro do orçamento. Se a comissão foi dividida
   // (quote_partners tem registros), usa a taxa que cada um ficou — senão cai no
   // comportamento de sempre: parceiro único (architect_id) com sua taxa padrão.
-  const admin = createAdminClient()
   const { data: quote } = await admin.from('quotes').select('architect_id, quoted_value').eq('id', quoteId).single()
   const { data: splitPartners } = await admin.from('quote_partners').select('contact_id, rate').eq('quote_id', quoteId)
 
@@ -2971,8 +2996,7 @@ export async function getCommissionEarnings(year?: number, month?: number) {
   const mStart = `${y}-${String(m).padStart(2, '0')}-01`
   const mEnd = new Date(y, m, 0).toISOString().split('T')[0]
 
-  const [salesRes, contactsRes, quotesRes, usersRes, closedQuotesRes] = await Promise.all([
-    admin.from('sales_by_month').select('user_id, total_sold').eq('year', y).eq('month', m),
+  const [contactsRes, quotesRes, usersRes, closedQuotesRes] = await Promise.all([
     admin.from('contacts').select('*').gt('commission_rate', 0),
     admin.from('quotes_full').select('id, number, architect_id, final_value, quoted_value, closed_at, temperature, client_name')
       .eq('temperature', 'closed').gte('closed_at', mStart).lte('closed_at', mEnd),
@@ -3028,13 +3052,15 @@ export async function getCommissionEarnings(year?: number, month?: number) {
     result[u.id] = { user: u, sellerSales: 0, sellerComm: 0, projetistaComm: 0, projetistaSales: [], sellerDetails: [], total: 0 }
   }
 
-  // 1% das vendas próprias
-  for (const s of salesRes.data ?? []) {
-    if (!result[s.user_id]) continue
-    const sales = Number(s.total_sold ?? 0)
-    result[s.user_id].sellerSales = sales
-    result[s.user_id].sellerComm = parseFloat((sales * SELLER_COMMISSION_PCT / 100).toFixed(2))
-    result[s.user_id].sellerDetails = sellerDetailsMap[s.user_id] ?? []
+  // 1% das vendas próprias — usa sellerDetailsMap como fonte de verdade para
+  // detalhes e totais, garantindo que todos os owners apareçam mesmo que a view
+  // sales_by_month tenha inconsistências (ex: final_value null no momento do fetch).
+  for (const [uid, details] of Object.entries(sellerDetailsMap)) {
+    if (!result[uid]) continue
+    const sales = details.reduce((s: number, d: any) => s + d.value, 0)
+    result[uid].sellerSales = sales
+    result[uid].sellerComm = parseFloat((sales * SELLER_COMMISSION_PCT / 100).toFixed(2))
+    result[uid].sellerDetails = details
   }
 
   // 5% (taxa do parceiro) das vendas em que o colaborador foi o projetista — mês do fechamento
