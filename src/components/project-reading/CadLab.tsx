@@ -34,6 +34,7 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
 import { useCadAoVivo } from './useCadAoVivo'
+import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
@@ -206,7 +207,46 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
-  const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw)
+  const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw, p => receberAlteracao(p as Pacote))
+  // ── alterações ao vivo (só o que mudou vai pros outros) ──
+  const abaId = useRef(Math.random().toString(36).slice(2))
+  const syncBase = useRef<Edits | null>(null)
+  const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const handles = useRef<{ m: CadModel; map: Map<string, number> } | null>(null)
+  useEffect(() => { syncBase.current = null }, [drawing?.id, model === null])
+  useEffect(() => {
+    if (!model || !drawing?.id) return
+    if (!syncBase.current) { syncBase.current = ed; return }
+    if (ed === syncBase.current || syncTimer.current) return
+    syncTimer.current = setTimeout(() => {
+      syncTimer.current = null
+      const m = modelRef.current, base = syncBase.current, cur = edRef.current
+      if (!m || !base || cur === base) return
+      syncBase.current = cur
+      const p = diferenca(m, base, cur, abaId.current, libDefs.current)
+      if (!p) return
+      const json = JSON.stringify(p)
+      aoVivo.enviarEd(json.length > 200000 ? { de: abaId.current, next: cur.next, grande: true } : p)
+    }, 80)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ed, model, drawing?.id])
+  function receberAlteracao(p: Pacote) {
+    const m = modelRef.current
+    if (!m || !p || p.de === abaId.current) return
+    if (p.grande) { setAviso('Quem está junto fez uma alteração grande (ex.: girou o desenho todo). Recarregue a página pra ver.'); return }
+    if (!handles.current || handles.current.m.objs !== m.objs) {
+      const map = new Map<string, number>()
+      m.objs.forEach((o, i) => { if (o.kind !== 'LIB' && o.h) map.set(o.h, i) })
+      handles.current = { m, map }
+    }
+    const obj = (nome: string) => {
+      const d = p.libs?.find(b => b.name === nome) ?? libDefs.current.get(nome)
+      return d ? ensureObj(d) : libObj.current.get(nome)
+    }
+    const novo = aplicar(edRef.current, p, handles.current.map, obj)
+    syncBase.current = novo; edRef.current = novo
+    setEd(novo)
+  }
   const alheio = (() => { const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined; return r && !r.mine ? r : null })()
   const [saveStatus, setSaveStatus] = useState<{ kind: 'salvo' | 'salvando' | 'pendente' | 'erro'; msg?: string } | null>(null)
   const libDefs = useRef(new Map<string, LibBlock>())
