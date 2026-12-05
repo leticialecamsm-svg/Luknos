@@ -32,6 +32,7 @@ const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
 const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
+import { CadShareButton } from './CadShareButton'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
@@ -204,6 +205,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
+  const alheio = (() => { const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined; return r && !r.mine ? r : null })()
   const [saveStatus, setSaveStatus] = useState<{ kind: 'salvo' | 'salvando' | 'pendente' | 'erro'; msg?: string } | null>(null)
   const libDefs = useRef(new Map<string, LibBlock>())
   const lastSaved = useRef('')
@@ -2605,8 +2607,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <button onClick={closeDrawing} className="text-brand-600 font-medium hover:underline">← Meus desenhos</button>
           <span className="font-semibold text-navy truncate max-w-[40ch]">{drawing.name}</span>
-          {drawing.id && <button onClick={() => renameDrawing(drawing.id!, drawing.name)} className="text-xs text-gray-400 hover:text-gray-700 underline">renomear</button>}
+          {drawing.id && !alheio && <button onClick={() => renameDrawing(drawing.id!, drawing.name)} className="text-xs text-gray-400 hover:text-gray-700 underline">renomear</button>}
+          {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
           {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
+          {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
           {saveStatus && (
             <span className={cn('ml-auto text-xs rounded-full px-2.5 py-1', saveStatus.kind === 'erro' ? 'bg-red-50 text-red-600' : saveStatus.kind === 'salvo' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
               {saveStatus.kind === 'salvo' && `✓ Salvo${saveStatus.msg ? ` às ${saveStatus.msg}` : ''}`}
@@ -2633,13 +2637,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             {drawings?.map(d => (
               <div key={d.id} className="flex items-center gap-3 py-2">
                 <button onClick={() => openSaved(d.id)} className="flex-1 min-w-0 text-left">
-                  <span className="block text-sm font-medium text-navy truncate hover:text-brand-600">{d.name}</span>
+                  <span className="block text-sm font-medium text-navy truncate hover:text-brand-600">{d.name}
+                    {!d.mine && <span className="ml-2 text-[10px] font-normal text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">de {d.ownerName}</span>}
+                    {d.mine && d.shared > 0 && <span className="ml-2 text-[10px] font-normal text-gray-500 bg-gray-100 rounded-full px-2 py-0.5">compartilhado com {d.shared}</span>}
+                  </span>
                   <span className="block text-xs text-gray-400 truncate">{d.file_name} · {(d.size_bytes / 1e6).toFixed(1)} MB · alterado em {new Date(d.updated_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
                 </button>
                 <button onClick={() => openSaved(d.id)} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1.5">Abrir</button>
                 <button onClick={() => duplicateDrawing(d.id, d.name)} className="text-xs text-gray-500 underline">duplicar</button>
-                <button onClick={() => renameDrawing(d.id, d.name)} className="text-xs text-gray-500 underline">renomear</button>
-                <button onClick={() => removeDrawing(d.id, d.name)} title="Apagar desenho" className="text-gray-300 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>
+                {d.mine && <CadShareButton id={d.id} onChange={refreshDrawings} />}
+                {d.mine && <button onClick={() => renameDrawing(d.id, d.name)} className="text-xs text-gray-500 underline">renomear</button>}
+                {d.mine && <button onClick={() => removeDrawing(d.id, d.name)} title="Apagar desenho" className="text-gray-300 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>}
               </div>
             ))}
           </div>
