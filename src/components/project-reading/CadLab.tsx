@@ -24,6 +24,8 @@ import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { facho, lux, type Luz } from '@/lib/project-reading/cad-luz'
 
+// lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
+const LUX_CHEIO = 400
 const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
 const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
@@ -1401,7 +1403,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
         if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
         const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R)
-        for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${((0.5 * lux(l, (f.r10 * 1.15 * k) / 10, f.curva)) / f.e0).toFixed(3)})`)
+        for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${(0.5 * Math.min(1, lux(l, (f.r10 * 1.15 * k) / 10, f.curva) / LUX_CHEIO)).toFixed(3)})`) // cor pela quantidade de luz (lux), não relativa
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill()
         const r50 = (f.r50 / model.unitToMeters) * scale
         ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
