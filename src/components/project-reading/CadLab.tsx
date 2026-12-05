@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -18,6 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
@@ -164,6 +165,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [aviso, setAviso] = useState<string | null>(null)
   // trilho
   const [trilhoQtd, setTrilhoQtd] = useState('3')
+  const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
+  const [abertos, setAbertos] = useState<Record<string, boolean>>({})
+  const [libModal, setLibModal] = useState(false)
+  const [menuLinear, setMenuLinear] = useState(false)
+  const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
   // perfil + fita
   const [perfilCm, setPerfilCm] = useState('3') // espessura
@@ -701,6 +707,58 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setRoomModal(null); setVerAmbientes(true)
     if (m.id !== undefined) commit({ ...e0, shapes: e0.shapes.map(x => (x.id === m.id ? { ...x, text: name, stroke: m.color } : x)) })
     else commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'ambiente', pts: m.pts!, text: name, stroke: m.color, fill: null }], next: e0.next + 1 })
+  }
+  // ── ambientes automáticos: pelas paredes visíveis ──
+  const ambClique = useRef(false)
+  function paredesVisiveis(): Float64Array {
+    const m = modelRef.current!, e0 = edRef.current
+    const out: number[] = []
+    for (let i = 0; i < m.segLayer.length; i++) {
+      if (!layerVis[m.segLayer[i]]) continue
+      const o = m.segObj[i], v = e0.ov[o]
+      if (v === null || m.objs[o]?.kind === 'LIB') continue
+      let ax = m.segs[i * 4], ay = m.segs[i * 4 + 1], bx = m.segs[i * 4 + 2], by = m.segs[i * 4 + 3]
+      if (v) { [ax, ay] = ap6(v, ax, ay); [bx, by] = ap6(v, bx, by) }
+      out.push(ax, ay, bx, by)
+    }
+    return Float64Array.from(out)
+  }
+  const optsAmb = () => { const u = modelRef.current!.unitToMeters; return { cel: 0.05 / u, raio: 15 / u, fecharVaos: 0.06 / u } }
+  const nomeDentro = (poly: number[]) => {
+    const m = modelRef.current!, ring = [Float64Array.from(poly)]
+    const t = m.texts.filter(t => layerVis[t.layer] && pareceNomeDeAmbiente(t.text) && inRings(ring, t.x, t.y)).sort((a, b) => b.h - a.h)[0]
+    return t ? t.text.trim().replace(/\s+/g, ' ') : ''
+  }
+  function ambienteNoClique(x: number, y: number) {
+    const poly = comodoEm(paredesVisiveis(), x, y, optsAmb())
+    if (!poly) { setAviso('Não achei um cômodo fechado aí (vão aberto, ou o cômodo é grande demais). Desenhe o contorno clicando nos cantos.'); return }
+    setAviso(null)
+    setRoomModal({ pts: poly, name: nomeDentro(poly), color: CORES_AMB[edRef.current.shapes.filter(isRoom).length % CORES_AMB.length] })
+  }
+  function detectarAmbientes() {
+    const m = modelRef.current; if (!m) return
+    const cand = m.texts.filter(t => layerVis[t.layer] && pareceNomeDeAmbiente(t.text))
+    const deAmb = cand.filter(t => /amb|room|comodo|cômodo|nome/i.test(m.layers[t.layer]?.name ?? ''))
+    const sementes = deAmb.length ? deAmb : cand.filter(t => m.texts.some(o => o !== t && /m²|m2\b/i.test(o.text) && Math.hypot(o.x - t.x, o.y - t.y) < t.h * 5))
+    if (!sementes.length) { setAviso('Não achei nomes de cômodos no desenho. Use "Clicar dentro de um cômodo".'); return }
+    setAviso('Procurando os cômodos...')
+    setTimeout(() => {
+      const segs = paredesVisiveis(), o = optsAmb()
+      let e0 = edRef.current
+      const achados: number[][] = e0.shapes.filter(isRoom).map(r => r.pts)
+      let novos = 0
+      for (const t of sementes) {
+        if (achados.some(p => inRings([Float64Array.from(p)], t.x, t.y))) continue
+        const poly = comodoEm(segs, t.x, t.y, o)
+        if (!poly) continue
+        achados.push(poly)
+        const nome = t.text.trim().replace(/\s+/g, ' ')
+        e0 = { ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'ambiente', pts: poly, text: nome, stroke: CORES_AMB[e0.shapes.filter(isRoom).length % CORES_AMB.length], fill: null }], next: e0.next + 1 }
+        novos++
+      }
+      if (novos) { commit(e0); setVerAmbientes(true) }
+      setAviso(novos ? `${novos} ambiente(s) encontrados. Confira os nomes e corrija com "editar".` : 'Não consegui fechar nenhum cômodo. Tente esconder camadas de piso/hachura e cotas e detectar de novo, ou use "Clicar dentro de um cômodo".')
+    }, 30)
   }
   const renameRoom = (r: Shape) => setRoomModal({ id: r.id, name: r.text ?? '', color: r.stroke })
   // ── identificar luminárias pelo símbolo (da legenda ou da planta) ──
@@ -2203,6 +2261,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setAviso(null); setDist({ pts: [...dist.pts, q], escolhendo: false }); return
     }
     if (tool === 'ambiente') {
+      if (ambClique.current && !draft.length) { ambienteNoClique(raw[0], raw[1]); return }
       if (roomModal) return
       if (draft.length >= 3 && Math.hypot(raw[0] - draft[0][0], raw[1] - draft[0][1]) <= 10 / view.current.scale) { finishRoom(); return }
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 4 / view.current.scale) setDraft([...draft, p])
@@ -2260,6 +2319,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setDraft([]); if (tool !== 'inserir') setPlacing(null)
     limparReferencias(); setMedidas({ a: '', b: '' })
     if (tool !== 'perfil' && tool !== 'fita') modeloTape.current = null
+    if (tool !== 'ambiente') ambClique.current = false
     setCentroA(null); setSegHover(null); setIdent(null); setDist({ pts: [], escolhendo: false }); if (tool === 'centro' || tool === 'distribuir') setAviso(null)
     // texto novo nasce legível no zoom atual (~14 px de altura); dá pra ajustar no campo "Texto"
     if ((tool === 'texto' || tool === 'seta') && model) setTextH(String(Number(((14 / view.current.scale) * model.unitToMeters).toPrecision(2))))
@@ -2513,7 +2573,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const b = bboxOf(ed, k); if (b) roomOfKey.set(k, roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
   }
   const selShapes = ed.shapes.filter(s => sel.includes('s' + s.id))
-  const totalCotas = model ? ed.dims.reduce((s, d) => s + dimGeom(d).len * model.unitToMeters, 0) : 0
   const sobreNome = tool === 'select' && !!cursor && !!model && !!nomeDeAmbienteEm(cursor.x, cursor.y)
   const cursorCss = tool === 'pan' ? 'grab' : tool === 'select' ? (sobreNome ? 'move' : 'default') : 'crosshair'
 
@@ -2607,9 +2666,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="linha" icon={<Minus className="w-3.5 h-3.5 -rotate-45" />} label="Linha" k="L" />
               <TB id="retangulo" icon={<Square className="w-3.5 h-3.5" />} label="Retângulo" k="R" />
               <TB id="circulo" icon={<CircleIcon className="w-3.5 h-3.5" />} label="Círculo" k="C" />
-              <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" sempre />
-              <TB id="fita" icon={<MoreHorizontal className="w-3.5 h-3.5" />} label="Fita" k="F" />
-              <TB id="trilho" icon={<Spline className="w-3.5 h-3.5" />} label="Trilho" k="J" />
+              <div className="relative">
+                <button onClick={() => setMenuLinear(v => !v)} title="Perfil + fita (P), Fita (F) ou Trilho (J)"
+                  className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'perfil' || tool === 'fita' || tool === 'trilho' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
+                  {tool === 'fita' ? <MoreHorizontal className="w-3.5 h-3.5" /> : tool === 'trilho' ? <Spline className="w-3.5 h-3.5" /> : <RectangleHorizontal className="w-3.5 h-3.5" />}
+                  <span>{tool === 'fita' ? 'Fita' : tool === 'trilho' ? 'Trilho' : 'Perfil + Fita'}</span><ChevronDown className="w-3 h-3" />
+                </button>
+                {menuLinear && (
+                  <div className="absolute z-30 top-full left-0 mt-1 w-44 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuLinear(false)}>
+                    {([['perfil', 'Perfil + Fita', 'P', <RectangleHorizontal key="p" className="w-3.5 h-3.5" />], ['fita', 'Fita', 'F', <MoreHorizontal key="f" className="w-3.5 h-3.5" />], ['trilho', 'Trilho', 'J', <Spline key="t" className="w-3.5 h-3.5" />]] as const).map(([id, nome, k, ic]) => (
+                      <button key={id} onClick={() => { modeloTape.current = null; setTool(id); setMenuLinear(false) }} className={cn('w-full flex items-center gap-2 px-3 py-1.5 text-xs text-left hover:bg-gray-50', tool === id && 'text-brand-700 font-semibold')}>
+                        {ic}<span className="flex-1">{nome}</span><span className="text-[10px] text-gray-400">{k}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
@@ -2695,7 +2767,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'centro' && (centroA ? 'Centerline: clique na SEGUNDA linha' : 'Centerline: clique na PRIMEIRA linha')}
                   {tool === 'distribuir' && (dist.escolhendo ? 'Clique na luminária modelo' : ['Distribuir luz: clique na 1ª extremidade da parede', 'Clique na 2ª extremidade da parede (Shift solta o reto)', 'Clique no LADO onde as luminárias devem ficar', 'Confira os valores na caixa à direita'][dist.pts.length])}
                   {tool === 'plotar' && 'Arraste um retângulo em volta da área que vai pro PDF (Esc cancela)'}
-                  {tool === 'ambiente' && (draft.length < 3 ? 'Ambiente: clique nos cantos (sai reto; Shift solta)' : 'Continue nos cantos — clique no 1º ponto, Enter ou duplo clique pra fechar')}
+                  {tool === 'ambiente' && (ambClique.current && !draft.length ? 'Clique dentro de um cômodo: o contorno sai pelas paredes (Esc termina)' : draft.length < 3 ? 'Ambiente: clique nos cantos (sai reto; Shift solta)' : 'Continue nos cantos — clique no 1º ponto, Enter ou duplo clique pra fechar')}
                   {tool === 'texto' && 'Clique onde o texto começa e digite (Enter confirma). Duplo clique num texto edita.'}
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
@@ -3015,38 +3087,45 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )
             })()}
 
-            <section className="border border-gray-200 rounded-xl bg-white p-3">
-              <div className="flex items-center gap-1 mb-1">
-                <p className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1"><Shapes className="w-3.5 h-3.5" /> Ambientes ({rooms.length})</p>
-                {rooms.length > 0 && <label className="ml-auto flex items-center gap-1 text-[10px] text-gray-500"><input type="checkbox" checked={verAmbientes} onChange={e => setVerAmbientes(e.target.checked)} /> mostrar</label>}
-              </div>
-              {rooms.length === 0 && <p className="text-xs text-gray-400">Use "Ambiente" e contorne cada cômodo. O que estiver dentro já sai com o nome dele na legenda.</p>}
-              <div className="max-h-52 overflow-y-auto divide-y divide-gray-100">
-                {rooms.map(r => {
-                  const dentro = items.map(i => ({ i, n: i.keys.filter(k => roomOfKey.get(k) === r.text).length })).filter(x => x.n > 0)
-                  return (
-                    <div key={r.id} className={cn('py-1', sel.includes('s' + r.id) && 'bg-sky-50 rounded')}>
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: r.stroke }} />
-                        <button onClick={() => setSel(['s' + r.id])} className="flex-1 min-w-0 truncate text-left font-medium text-gray-800">{r.text}</button>
-                        <span className="text-[10px] text-gray-400 whitespace-nowrap">{(polyArea(r.pts) * model.unitToMeters ** 2).toFixed(2).replace('.', ',')} m²</span>
-                        <button onClick={() => renameRoom(r)} className="text-[10px] text-brand-600 underline">editar</button>
-                        <button onClick={() => { commit(deleteKeys(ed, ['s' + r.id])); setSel([]) }} title="Apagar ambiente" className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
+            {libModal && (
+              <div data-nozoom className="fixed inset-0 z-[70] p-6 flex items-center justify-center bg-black/40" onClick={() => setLibModal(false)}>
+                <div className="w-full max-w-5xl max-h-full flex flex-col bg-white rounded-xl shadow-2xl p-4" onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setLibModal(false) }}>
+                  <div className="flex items-center gap-3 mb-3">
+                    <p className="text-sm font-bold text-navy">Biblioteca Luknos ({lib.length})</p>
+                    <input autoFocus value={libModalBusca} onChange={e => setLibModalBusca(e.target.value)} placeholder="buscar bloco..." className="flex-1 text-sm border border-gray-200 rounded-lg px-2 py-1" />
+                    <button onClick={() => setLibModal(false)} className="text-xs text-gray-500">fechar</button>
+                  </div>
+                  <div className="overflow-y-auto space-y-3">
+                    {groups.filter(([k, rows]) => (k + rows.map(r => r.name).join(' ')).toLowerCase().includes(libModalBusca.toLowerCase())).map(([key, rows]) => (
+                      <div key={key}>
+                        {rows.length > 1 && <p className="text-[11px] font-semibold text-gray-500 mb-1">{key} — {rows.length} estados</p>}
+                        <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2">
+                          {rows.map(r => (
+                            <button key={r.id} onClick={() => { startPlace(r.data); setLibModal(false) }} title="Colocar no desenho" className="border border-gray-200 rounded-lg p-1.5 hover:border-brand-400 hover:bg-brand-50 text-center">
+                              <div className="flex justify-center"><BlockThumb b={r.data} size={84} /></div>
+                              <p className="text-[10px] text-gray-700 mt-1 line-clamp-2 leading-tight">{r.name}</p>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      {dentro.map(({ i, n }) => <p key={i.key} className="text-[10px] text-gray-500 pl-4.5 ml-3 truncate">{n} × {describe(i)}</p>)}
-                    </div>
-                  )
-                })}
+                    ))}
+                  </div>
+                </div>
               </div>
-            </section>
-
+            )}
+            <div className="sticky top-0 z-10 bg-white/95 backdrop-blur flex gap-1 p-1 rounded-xl border border-gray-200">
+              {([['projeto', 'Projeto'], ['ambientes', `Ambientes (${rooms.length})`], ['original', 'Desenho original']] as const).map(([k, t]) => (
+                <button key={k} onClick={() => setAba(k)} className={cn('flex-1 text-[11px] font-semibold rounded-lg py-1.5', aba === k ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-50')}>{t}</button>
+              ))}
+            </div>
+            {aba === 'projeto' && (<>
             <section className="border border-gray-200 rounded-xl bg-white p-3">
               <p className="text-xs font-bold text-gray-500 uppercase mb-1 flex items-center gap-1"><Tag className="w-3.5 h-3.5" /> Itens do projeto ({items.reduce((a, i) => a + i.qty, 0)})</p>
               {items.length === 0 && <p className="text-xs text-gray-400">Blocos da biblioteca, perfis, fitas e fontes que você colocar aparecem aqui, somados por especificação.</p>}
               <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
                 {items.map(i => (
                   <div key={i.key} className="flex items-center gap-2 py-1">
-                    <span className="w-3 h-3 rounded-sm border border-gray-300 shrink-0" style={{ background: i.color || 'transparent' }} title={i.color ? 'cor no desenho' : 'cores originais'} />
+                    <ItemThumb it={i} lib={i.kind === 'bloco' ? libDefs.current.get(i.block ?? '') : undefined} />
                     <button onClick={() => setSel(i.keys)} title="Selecionar no desenho" className="flex-1 min-w-0 text-left">
                       <span className="block text-xs font-medium text-gray-800 truncate">{describe(i)}</span>
                       <span className="block text-[10px] text-gray-400 truncate">{[i.mounting, i.power, i.light].filter(Boolean).join(' · ') || 'sem especificações'}</span>
@@ -3123,25 +3202,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </section>
 
             <section className="border border-gray-200 rounded-xl bg-white p-3">
-              <p className="text-xs font-bold text-gray-500 uppercase mb-1">Cotas</p>
-              {ed.dims.length === 0 && <p className="text-xs text-gray-400">Use "Cota": 2 pontos e depois clique onde ela deve ficar. Selecione e arraste a cota pra afastá-la da linha, ou ajuste a distância abaixo.</p>}
-              {ed.dims.map((d, i) => (
-                <div key={d.id} className={cn('flex items-center gap-1.5 text-xs py-0.5 rounded px-1', sel.includes('d' + d.id) && 'bg-sky-50')}>
-                  <button onClick={() => setSel(['d' + d.id])} className="text-gray-500 hover:text-gray-800">#{i + 1}</button>
-                  <b className="flex-1">{fmtM(dimGeom(d).len * model.unitToMeters)}</b>
-                  <input type="number" step="0.1" value={Number((d.off * model.unitToMeters).toFixed(2))}
-                    onChange={e => { const v = parseFloat(e.target.value); if (!isNaN(v)) commit({ ...ed, dims: ed.dims.map(x => (x.id === d.id ? { ...x, off: v / model.unitToMeters } : x)) }) }}
-                    className="w-16 text-[11px] border border-gray-200 rounded px-1 py-0.5" title="Distância da cota até a linha (m)" />
-                  <button onClick={() => { commit(deleteKeys(ed, ['d' + d.id])); setSel(s => s.filter(k => k !== 'd' + d.id)) }} className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
-                </div>
-              ))}
-              {ed.dims.length > 0 && <div className="flex justify-between text-xs border-t border-gray-100 mt-1 pt-1"><span className="text-gray-500">Total</span><b>{fmtM(totalCotas)}</b></div>}
-            </section>
-
-            <section className="border border-gray-200 rounded-xl bg-white p-3">
               <div className="flex items-center gap-1 mb-1">
                 <p className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1"><Boxes className="w-3.5 h-3.5" /> Biblioteca Luknos ({lib.length})</p>
-                <label className="ml-auto text-[10px] text-brand-600 underline cursor-pointer">
+                <button onClick={() => setLibModal(true)} className="ml-auto text-[10px] text-brand-600 underline">ver todos</button>
+                <label className="ml-2 text-[10px] text-brand-600 underline cursor-pointer">
                   importar arquivo
                   <input type="file" accept=".dwg,.dxf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) onLibFile(f); e.target.value = '' }} />
                 </label>
@@ -3205,9 +3269,43 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 ))}
               </div>
             </section>
-
+            </>)}
+            {aba === 'ambientes' && (
             <section className="border border-gray-200 rounded-xl bg-white p-3">
-              <p className="text-xs font-bold text-gray-500 uppercase mb-1">Regiões do desenho ({regioes.length})</p>
+              <div className="flex items-center gap-1 mb-1">
+                <p className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1"><Shapes className="w-3.5 h-3.5" /> Ambientes ({rooms.length})</p>
+                {rooms.length > 0 && <label className="ml-auto flex items-center gap-1 text-[10px] text-gray-500"><input type="checkbox" checked={verAmbientes} onChange={e => setVerAmbientes(e.target.checked)} /> mostrar</label>}
+              </div>
+              <div className="flex flex-col gap-1.5 mb-2">
+                <button onClick={detectarAmbientes} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Detectar ambientes automaticamente</button>
+                <div className="flex gap-1.5">
+                  <button onClick={() => { setTool('ambiente'); ambClique.current = true }} className={cn('flex-1 text-[11px] border rounded-lg py-1', tool === 'ambiente' && ambClique.current ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-200 hover:bg-gray-50')}>Clicar dentro de um cômodo</button>
+                  <button onClick={() => { setTool('ambiente'); ambClique.current = false }} className={cn('flex-1 text-[11px] border rounded-lg py-1', tool === 'ambiente' && !ambClique.current ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-200 hover:bg-gray-50')}>Desenhar contorno</button>
+                </div>
+                <p className="text-[10px] text-gray-400">A detecção usa as paredes das camadas visíveis e os nomes escritos na planta. Se um cômodo não fechar, esconda hachuras de piso e cotas na aba "Desenho original".</p>
+              </div>
+              <div className="max-h-52 overflow-y-auto divide-y divide-gray-100">
+                {rooms.map(r => {
+                  const dentro = items.map(i => ({ i, n: i.keys.filter(k => roomOfKey.get(k) === r.text).length })).filter(x => x.n > 0)
+                  return (
+                    <div key={r.id} className={cn('py-1', sel.includes('s' + r.id) && 'bg-sky-50 rounded')}>
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: r.stroke }} />
+                        <button onClick={() => setSel(['s' + r.id])} className="flex-1 min-w-0 truncate text-left font-medium text-gray-800">{r.text}</button>
+                        <span className="text-[10px] text-gray-400 whitespace-nowrap">{(polyArea(r.pts) * model.unitToMeters ** 2).toFixed(2).replace('.', ',')} m²</span>
+                        <button onClick={() => renameRoom(r)} className="text-[10px] text-brand-600 underline">editar</button>
+                        <button onClick={() => { commit(deleteKeys(ed, ['s' + r.id])); setSel([]) }} title="Apagar ambiente" className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
+                      </div>
+                      {dentro.map(({ i, n }) => <p key={i.key} className="text-[10px] text-gray-500 pl-4.5 ml-3 truncate">{n} × {describe(i)}</p>)}
+                    </div>
+                  )
+                })}
+              </div>
+            </section>
+            )}
+            {aba === 'original' && (<>
+            <section className="border border-gray-200 rounded-xl bg-white p-3">
+              <Dobra k="reg" titulo={`Regiões do desenho (${regioes.length})`} abertos={abertos} setAbertos={setAbertos}>
               <p className="text-[10px] text-gray-400 mb-1">Arquivos CAD guardam planta, cortes e detalhes no mesmo espaço. Clique pra ir até cada um.</p>
               <div className="space-y-0.5 max-h-32 overflow-y-auto">
                 {regioes.slice(0, 12).map((r, i) => (
@@ -3216,10 +3314,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </button>
                 ))}
               </div>
-            </section>
+            </Dobra></section>
 
             <section className="border border-gray-200 rounded-xl bg-white p-3">
-              <p className="text-xs font-bold text-gray-500 uppercase mb-1">Blocos no desenho ({blocos.reduce((s, b) => s + b[1], 0)})</p>
+              <Dobra k="blo" titulo={`Blocos no desenho (${blocos.reduce((s, b) => s + b[1], 0)})`} abertos={abertos} setAbertos={setAbertos}>
               <p className="text-[10px] text-gray-400 mb-1">Cada bloco é um símbolo repetido (luminária, seta...). Clique pra ir até um; clique de novo pra ir pro próximo.</p>
               <div className="space-y-0.5 max-h-52 overflow-y-auto">
                 {blocos.map(([nome, n]) => (
@@ -3229,10 +3327,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </button>
                 ))}
               </div>
-            </section>
+            </Dobra></section>
 
             <section className="border border-gray-200 rounded-xl bg-white p-3">
-              <p className="text-xs font-bold text-gray-500 uppercase mb-1">Camadas ({model.layers.length})</p>
+              <Dobra k="cam" titulo={`Camadas (${model.layers.length})`} abertos={abertos} setAbertos={setAbertos}>
               <div className="flex gap-1 mb-1">
                 <button onClick={() => setLayerVis(model.layers.map(() => true))} className="text-[10px] text-brand-600 underline">todas</button>
                 <button onClick={() => setLayerVis(model.layers.map(() => false))} className="text-[10px] text-brand-600 underline">nenhuma</button>
@@ -3248,7 +3346,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </label>
                 ))}
               </div>
-            </section>
+            </Dobra></section>
+            </>)}
           </div>
         </div>
       )}
@@ -3257,11 +3356,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 }
 
 // Miniatura de um bloco da biblioteca (fundo escuro, igual ao desenho)
-function BlockThumb({ b }: { b: LibBlock }) {
+function BlockThumb({ b, size = 48 }: { b: LibBlock; size?: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const cv = ref.current; if (!cv) return
-    const dpr = window.devicePixelRatio || 1, S = 48
+    const dpr = window.devicePixelRatio || 1, S = size
     cv.width = S * dpr; cv.height = S * dpr
     const ctx = cv.getContext('2d')!
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -3283,6 +3382,45 @@ function BlockThumb({ b }: { b: LibBlock }) {
       for (const i of idx) { const [a, bb] = P(b.segs[i * 4], b.segs[i * 4 + 1]), [c2, d] = P(b.segs[i * 4 + 2], b.segs[i * 4 + 3]); ctx.moveTo(a, bb); ctx.lineTo(c2, d) }
       ctx.stroke()
     })
-  }, [b])
-  return <canvas ref={ref} style={{ width: 48, height: 48 }} className="rounded border border-gray-700" />
+  }, [b, size])
+  return <canvas ref={ref} style={{ width: size, height: size }} className="rounded border border-gray-700" />
+}
+
+// Cabeçalho que abre/fecha uma seção (começa fechado)
+function Dobra({ k, titulo, abertos, setAbertos, children }: { k: string; titulo: string; abertos: Record<string, boolean>; setAbertos: React.Dispatch<React.SetStateAction<Record<string, boolean>>>; children: React.ReactNode }) {
+  const on = !!abertos[k]
+  return (
+    <>
+      <button onClick={() => setAbertos(a => ({ ...a, [k]: !a[k] }))} className="w-full flex items-center justify-between text-xs font-bold text-gray-500 uppercase">
+        {titulo}<ChevronDown className={cn('w-3.5 h-3.5 transition-transform', on && 'rotate-180')} />
+      </button>
+      {on && <div className="mt-1">{children}</div>}
+    </>
+  )
+}
+
+// Símbolo do item na lista (o mesmo desenho da planta, em miniatura)
+function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const cv = ref.current; if (!cv || lib) return
+    const dpr = window.devicePixelRatio || 1, S = 30
+    cv.width = S * dpr; cv.height = S * dpr
+    const ctx = cv.getContext('2d')!
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, S, S)
+    const m = S / 2
+    if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(4, m - 5, S - 8, 10); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.strokeRect(4, m - 5, S - 8, 10) }
+    if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(5, m); ctx.lineTo(S - 5, m); ctx.stroke(); ctx.setLineDash([]) }
+    if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.strokeRect(6, m - 6, S - 12, 12); ctx.fillStyle = it.color || '#22d3ee'; ctx.font = 'bold 8px sans-serif'; ctx.fillText('F', m - 2.5, m + 3) }
+    if (it.kind === 'trilho' || it.kind === 'peca') { ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, m); ctx.lineTo(S - 3, m); ctx.stroke() }
+    if (it.kind === 'peca') {
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 1
+      if (it.block === 'spot') { ctx.beginPath(); ctx.arc(m, m, 6, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.stroke() }
+      else { const L = it.block === 'difusa' ? 18 : 12; ctx.fillStyle = it.block === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fillRect(m - L / 2, m - 4, L, 8); ctx.strokeRect(m - L / 2, m - 4, L, 8) }
+    }
+    if (it.kind === 'bloco') { ctx.strokeStyle = it.color || '#e5e7eb'; ctx.beginPath(); ctx.arc(m, m, 7, 0, Math.PI * 2); ctx.stroke() }
+  }, [it, lib])
+  if (lib) return <span className="shrink-0"><BlockThumb b={lib} size={30} /></span>
+  return <canvas ref={ref} style={{ width: 30, height: 30 }} className="shrink-0 rounded border border-gray-700" />
 }
