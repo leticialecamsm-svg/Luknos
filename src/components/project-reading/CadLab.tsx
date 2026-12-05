@@ -3088,7 +3088,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               }
               const conta = (['spot', 'difusa', 'pontual'] as TrilhoTipo[]).map(k => [k, its.filter(i => i.t === k).length] as const).filter(([, n]) => n)
               return (
-                <div className="border border-gray-200 rounded-xl p-3 space-y-2">
+                <div id="painel-trilho" className="border border-sky-200 bg-sky-50/40 rounded-xl p-3 space-y-2">
                   <p className="text-xs font-bold text-sky-800 uppercase">Trilho — {fmtM(metros)}</p>
                   <p className="text-[11px] text-gray-600">Barras: {bz.barras.length ? bz.barras.map(b => b + ' m').join(' + ') : '—'}{bz.corte ? ` + corte de ${fmtM(bz.corte)}` : ''}</p>
                   <div className="flex items-center gap-1.5 flex-wrap text-xs">
@@ -3203,7 +3203,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     </button>
                     <b className="text-xs text-gray-800 whitespace-nowrap">{qtyLabel(i)}</b>
                     {i.kind !== 'fonte' && <button onClick={() => repetirItem(i)} title="Colocar mais um, com as mesmas especificações" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md bg-brand-600 text-white hover:bg-brand-700"><Plus className="w-3.5 h-3.5" /></button>}
-                    <button onClick={() => openSpecs(i.keys)} className="text-[10px] text-brand-600 underline">editar</button>
+                    <button onClick={() => { if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([i.keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) } else openSpecs(i.keys) }} className="text-[10px] text-brand-600 underline">editar</button>
                   </div>
                 ))}
               </div>
