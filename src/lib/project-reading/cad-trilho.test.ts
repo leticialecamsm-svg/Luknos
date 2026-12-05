@@ -23,3 +23,9 @@ describe('trilho', () => {
     expect(distribuirIgual([{ t: 'spot', f: 0 }, { t: 'spot', f: 0 }]).map(i => i.f)).toEqual([0.25, 0.75])
   })
 })
+import { mudarTrecho } from './cad-trilho'
+describe('mudarTrecho', () => {
+  it('estica o 1º lado do L e o 2º anda junto', () => {
+    expect(mudarTrecho([0, 0, 2, 0, 2, 1], 0, 3)).toEqual([0, 0, 3, 0, 3, 1])
+  })
+})

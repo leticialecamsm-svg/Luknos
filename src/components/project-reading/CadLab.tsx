@@ -19,7 +19,7 @@ import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
-import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
+import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -3090,6 +3090,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <div id="painel-trilho" className="border border-sky-200 bg-sky-50/40 rounded-xl p-3 space-y-2">
                   <p className="text-xs font-bold text-sky-800 uppercase">Trilho — {fmtM(metros)}</p>
+                  {t.pts.length >= 4 && (
+                    <div className="space-y-1">
+                      {Array.from({ length: t.pts.length / 2 - 1 }, (_, i) => {
+                        const v = (Math.hypot(t.pts[i * 2 + 2] - t.pts[i * 2], t.pts[i * 2 + 3] - t.pts[i * 2 + 1]) * model.unitToMeters).toFixed(2)
+                        return (
+                          <label key={`${t.id}:${i}:${v}`} className="flex items-center gap-1.5 text-xs text-gray-600">
+                            <span className="flex-1">{t.pts.length > 4 ? `Trecho ${i + 1}` : 'Comprimento'}</span>
+                            <input defaultValue={v.replace('.', ',')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                              onBlur={e => { const n = num(e.target.value); if (n > 0 && Math.abs(n - Number(v)) > 1e-4) patchShape(t.id, x => ({ ...x, pts: mudarTrecho(x.pts, i, n / model.unitToMeters) })) }}
+                              className="w-20 text-xs border border-gray-200 rounded px-1.5 py-0.5 text-right bg-white" />
+                            <span className="w-4">m</span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
                   <p className="text-[11px] text-gray-600">Barras: {bz.barras.length ? bz.barras.map(b => b + ' m').join(' + ') : '—'}{bz.corte ? ` + corte de ${fmtM(bz.corte)}` : ''}</p>
                   <div className="flex items-center gap-1.5 flex-wrap text-xs">
                     <label className="flex items-center gap-1">Qtd <input value={trilhoQtd} onChange={e => setTrilhoQtd(e.target.value)} className="w-10 border border-gray-200 rounded px-1 py-0.5 text-center" /></label>

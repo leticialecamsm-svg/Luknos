@@ -106,3 +106,11 @@ export function spotDesenho(): number[][] {
     elipse(487, 129, 97), elipse(487, 110, 78), elipse(487, 90, 59), elipse(487, 24, 24), // lente
   ]
 }
+
+/** Muda o comprimento do trecho i (do ponto i ao i+1); o resto do trilho anda junto, sem girar. */
+export function mudarTrecho(pts: number[], i: number, L: number): number[] {
+  const ax = pts[i * 2], ay = pts[i * 2 + 1], bx = pts[i * 2 + 2], by = pts[i * 2 + 3]
+  const d = Math.hypot(bx - ax, by - ay); if (d < 1e-12 || !(L > 0)) return pts
+  const dx = ((bx - ax) / d) * L - (bx - ax), dy = ((by - ay) / d) * L - (by - ay)
+  return pts.map((v, k) => (k >= i * 2 + 2 ? v + (k % 2 === 0 ? dx : dy) : v))
+}
