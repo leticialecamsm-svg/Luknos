@@ -19,7 +19,7 @@ import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
-import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
+import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -28,6 +28,7 @@ import { facho, lux, type Luz } from '@/lib/project-reading/cad-luz'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
+const SPOT_FORMA = spotDesenho()
 const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
 const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
@@ -1515,9 +1516,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (it.kind === 'trilho') { ctx.strokeStyle = it.color || '#1f2937'; ctx.lineWidth = Math.max(3 * ui, th * 0.5); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke(); return }
       if (it.kind === 'peca') {
         const xm = (a + c) / 2
-        ctx.strokeStyle = '#1f2937'; ctx.lineWidth = Math.max(2 * ui, th * 0.25); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke()
+        const yt = it.block === 'spot' ? b - th * 0.7 : b; ctx.strokeStyle = printing ? '#1f2937' : '#6b7280'; ctx.lineWidth = Math.max(2 * ui, th * 0.25); ctx.beginPath(); ctx.moveTo(a, yt); ctx.lineTo(c, yt); ctx.stroke()
         ctx.lineWidth = 1.2 * ui; ctx.strokeStyle = '#111827'
-        if (it.block === 'spot') { ctx.beginPath(); ctx.arc(xm, b, th * 0.55, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.stroke() }
+        if (it.block === 'spot') { const sc = (th * 1.5) / SPOT_COMP, y0 = b - th * 0.7; ctx.strokeStyle = printing ? '#111827' : '#e5e7eb'; ctx.lineWidth = 1 * ui; for (const pl of SPOT_FORMA) { ctx.beginPath(); for (let i = 0; i < pl.length; i += 2) { const X = xm + pl[i] * sc, Y = y0 + pl[i + 1] * sc; if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y) } ctx.stroke() } }
         else { const L = (c - a) * (it.block === 'difusa' ? 0.6 : 0.4); ctx.fillStyle = it.block === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fillRect(xm - L / 2, b - th * 0.4, L, th * 0.8); ctx.strokeRect(xm - L / 2, b - th * 0.4, L, th * 0.8) }
         return
       }
@@ -1708,11 +1709,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (const it of s.itens ?? []) {
           const q = pontoEm(s.pts, it.f)
           if (it.t === 'spot') {
-            // spot: corpo redondo com o facho apontando pra fora do trilho
-            const [cx, cy] = toScreen(q.x, q.y, w, h), [rx] = toScreen(q.x + 0.045 / u, q.y, w, h)
-            const r = Math.max(4, Math.abs(rx - cx))
-            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.2; ctx.stroke()
-            ctx.beginPath(); ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#fff7d6'; ctx.fill()
+            // spot: adaptador, garfo, corpo e lente, saindo pro lado escolhido
+            const ld = it.lado ?? 1, nx = -q.uy * ld, ny = q.ux * ld
+            ctx.strokeStyle = on ? SEL : printing ? '#111827' : '#e5e7eb'; ctx.lineWidth = 1
+            for (const pl of SPOT_FORMA) {
+              ctx.beginPath()
+              for (let i = 0; i < pl.length; i += 2) { const [sx, sy] = toScreen(q.x + (q.ux * pl[i] + nx * pl[i + 1]) / u, q.y + (q.uy * pl[i] + ny * pl[i + 1]) / u, w, h); if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy) }
+              ctx.stroke()
+            }
           } else {
             quad(q.x, q.y, q.ux, q.uy, TRILHO_TAM[it.t], TRILHO_LARG * 1.5)
             ctx.fillStyle = it.t === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.2; ctx.stroke()
@@ -2072,7 +2076,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const tol = 8 / view.current.scale, u = modelRef.current!.unitToMeters
       for (const s of edRef.current.shapes) {
         if (s.kind !== 'trilho' || !s.itens?.length) continue
-        const k = s.itens.findIndex(it => { const q = pontoEm(s.pts, it.f); return Math.hypot(q.x - wx, q.y - wy) <= Math.max(tol, TRILHO_TAM[it.t] / 2 / u) })
+        const k = s.itens.findIndex(it => { const q = pontoEm(s.pts, it.f); if (it.t === 'spot') { const ld = it.lado ?? 1, c = SPOT_COMP / 2 / u; return Math.hypot(q.x - q.uy * ld * c - wx, q.y + q.ux * ld * c - wy) <= Math.max(tol, c) } return Math.hypot(q.x - wx, q.y - wy) <= Math.max(tol, TRILHO_TAM[it.t] / 2 / u) })
         if (k >= 0) { setSel(['s' + s.id]); gesture.current = { type: 'trilhoItem', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: k, moved: false }; return }
       }
     }
@@ -2143,7 +2147,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (g?.type === 'trilhoItem' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
-      setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => (i === g.grip ? { ...it, f: projetar(x.pts, wx, wy) } : it)) })) })
+      setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => { if (i !== g.grip) return it; const f = projetar(x.pts, wx, wy), q = pontoEm(x.pts, f), lado = (q.ux * (wy - q.y) - q.uy * (wx - q.x)) >= 0 ? 1 : -1; return { ...it, f, lado } }) })) })
       return
     }
     if (g?.type === 'grip' && g.base) {
@@ -3480,10 +3484,10 @@ function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
     if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(4, m - 5, S - 8, 10); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.strokeRect(4, m - 5, S - 8, 10) }
     if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(5, m); ctx.lineTo(S - 5, m); ctx.stroke(); ctx.setLineDash([]) }
     if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.strokeRect(6, m - 6, S - 12, 12); ctx.fillStyle = it.color || '#22d3ee'; ctx.font = 'bold 8px sans-serif'; ctx.fillText('F', m - 2.5, m + 3) }
-    if (it.kind === 'trilho' || it.kind === 'peca') { ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, m); ctx.lineTo(S - 3, m); ctx.stroke() }
+    if (it.kind === 'trilho' || it.kind === 'peca') { const ty = it.kind === 'peca' && it.block === 'spot' ? 4 : m; ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, ty); ctx.lineTo(S - 3, ty); ctx.stroke(); ctx.lineWidth = 1 }
     if (it.kind === 'peca') {
       ctx.strokeStyle = '#111827'; ctx.lineWidth = 1
-      if (it.block === 'spot') { ctx.beginPath(); ctx.arc(m, m, 6, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.stroke() }
+      if (it.block === 'spot') { const sc = 22 / SPOT_COMP; ctx.strokeStyle = '#e5e7eb'; for (const pl of SPOT_FORMA) { ctx.beginPath(); for (let i = 0; i < pl.length; i += 2) { const X = m + pl[i] * sc, Y = 4 + pl[i + 1] * sc; if (i === 0) ctx.moveTo(X, Y); else ctx.lineTo(X, Y) } ctx.stroke() } }
       else { const L = it.block === 'difusa' ? 18 : 12; ctx.fillStyle = it.block === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fillRect(m - L / 2, m - 4, L, 8); ctx.strokeRect(m - L / 2, m - 4, L, 8) }
     }
     if (it.kind === 'bloco') { ctx.strokeStyle = it.color || '#e5e7eb'; ctx.beginPath(); ctx.arc(m, m, 7, 0, Math.PI * 2); ctx.stroke() }

@@ -4,7 +4,7 @@
 // desenho for movido, girado ou escalado.
 
 export type TrilhoTipo = 'spot' | 'difusa' | 'pontual'
-export interface TrilhoItem { t: TrilhoTipo; f: number }
+export interface TrilhoItem { t: TrilhoTipo; f: number; lado?: 1 | -1 /* spot: pra que lado do trilho ele fica */ }
 
 /** Tamanho real de cada peça, em metros (comprimento ao longo do trilho). */
 export const TRILHO_TAM: Record<TrilhoTipo, number> = { spot: 0.1, difusa: 0.3, pontual: 0.2 }
@@ -82,4 +82,27 @@ export function juntarLinhas(linhas: number[][], tol: number): number[] | null {
     else cad = [...l, ...(cola ? cad.slice(2) : cad)]
   }
   return cad
+}
+
+/**
+ * Desenho do spot de trilho visto de cima (adaptador, garfo, corpo e lente),
+ * em metros: x ao longo do trilho, y saindo do trilho pro lado do spot.
+ * Cada item é uma polilinha (fechada quando o último ponto = primeiro).
+ */
+export const SPOT_COMP = 0.16 // do eixo do trilho até a ponta do corpo
+export function spotDesenho(): number[][] {
+  const k = SPOT_COMP / 868 // desenho de referência em px (eixo do trilho em y=0)
+  const P = (pts: number[]) => pts.map(v => v * k)
+  const elipse = (cy: number, rx: number, ry: number) => { const o: number[] = []; for (let i = 0; i <= 32; i++) { const a = (i / 32) * Math.PI * 2; o.push(Math.cos(a) * rx * k, (cy + Math.sin(a) * ry) * k) } return o }
+  const fundo: number[] = [-129, 474, -129, 770]
+  for (let i = 1; i <= 12; i++) { const t = i / 12, a = Math.PI - t * Math.PI; fundo.push(Math.cos(a) * 129, 770 + Math.sin(a) * 98) }
+  fundo.push(129, 474)
+  return [
+    P([-30, 52, -30, 101, 31, 101, 31, 52]), // adaptador
+    P([-141, 101, 141, 101, 164, 119, 164, 505, 129, 505]), P([-129, 505, -164, 505, -164, 119, -141, 101]), // garfo
+    P([-141, 101, -141, 474, -129, 474]), P([141, 101, 141, 474, 129, 474]),
+    P([-141, 183, -104, 150, 104, 150, 141, 183]), P([-35, 150, -35, 169, 35, 169, 35, 150]),
+    P(fundo), // corpo
+    elipse(487, 129, 97), elipse(487, 110, 78), elipse(487, 90, 59), elipse(487, 24, 24), // lente
+  ]
 }
