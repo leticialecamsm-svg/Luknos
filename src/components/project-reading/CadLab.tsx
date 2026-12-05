@@ -33,6 +33,7 @@ const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fac
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
+import { useCadAoVivo } from './useCadAoVivo'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
@@ -205,6 +206,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
+  const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw)
   const alheio = (() => { const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined; return r && !r.mine ? r : null })()
   const [saveStatus, setSaveStatus] = useState<{ kind: 'salvo' | 'salvando' | 'pendente' | 'erro'; msg?: string } | null>(null)
   const libDefs = useRef(new Map<string, LibBlock>())
@@ -1751,6 +1753,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.strokeStyle = on ? SEL : s.stroke; ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([])
     }
 
+    // mouse de quem está com o desenho aberto junto
+    if (!printing) aoVivo.cursores.current.forEach(c => {
+      if (c.x === null || c.y === null || Date.now() - c.t > 60000) return
+      const [x, y] = toScreen(c.x, c.y, w, h)
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 16); ctx.lineTo(x + 4.5, y + 12); ctx.lineTo(x + 11, y + 12); ctx.closePath()
+      ctx.fillStyle = c.cor; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke()
+      ctx.font = 'bold 11px sans-serif'; const tw = ctx.measureText(c.nome).width
+      ctx.fillStyle = c.cor; ctx.fillRect(x + 10, y + 14, tw + 10, 17)
+      ctx.fillStyle = '#fff'; ctx.fillText(c.nome, x + 15, y + 26)
+    })
     // alças de redimensionar e medida da fita/perfil selecionado
     if (!printing && tool === 'select' && sel.length === 1) {
       const s = ed.shapes.find(x => 's' + x.id === sel[0])
@@ -2062,6 +2074,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   function onMove(e: React.MouseEvent) {
     const { px, py, w, h } = pos(e)
+    aoVivo.enviarCursor(...toWorld(px, py, w, h))
     const g = gesture.current
     if (g?.type === 'pan') {
       view.current.cx = g.cx - (px - g.x) / view.current.scale
@@ -2608,6 +2621,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           <button onClick={closeDrawing} className="text-brand-600 font-medium hover:underline">← Meus desenhos</button>
           <span className="font-semibold text-navy truncate max-w-[40ch]">{drawing.name}</span>
           {drawing.id && !alheio && <button onClick={() => renameDrawing(drawing.id!, drawing.name)} className="text-xs text-gray-400 hover:text-gray-700 underline">renomear</button>}
+          {aoVivo.presentes.length > 0 && (
+            <span className="flex items-center gap-1 text-xs text-gray-500">
+              {aoVivo.presentes.map(p => <span key={p.id} title={`${p.nome} está com este desenho aberto`} className="w-6 h-6 rounded-full text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white" style={{ background: p.cor }}>{p.nome.slice(0, 2).toUpperCase()}</span>)}
+              <span>aqui agora</span>
+            </span>
+          )}
           {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
           {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
           {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
@@ -2729,7 +2748,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
-              onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null) }} onClick={onClick}
+              onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
               onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
               {textEdit && (() => {
