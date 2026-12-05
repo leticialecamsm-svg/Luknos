@@ -17,3 +17,11 @@ describe('luz linear', () => {
     expect(luxLinear(l, -0.3)).toBeCloseTo(luxLinear(l, 0.3), 5)
   })
 })
+
+describe('encostada na parede', () => {
+  it('não passa luz pro outro lado', () => {
+    const l = { aplic: 'marc-baixo' as const, lmm: 800, pd: 2.7, alt: 1.5, umLado: true }
+    expect(luxLinear(l, -0.5)).toBe(0)
+    expect(luxLinear(l, 0.5)).toBeGreaterThan(luxLinear({ ...l, umLado: false }, 0.5))
+  })
+})

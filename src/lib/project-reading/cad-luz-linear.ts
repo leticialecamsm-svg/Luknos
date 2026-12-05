@@ -16,7 +16,8 @@ export interface LuzLinear {
   pd: number // pé-direito, m
   alt?: number // marcenaria: altura da fita, m
   plano?: number // plano de trabalho, m (0 = piso)
-  lado?: 1 | -1 // pra que lado do traço fica o ambiente (indireta)
+  lado?: 1 | -1 // pra que lado do traço fica o ambiente
+  umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
 
 export const APLICACOES: [Aplicacao, string][] = [
@@ -35,12 +36,16 @@ const faixa = (eta: number, lmm: number, H: number, W: number, a: number, x: num
 }
 
 /** Lux no plano a x metros da linha (x > 0 = lado do ambiente). */
+export const soUmLado = (l: LuzLinear) => l.aplic === 'sanca' || l.aplic === 'dilatacao' || !!l.umLado
+const REFLEXO_PAREDE = 0.5
 export function luxLinear(l: LuzLinear, x: number): number {
   const p = l.plano ?? 0, pd = l.pd, alt = l.alt ?? 2.1
+  if (l.umLado && x < 0 && l.aplic !== 'sanca' && l.aplic !== 'dilatacao') return 0 // atrás da parede
   switch (l.aplic) {
-    case 'teto': return direta(l.lmm, pd - p, x)
-    case 'marc-baixo': return direta(l.lmm, alt - p, x)
-    case 'marc-cima': { const d = Math.max(0.1, pd - alt); return faixa(0.55, l.lmm, pd - p, 3 * d, -1.5 * d, x) } // espalha pros dois lados
+    // encostada na parede: a parede devolve parte da luz que iria pro outro lado
+    case 'teto': return direta(l.lmm, pd - p, x) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
+    case 'marc-baixo': return direta(l.lmm, alt - p, x) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
+    case 'marc-cima': { const d = Math.max(0.1, pd - alt); return l.umLado ? faixa(0.5, l.lmm, pd - p, 2 * d, 0, x) : faixa(0.55, l.lmm, pd - p, 3 * d, -1.5 * d, x) } // espalha pros dois lados
     case 'sanca': return faixa(0.5, l.lmm, pd - p, 1.2, 0, x)
     case 'dilatacao': return faixa(0.45, l.lmm, (pd - p) * 0.45, 0.8, 0, x)
   }

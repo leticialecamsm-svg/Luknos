@@ -18,7 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
-import { luxLinear, efeitoLinear, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
+import { luxLinear, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
@@ -3222,7 +3222,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                             {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
                             {inp('Plano (m)', 'plano', ll.plano, '0')}
                           </div>
-                          {(ll.aplic === 'sanca' || ll.aplic === 'dilatacao') && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="text-[11px] underline text-amber-800">inverter o lado do ambiente</button>}
+                          {ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
+                            <select value={ll.umLado ? '1' : ''} onChange={e => setLL({ ...ll, umLado: !!e.target.value })} className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
+                              <option value="">Luz pros dois lados</option>
+                              <option value="1">Só um lado (encostada na parede)</option>
+                            </select>
+                          )}
+                          {soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da luz</button>}
                           {ef && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
                           <p className="text-[10px] text-gray-500">{ll.aplic === 'sanca' || ll.aplic === 'marc-cima' ? 'A luz bate no teto (reflete ~70%) e desce espalhada.' : ll.aplic === 'dilatacao' ? 'A luz lava a parede e reflete pro ambiente, perto dela.' : 'Luz direta, pra baixo.'} Não conta a luz refletida pelas outras paredes.</p>
                         </>)}
