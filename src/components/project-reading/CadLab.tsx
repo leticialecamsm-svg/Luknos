@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  Scaling, ScanSearch, MoveDiagonal, Scissors, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
@@ -18,6 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -32,10 +33,10 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia']
-const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
+const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
 const mul6 = (p: M6, q: M6): M6 => [
@@ -161,6 +162,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [distQtd, setDistQtd] = useState('4')
   const [distCota, setDistCota] = useState('20')
   const [aviso, setAviso] = useState<string | null>(null)
+  // trilho
+  const [trilhoQtd, setTrilhoQtd] = useState('3')
   // perfil + fita
   const [perfilCm, setPerfilCm] = useState('3') // espessura
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
@@ -209,7 +212,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -392,6 +395,47 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const next: Edits = { ...e0, shapes: [...e0.shapes, { ...shape, ...repetido, id: e0.next }], next: e0.next + 1 }
     commit(next); setSel(['s' + e0.next]); setDraft([])
     openFonte(e0.next, next)
+  }
+  function finishTrilho() {
+    const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
+    setDraft([])
+    if (pts.length < 2) return
+    const e0 = edRef.current
+    commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'trilho', pts: pts.flat(), stroke: '#1f2937', fill: null, itens: [] }], next: e0.next + 1 })
+    setSel(['s' + e0.next]); setTool('select')
+  }
+  /** Linhas selecionadas (desenhadas aqui ou do arquivo) viram um trilho só. */
+  function selecaoEmTrilho() {
+    const m = modelRef.current; if (!m) return
+    const e0 = edRef.current
+    const linhas: number[][] = [], tiraS = new Set<number>(), ov = { ...e0.ov }
+    for (const k of selRef.current) {
+      const id = Number(k.slice(1))
+      if (k[0] === 's') {
+        const sh = e0.shapes.find(x => x.id === id)
+        if (sh && (sh.kind === 'line' || sh.kind === 'fita' || sh.kind === 'trilho')) { linhas.push(sh.pts); tiraS.add(id) }
+      } else if (k[0] === 'o') {
+        const o = m.objs[id], xf = (e0.ov[id] ?? ID6) as M6
+        if (!o || e0.ov[id] === null) continue
+        let cur: number[] = []
+        for (let i = o.s0; i < o.s1; i++) {
+          const [ax, ay] = ap6(xf, m.segs[i * 4], m.segs[i * 4 + 1]), [bx, by] = ap6(xf, m.segs[i * 4 + 2], m.segs[i * 4 + 3])
+          if (cur.length && Math.hypot(cur[cur.length - 2] - ax, cur[cur.length - 1] - ay) < 1e-9) cur.push(bx, by)
+          else { if (cur.length) linhas.push(cur); cur = [ax, ay, bx, by] }
+        }
+        if (cur.length) linhas.push(cur)
+        ov[id] = null
+      }
+    }
+    const pts = juntarLinhas(linhas, 0.02 / m.unitToMeters)
+    if (!pts) { setAviso('Selecione as linhas do trilho (Shift+clique pra pegar várias) e clique de novo.'); return }
+    const itens = e0.shapes.filter(x => tiraS.has(x.id) && x.kind === 'trilho').flatMap(x => x.itens ?? [])
+    commit({ ...e0, ov, shapes: [...e0.shapes.filter(x => !tiraS.has(x.id)), { id: e0.next, kind: 'trilho', pts, stroke: '#1f2937', fill: null, itens: distribuirIgual(itens) }], next: e0.next + 1 })
+    setSel(['s' + e0.next]); setTool('select'); setAviso(null)
+  }
+  function patchTrilho(id: number, f: (it: NonNullable<Shape['itens']>) => NonNullable<Shape['itens']>) {
+    const e0 = edRef.current
+    commit({ ...e0, shapes: e0.shapes.map(x => (x.id === id ? { ...x, itens: f(x.itens ?? []) } : x)) })
   }
   function finishFita() {
     const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
@@ -980,7 +1024,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       } else if (box) {
         d = inRings([Float64Array.from(box)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, box[i], box[i + 1], box[(i + 2) % 8], box[(i + 3) % 8])))
-      } else if (s.kind === 'fita') {
+      } else if (s.kind === 'fita' || s.kind === 'trilho') {
         for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       } else if (s.kind === 'text' || s.kind === 'arrow') {
         const poly = textPoly(s)
@@ -1513,6 +1557,40 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         })
         continue
       }
+      if (s.kind === 'trilho') {
+        const u = model.unitToMeters
+        const quad = (x: number, y: number, ux: number, uy: number, comp: number, larg: number) => {
+          const a = comp / 2 / u, b = larg / 2 / u, nx = -uy, ny = ux
+          ctx.beginPath()
+          ;[[a, b], [a, -b], [-a, -b], [-a, b]].forEach(([p, q], i) => { const [sx, sy] = toScreen(x + ux * p + nx * q, y + uy * p + ny * q, w, h); if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy) })
+          ctx.closePath()
+        }
+        // o trilho: faixa escura da largura real (no mínimo 3 px)
+        const [ax, ay] = toScreen(0, 0, w, h), [bx] = toScreen(TRILHO_LARG / u, 0, w, h)
+        ctx.beginPath()
+        for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+        ctx.lineJoin = 'miter'; ctx.lineCap = 'butt'
+        ctx.strokeStyle = on ? SEL : s.stroke; ctx.lineWidth = Math.max(3, Math.abs(bx - ax)); ctx.stroke()
+        void ay
+        ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 1; ctx.stroke()
+        for (const it of s.itens ?? []) {
+          const q = pontoEm(s.pts, it.f)
+          if (it.t === 'spot') {
+            // spot: corpo redondo com o facho apontando pra fora do trilho
+            const [cx, cy] = toScreen(q.x, q.y, w, h), [rx] = toScreen(q.x + 0.045 / u, q.y, w, h)
+            const r = Math.max(4, Math.abs(rx - cx))
+            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.2; ctx.stroke()
+            ctx.beginPath(); ctx.arc(cx, cy, r * 0.45, 0, Math.PI * 2); ctx.fillStyle = '#fff7d6'; ctx.fill()
+          } else {
+            quad(q.x, q.y, q.ux, q.uy, TRILHO_TAM[it.t], TRILHO_LARG * 1.5)
+            ctx.fillStyle = it.t === 'difusa' ? '#fde68a' : '#f59e0b'; ctx.fill(); ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.2; ctx.stroke()
+            if (it.t === 'pontual') { // pontinhos dos LEDs
+              for (const k of [-0.3, -0.1, 0.1, 0.3]) { const [px2, py2] = toScreen(q.x + q.ux * k * TRILHO_TAM.pontual / u * 1, q.y + q.uy * k * TRILHO_TAM.pontual / u, w, h); ctx.beginPath(); ctx.arc(px2, py2, 1.5, 0, Math.PI * 2); ctx.fillStyle = '#fff7d6'; ctx.fill() }
+            }
+          }
+        }
+        continue
+      }
       if (isTape(s)) {
         const pt = (i: number) => toScreen(s.pts[i], s.pts[i + 1], w, h)
         if (s.kind === 'perfil') {
@@ -1586,7 +1664,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // alças de redimensionar e medida da fita/perfil selecionado
     if (!printing && tool === 'select' && sel.length === 1) {
       const s = ed.shapes.find(x => 's' + x.id === sel[0])
-      if (s && (isTape(s) || isRoom(s))) {
+      if (s && (isTape(s) || isRoom(s) || s.kind === 'trilho')) {
         gripsOf(s).forEach(([gx, gy], i) => {
           const [x, y] = toScreen(gx, gy, w, h)
           ctx.fillStyle = s.kind === 'perfil' && i === 2 ? '#fbbf24' : '#2563eb'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1
@@ -1682,6 +1760,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const guide = (fn: () => void) => { ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); fn(); ctx.setLineDash([]) }
     if (cur && draft.length) {
       if (tool === 'linha') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
+      if (tool === 'trilho') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
       if (tool === 'fita') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
       if (tool === 'perfil') guide(() => {
         const L = num(perfilM) / model.unitToMeters
@@ -1847,9 +1926,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (e.button === 0 && (tool === 'plotar' || tool === 'identificar')) { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
     if (e.button !== 0 || tool !== 'select') return
     const [wx, wy] = toWorld(px, py, w, h)
+    { // peça do trilho: arrasta correndo por dentro dele
+      const tol = 8 / view.current.scale, u = modelRef.current!.unitToMeters
+      for (const s of edRef.current.shapes) {
+        if (s.kind !== 'trilho' || !s.itens?.length) continue
+        const k = s.itens.findIndex(it => { const q = pontoEm(s.pts, it.f); return Math.hypot(q.x - wx, q.y - wy) <= Math.max(tol, TRILHO_TAM[it.t] / 2 / u) })
+        if (k >= 0) { setSel(['s' + s.id]); gesture.current = { type: 'trilhoItem', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: k, moved: false }; return }
+      }
+    }
     if (selRef.current.length === 1) { // alça do perfil/fita selecionado tem prioridade
       const s = edRef.current.shapes.find(x => 's' + x.id === selRef.current[0])
-      if (s && (isTape(s) || isRoom(s))) {
+      if (s && (isTape(s) || isRoom(s) || s.kind === 'trilho')) {
         const tol = 8 / view.current.scale
         const gi = gripsOf(s).findIndex(([gx, gy]) => Math.abs(gx - wx) <= tol && Math.abs(gy - wy) <= tol)
         if (gi >= 0) { gesture.current = { type: 'grip', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: gi, moved: false }; return }
@@ -1910,6 +1997,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd(applyXf(g.base, g.keys, [1, 0, 0, 1, dx, dy]))
       return
     }
+    if (g?.type === 'trilhoItem' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => (i === g.grip ? { ...it, f: projetar(x.pts, wx, wy) } : it)) })) })
+      return
+    }
     if (g?.type === 'grip' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
@@ -1919,7 +2012,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
-        if ((x.kind === 'fita' || x.kind === 'ambiente') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
+        if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
         // mexer no desenho volta a valer a medida desenhada
         return { ...dragGrip(x, g.grip!, p[0], p[1], 0.01 / u2m, e.altKey), metros: g.grip === 2 && x.kind === 'perfil' ? x.metros : undefined }
       }) })
@@ -1958,7 +2051,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -2094,6 +2187,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       addTape({ kind: 'perfil', pts: [draft[0][0], draft[0][1], end[0], end[1]], w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
       return
     }
+    if (tool === 'trilho') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'fita') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'texto') { setTextEdit({ kind: 'text', x: p[0], y: p[1], value: '' }); return }
     if (tool === 'seta') {
@@ -2144,6 +2238,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
   function onDbl(e: React.MouseEvent) {
     if (tool === 'fita') { finishFita(); return }
+    if (tool === 'trilho') { finishTrilho(); return }
     if (tool === 'ambiente') { finishRoom(); return }
     if (tool !== 'select') { setDraft([]); return }
     const { px, py, w, h } = pos(e)
@@ -2326,7 +2421,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setLib(l => l.filter(x => x.id !== id))
   }
   const toolRef = useRef(tool); toolRef.current = tool
-  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : finishFita
+  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : finishFita
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
@@ -2338,7 +2433,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'v') { ev.preventDefault(); actPaste(); return }
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
       if (mod) return
-      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente')) { ev.preventDefault(); finishRef.current(); return }
+      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho')) { ev.preventDefault(); finishRef.current(); return }
       if (k === 'escape') { limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
@@ -2356,6 +2451,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'n') setTool('ambiente')
       else if (k === 'p') { modeloTape.current = null; setTool('perfil') }
       else if (k === 'f') { modeloTape.current = null; setTool('fita') }
+      else if (k === 'j') setTool('trilho')
       else if (k === 't') setTool('texto')
       else if (k === 'a') setTool('seta')
     }
@@ -2377,6 +2473,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const c = ed.cp.find(c => c.id === Number(sel[0].slice(1)))
     return c && model.objs[c.src]?.attdefs?.some(d => !d.constant) ? c : null
   })()
+  const trilhoSel = sel.length === 1 ? ed.shapes.find(x => 's' + x.id === sel[0] && x.kind === 'trilho') ?? null : null
   const tapeSel = sel.length === 1 ? ed.shapes.find(x => 's' + x.id === sel[0] && isTape(x)) ?? null : null
   const legendShape = ed.shapes.find(x => x.kind === 'legenda') ?? null
   const rooms = ed.shapes.filter(isRoom)
@@ -2482,6 +2579,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="circulo" icon={<CircleIcon className="w-3.5 h-3.5" />} label="Círculo" k="C" />
               <TB id="perfil" icon={<RectangleHorizontal className="w-3.5 h-3.5" />} label="Perfil + Fita" k="P" sempre />
               <TB id="fita" icon={<MoreHorizontal className="w-3.5 h-3.5" />} label="Fita" k="F" />
+              <TB id="trilho" icon={<Spline className="w-3.5 h-3.5" />} label="Trilho" k="J" />
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
@@ -2522,7 +2620,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null) }} onClick={onClick}
-              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
+              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
               {textEdit && (() => {
                 const el = wrapRef.current
@@ -2562,6 +2660,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'retangulo' && (draft.length ? 'Clique no canto oposto' : 'Clique no primeiro canto')}
                   {tool === 'circulo' && (draft.length ? 'Clique pra definir o raio' : 'Clique no centro')}
                   {tool === 'perfil' && (draft.length ? 'Clique pra definir a direção/fim do perfil (sai reto; Shift solta)' : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}
+                  {tool === 'trilho' && (draft.length ? 'Clique os próximos pontos (faz L, U...) — Enter, botão direito ou duplo clique termina' : <>Trilho: clique no ponto inicial{sel.length > 0 && <> — ou <button onClick={selecaoEmTrilho} className="underline font-semibold text-brand-600">transformar as {sel.length} linhas selecionadas em trilho</button></>}</>)}
                   {tool === 'fita' && (draft.length ? 'Clique os próximos pontos — Enter, botão direito ou duplo clique termina' : (modeloTape.current ? `Mais uma "${modeloTape.current.nome}": ` : 'Fita: ') + 'clique no ponto inicial')}
                   {tool === 'centro' && (centroA ? 'Centerline: clique na SEGUNDA linha' : 'Centerline: clique na PRIMEIRA linha')}
                   {tool === 'distribuir' && (dist.escolhendo ? 'Clique na luminária modelo' : ['Distribuir luz: clique na 1ª extremidade da parede', 'Clique na 2ª extremidade da parede (Shift solta o reto)', 'Clique no LADO onde as luminárias devem ficar', 'Confira os valores na caixa à direita'][dist.pts.length])}
@@ -2805,6 +2904,36 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     : <button onClick={() => unir(sel)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Unir (uma fita e uma fonte pro total)</button>}
                   <p className="text-[10px] text-gray-400">Use pra cantos e emendas: a fita passa de um perfil pro outro e a fonte é calculada pela soma.</p>
                 </section>
+              )
+            })()}
+            {trilhoSel && model && (() => {
+              const t = trilhoSel, metros = trilhoComp(t.pts) * model.unitToMeters, its = t.itens ?? []
+              const bz = barras(metros)
+              const add = (tipo: TrilhoTipo) => {
+                const n = Math.max(1, Math.min(60, Math.round(num(trilhoQtd, 1))))
+                patchTrilho(t.id, cur => distribuirIgual([...cur, ...Array.from({ length: n }, () => ({ t: tipo, f: 0 }))]))
+              }
+              const conta = (['spot', 'difusa', 'pontual'] as TrilhoTipo[]).map(k => [k, its.filter(i => i.t === k).length] as const).filter(([, n]) => n)
+              return (
+                <div className="border border-gray-200 rounded-xl p-3 space-y-2">
+                  <p className="text-xs font-bold text-sky-800 uppercase">Trilho — {fmtM(metros)}</p>
+                  <p className="text-[11px] text-gray-600">Barras: {bz.barras.length ? bz.barras.map(b => b + ' m').join(' + ') : '—'}{bz.corte ? ` + corte de ${fmtM(bz.corte)}` : ''}</p>
+                  <div className="flex items-center gap-1.5 flex-wrap text-xs">
+                    <label className="flex items-center gap-1">Qtd <input value={trilhoQtd} onChange={e => setTrilhoQtd(e.target.value)} className="w-10 border border-gray-200 rounded px-1 py-0.5 text-center" /></label>
+                    {(['spot', 'difusa', 'pontual'] as TrilhoTipo[]).map(k => (
+                      <button key={k} onClick={() => add(k)} className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">+ {k === 'spot' ? 'Spot' : k === 'difusa' ? 'Difusa 30' : 'Pontual 20'}</button>
+                    ))}
+                  </div>
+                  {its.length > 0 && (<>
+                    <p className="text-[11px] text-gray-600">{conta.map(([k, n]) => `${n}× ${TRILHO_NOME[k]}`).join(' · ')}</p>
+                    <div className="flex gap-1.5 flex-wrap">
+                      <button onClick={() => patchTrilho(t.id, distribuirIgual)} className="text-[11px] px-2 py-0.5 rounded border border-gray-200 hover:bg-gray-50">Distribuir igual</button>
+                      <button onClick={() => patchTrilho(t.id, cur => cur.slice(0, -1))} className="text-[11px] px-2 py-0.5 rounded border border-gray-200 hover:bg-gray-50">Tirar o último</button>
+                      <button onClick={() => patchTrilho(t.id, () => [])} className="text-[11px] px-2 py-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50">Tirar todos</button>
+                    </div>
+                  </>)}
+                  <p className="text-[10px] text-gray-400">No desenho: arraste cada spot/luminária — ela corre por dentro do trilho, virando as esquinas. Os quadrados azuis mudam o formato do trilho.</p>
+                </div>
               )
             })()}
             {tapeSel && (() => {

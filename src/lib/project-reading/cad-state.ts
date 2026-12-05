@@ -1,3 +1,4 @@
+import type { TrilhoItem } from './cad-trilho'
 // Estado editável do laboratório CAD e sua forma salva.
 // Os objetos do arquivo são referenciados pelo "handle" do CAD (estável), e não
 // pela posição na lista — assim um desenho salvo continua certo mesmo se o
@@ -13,7 +14,7 @@ export interface Shape {
   spec?: Spec
   dash?: boolean // linha de eixo (traço-ponto)
   id: number
-  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente'
+  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho'
   pts: number[]; stroke: string; fill: string | null
   text?: string; h?: number; rot?: number
   w?: number // espessura do perfil / largura da fonte (unidades do desenho)
@@ -23,6 +24,7 @@ export interface Shape {
   metros?: number // fita/perfil: metragem informada à mão (quando o desenho não mostra tudo)
   link?: number // fonte: id da fita/perfil que ela alimenta
   uniao?: number // perfis/fitas unidos: id do primeiro; a fita é uma só e a fonte liga nele
+  itens?: TrilhoItem[] // trilho: spots/lineares que correm nele
   rotulo?: [number, number] // ambiente: onde o nome foi arrastado (padrão: no centro)
 }
 export interface Dim { id: number; ax: number; ay: number; bx: number; by: number; off: number }
