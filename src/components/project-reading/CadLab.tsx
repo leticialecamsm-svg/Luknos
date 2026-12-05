@@ -22,6 +22,10 @@ import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGri
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
+import { facho, lux, type Luz } from '@/lib/project-reading/cad-luz'
+
+const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
+const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
@@ -148,6 +152,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [centroA, setCentroA] = useState<Seg | null>(null)
   const [segHover, setSegHover] = useState<Seg | null>(null)
   // distribuir luz: pontos clicados e parâmetros
+  const [verLuz, setVerLuz] = useState(true)
   const [ident, setIdent] = useState<{ mod: Modelo; achados: Achado[]; nome: string; qtd: number | null } | null>(null)
   const [dist, setDist] = useState<{ pts: [number, number][]; escolhendo: boolean }>({ pts: [], escolhendo: false })
   const [distAfast, setDistAfast] = useState('50')
@@ -1386,6 +1391,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         baseRef.current = cache
       }
       main.setTransform(1, 0, 0, 1, 0, 0); main.drawImage(cache.cv, 0, 0); main.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    // facho de luz das luminárias (por baixo dos blocos)
+    if (printing ? plot.luz : verLuz) {
+      for (const c of ed.cp) {
+        const l = c.spec?.luz; if (!l || !(l.ies || l.fluxo) || !model.objs[c.src] || !layerVis[model.objs[c.src].layer]) continue
+        const f = fachoDe(l); if (!(f.e0 > 0)) continue
+        const [sx, sy] = toScreen(...centroDoBloco(c.src, c.xf), w, h)
+        const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
+        if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
+        const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R)
+        for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${((0.5 * lux(l, (f.r10 * 1.15 * k) / 10, f.curva)) / f.e0).toFixed(3)})`)
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill()
+        const r50 = (f.r50 / model.unitToMeters) * scale
+        ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
+        ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
+        if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+      }
     }
     // 4) movidos e cópias
     for (const k of Object.keys(ed.ov)) { const v = ed.ov[Number(k)]; if (v) drawInst(Number(k), v, selSet.has('o' + k)) }
@@ -2736,6 +2758,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
                   {!UNIDADES.some(u => u[1] === model.unitToMeters) && <option value={model.unitToMeters}>{model.unitName}</option>}
                 </select>
+                {' · '}<label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={verLuz} onChange={e => setVerLuz(e.target.checked)} className="w-3 h-3" /> facho de luz</label>
                 {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
               </div>
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}
