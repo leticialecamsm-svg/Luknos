@@ -2520,7 +2520,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 <input type="checkbox" checked={selShapes.length ? !!selShapes[0].fill : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
             </div>
-            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 230px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
+            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null) }} onClick={onClick}
               onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
@@ -2754,7 +2754,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )}
               {tool === 'select' && sel.length > 0 && <div className="absolute left-2 top-2 text-[11px] bg-sky-50 border border-sky-200 rounded px-2 py-0.5 text-sky-700">{sel.length} selecionado(s) — arraste pra mover, Shift pra somar, Delete apaga</div>}
             </div>
-              <div className="mt-1 text-[11px] text-gray-400 text-right">
+              <div className="mt-1.5 mb-6 text-[11px] text-gray-400 text-right">
                 {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
                 <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
                   {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
@@ -2766,7 +2766,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}
           </div>
 
-          <div className="w-80 2xl:w-96 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 150px))' }}>
+          <div className="w-80 2xl:w-96 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 190px))' }}>
             {attrCp && (
               <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3">
                 <p className="text-xs font-bold text-sky-800 uppercase mb-1">Atributos — {model.objs[attrCp.src].name}</p>
