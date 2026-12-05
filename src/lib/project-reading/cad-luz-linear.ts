@@ -1,0 +1,57 @@
+// Efeito de luz de fita/perfil (fonte linear). Conta a luz no plano de
+// trabalho em função da distância até a linha, tratando o trecho como uma
+// linha comprida (o comum em sanca, marcenaria e perfil).
+//
+// Direta (teto, marcenaria pra baixo): linha lambertiana a uma altura h:
+//   E(x) = Φ'·h² / (2·(h² + x²)^1.5)            [Φ' em lm/m]
+// Indireta (sanca, marcenaria pra cima, dilatação): a luz bate numa faixa
+// do teto/parede, que reflete (≈70%) e vira uma faixa difusa de largura W:
+//   E(x) = η·Φ'/(2W) · [ s/√(H²+s²) ] de s=x−W..x
+// Não entra a luz que vem das outras paredes (o real fica um pouco mais claro).
+
+export type Aplicacao = 'teto' | 'marc-baixo' | 'marc-cima' | 'sanca' | 'dilatacao'
+export interface LuzLinear {
+  aplic: Aplicacao
+  lmm: number // fluxo, lm por metro
+  pd: number // pé-direito, m
+  alt?: number // marcenaria: altura da fita, m
+  plano?: number // plano de trabalho, m (0 = piso)
+  lado?: 1 | -1 // pra que lado do traço fica o ambiente (indireta)
+}
+
+export const APLICACOES: [Aplicacao, string][] = [
+  ['teto', 'Teto — luz direta pra baixo'],
+  ['marc-baixo', 'Marcenaria — pra baixo'],
+  ['marc-cima', 'Marcenaria — pra cima (rebate no teto)'],
+  ['sanca', 'Sanca — rebate no teto'],
+  ['dilatacao', 'Sanca de dilatação — rebate na parede'],
+]
+
+const direta = (lmm: number, h: number, x: number) => (h > 0.05 ? (lmm * h * h) / (2 * Math.pow(h * h + x * x, 1.5)) : 0)
+const faixa = (eta: number, lmm: number, H: number, W: number, a: number, x: number) => {
+  // faixa difusa de a até a+W (posições em relação à linha), a H do plano
+  const F = (s: number) => s / Math.sqrt(H * H + s * s)
+  return H > 0.05 && W > 0 ? ((eta * lmm) / (2 * W)) * (F(x - a) - F(x - a - W)) : 0
+}
+
+/** Lux no plano a x metros da linha (x > 0 = lado do ambiente). */
+export function luxLinear(l: LuzLinear, x: number): number {
+  const p = l.plano ?? 0, pd = l.pd, alt = l.alt ?? 2.1
+  switch (l.aplic) {
+    case 'teto': return direta(l.lmm, pd - p, x)
+    case 'marc-baixo': return direta(l.lmm, alt - p, x)
+    case 'marc-cima': { const d = Math.max(0.1, pd - alt); return faixa(0.55, l.lmm, pd - p, 3 * d, -1.5 * d, x) } // espalha pros dois lados
+    case 'sanca': return faixa(0.5, l.lmm, pd - p, 1.2, 0, x)
+    case 'dilatacao': return faixa(0.45, l.lmm, (pd - p) * 0.45, 0.8, 0, x)
+  }
+}
+
+/** Resumo pro desenho: pico, onde fica, e até onde vai (10% do pico). */
+export function efeitoLinear(l: LuzLinear): { pico: number; xPico: number; ate: number; desde: number } {
+  let pico = 0, xPico = 0
+  for (let x = -6; x <= 6; x += 0.02) { const e = luxLinear(l, x); if (e > pico) { pico = e; xPico = x } }
+  let ate = xPico, desde = xPico
+  while (ate < 8 && luxLinear(l, ate) > pico * 0.1) ate += 0.02
+  while (desde > -8 && luxLinear(l, desde) > pico * 0.1) desde -= 0.02
+  return { pico, xPico, ate, desde }
+}

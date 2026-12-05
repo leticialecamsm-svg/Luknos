@@ -18,6 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { luxLinear, efeitoLinear, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
@@ -29,6 +30,8 @@ import { facho, lux, type Luz } from '@/lib/project-reading/cad-luz'
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
 const SPOT_FORMA = spotDesenho()
+const efeitos = new WeakMap<LuzLinear, ReturnType<typeof efeitoLinear>>()
+const efeitoDe = (l: LuzLinear) => { let f = efeitos.get(l); if (!f) { f = efeitoLinear(l); efeitos.set(l, f) } return f }
 const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
 const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
@@ -1566,6 +1569,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
         ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
         if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+      }
+    }
+    if (printing ? plot.luz : verLuz) { // efeito de luz das fitas e perfis
+      for (const s of ed.shapes) {
+        const l = (s.kind === 'perfil' || s.kind === 'fita') ? s.spec?.luzLin : undefined
+        if (!l || !(l.lmm > 0)) continue
+        const ef = efeitoDe(l); if (!(ef.pico > 0)) continue
+        const u = model.unitToMeters, ld = l.lado ?? 1
+        const a0 = Math.min(ef.desde, 0), a1 = Math.max(ef.ate, 0)
+        let maior = -1, rot: [number, number] = [0, 0]
+        for (let i = 0; i + 3 < s.pts.length; i += 2) {
+          const ax = s.pts[i], ay = s.pts[i + 1], bx = s.pts[i + 2], by = s.pts[i + 3], L = Math.hypot(bx - ax, by - ay)
+          if (L < 1e-9) continue
+          const nx = (-(by - ay) / L) * ld, ny = ((bx - ax) / L) * ld
+          const P = (x: number, y: number, d: number) => toScreen(x + (nx * d) / u, y + (ny * d) / u, w, h)
+          const [g0x, g0y] = P(ax, ay, a0), [g1x, g1y] = P(ax, ay, a1)
+          if (Math.hypot(g1x - g0x, g1y - g0y) < 2) continue
+          const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
+          for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, luxLinear(l, d) / LUX_CHEIO)).toFixed(3)})`) }
+          ctx.fillStyle = g; ctx.beginPath()
+          ;[P(ax, ay, a0), P(bx, by, a0), P(bx, by, a1), P(ax, ay, a1)].forEach(([X, Y], k) => (k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y)))
+          ctx.closePath(); ctx.fill()
+          if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, ef.xPico) }
+        }
+        if (maior > 0) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(ef.pico)} lx`, rot[0] + 4 * ui, rot[1] - 4 * ui) }
       }
     }
     if (printing ? plot.luz : verLuz) { // facho dos spots/lineares do trilho
@@ -3168,6 +3196,39 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                   <p className="text-xs text-gray-600">{tapeSel.wm ? `${String(tapeSel.wm).replace('.', ',')} W/m · ${tapeSel.volt ?? 12} V` : 'Potência da fita não informada'}{fontes.length > 0 && ` · fonte: ${fontes.length > 1 ? `${fontes.length} × ` : ''}${fontes[0].watts} W`}</p>
                   {r && fontes.length > 0 && instalada < r.minimaW && <p className="text-[11px] text-red-600 bg-red-50 rounded px-2 py-1">A fonte ficou pequena: precisa de {r.minimaW.toLocaleString('pt-BR')} W. Recalcule.</p>}
+                  {(() => {
+                    const ll = tapeSel.spec?.luzLin
+                    const setLL = (v: LuzLinear | undefined) => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }
+                    const ef = ll && ll.lmm > 0 ? efeitoLinear(ll) : null
+                    const inp = (rotulo: string, chave: keyof LuzLinear, valor: number | undefined, ph: string) => (
+                      <label key={`${tapeSel.id}:${chave}:${valor}`} className="flex flex-col text-[10px] text-gray-500">{rotulo}
+                        <input defaultValue={valor !== undefined ? String(valor).replace('.', ',') : ''} placeholder={ph} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                          onBlur={e => { const n = num(e.target.value, NaN); if (ll && !isNaN(n) && n !== valor) setLL({ ...ll, [chave]: n }) }}
+                          className="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white text-gray-800" />
+                      </label>
+                    )
+                    return (
+                      <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1.5">
+                        <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
+                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { lmm: ll?.lmm ?? (tapeSel.wm ? Math.round(tapeSel.wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, aplic: a } : undefined) }}
+                          className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
+                          <option value="">Sem cálculo</option>
+                          {APLICACOES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
+                        </select>
+                        {ll && (<>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {inp('Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
+                            {inp('Pé-direito (m)', 'pd', ll.pd, '2,7')}
+                            {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
+                            {inp('Plano (m)', 'plano', ll.plano, '0')}
+                          </div>
+                          {(ll.aplic === 'sanca' || ll.aplic === 'dilatacao') && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="text-[11px] underline text-amber-800">inverter o lado do ambiente</button>}
+                          {ef && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
+                          <p className="text-[10px] text-gray-500">{ll.aplic === 'sanca' || ll.aplic === 'marc-cima' ? 'A luz bate no teto (reflete ~70%) e desce espalhada.' : ll.aplic === 'dilatacao' ? 'A luz lava a parede e reflete pro ambiente, perto dela.' : 'Luz direta, pra baixo.'} Não conta a luz refletida pelas outras paredes.</p>
+                        </>)}
+                      </div>
+                    )
+                  })()}
                   <button onClick={() => openFonte(tapeSel.id)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">{fontes.length ? 'Recalcular fonte' : 'Calcular e incluir fonte'}</button>
                   <p className="text-[10px] text-gray-400">{tapeSel.kind === 'perfil' ? 'No desenho: quadrados azuis esticam o comprimento (Alt gira), o amarelo muda a espessura.' : 'No desenho: arraste os quadrados azuis pra ajustar os pontos da fita.'}</p>
                 </section>
