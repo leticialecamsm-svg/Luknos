@@ -67,6 +67,9 @@ const intensidade = (c: number[], g: number) => {
   return c[j] + (c[j + 1] - c[j]) * (p - j)
 }
 
+/** Intensidade (cd por lâmpada) a γ graus do eixo (0 = embaixo); acima de 90° não há luz. */
+export const intensidadeEm = (c: number[], gammaDeg: number) => (gammaDeg > 90 ? 0 : intensidade(c, Math.max(0, gammaDeg)))
+
 /** Lux a ρ metros do pé da luminária. */
 export function lux(l: Luz, rho: number, c = curvaDe(l)): number {
   const h = Math.max(0.1, l.pd - (l.plano ?? 0))

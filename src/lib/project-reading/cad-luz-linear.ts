@@ -17,6 +17,9 @@ export interface LuzLinear {
   alt?: number // marcenaria: altura da fita, m
   plano?: number // plano de trabalho, m (0 = piso)
   lado?: 1 | -1 // pra que lado do traço fica o ambiente
+  folga?: number // sanca: da fita ao teto, m (0,25)
+  aba?: number // sanca: altura da aba acima da fita, m (0,12)
+  recuo?: number // sanca: da fita até a aba, m (0,08)
   umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
 

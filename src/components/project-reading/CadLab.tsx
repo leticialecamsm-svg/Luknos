@@ -18,6 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidade'
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
 import { luxLinear, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
@@ -178,6 +179,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [libModal, setLibModal] = useState(false)
   const [calcId, setCalcId] = useState<number | null>(null)
   const [mapaLux, setMapaLux] = useState(true)
+  const [radRes, setRadRes] = useState<null | { id: number; r: Radiosidade; ms: number }>(null)
+  const [radBusy, setRadBusy] = useState(false)
+  const [verTeto, setVerTeto] = useState(false)
   const [menuLinear, setMenuLinear] = useState(false)
   const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
@@ -1574,18 +1578,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
       }
     }
-    if (!printing && calcRes && mapaLux && model) { // mapa de iluminância do ambiente (cores falsas pela meta)
-      const u = model.unitToMeters, pv = calcRes.passoVisual / u
-      for (const c of calcRes.visual) {
+    if (!printing && calcRes && mapaLux && model && rad && verTeto) { // teto: luminância (a fonte visível da sanca)
+      const u = model.unitToMeters, Lmax = Math.max(1, ...rad.teto.map(c => c.L))
+      for (const c of rad.teto) {
+        const t = Math.min(1, c.L / Lmax), [sx, sy] = toScreen(c.x / u - c.l / u / 2, c.y / u + c.l / u / 2, w, h)
+        ctx.fillStyle = `rgb(${Math.round(60 + 195 * t)},${Math.round(50 + 170 * t)},${Math.round(40 + 40 * t)})`; ctx.globalAlpha = 0.7
+        ctx.fillRect(sx, sy, (c.l / u) * scale + 0.6, (c.l / u) * scale + 0.6)
+      }
+      ctx.globalAlpha = 1
+    } else if (!printing && calcRes && mapaLux && model) { // mapa de iluminância do ambiente (cores falsas pela meta)
+      const u = model.unitToMeters, pv = (rad ? rad.passo : calcRes.passoVisual) / u
+      for (const c of rad ? rad.piso : calcRes.visual) {
         const [sx, sy] = toScreen(c.x / u - pv / 2, c.y / u + pv / 2, w, h)
         ctx.fillStyle = corFalsa(c.e, calcPar.meta); ctx.globalAlpha = 0.6
         ctx.fillRect(sx, sy, pv * scale + 0.6, pv * scale + 0.6)
       }
       ctx.globalAlpha = 1
       ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
-      if (pv * scale > 2) for (const c of calcRes.coarse) { const [sx, sy] = toScreen(c.x / u, c.y / u, w, h); ctx.fillStyle = '#fff'; ctx.fillText(String(Math.round(c.e)), sx, sy + 3) }
+      if (pv * scale > 2) for (const c of rad ? rad.piso.filter(q => Math.hypot(q.x - Math.round(q.x), q.y - Math.round(q.y)) < pv * u * 0.75) : calcRes.coarse) { const [sx, sy] = toScreen(c.x / u, c.y / u, w, h); ctx.fillStyle = '#fff'; ctx.fillText(String(Math.round(c.e)), sx, sy + 3) }
+      if (rad) for (const q of rad.fitaVista) { const [sx, sy] = toScreen(q.x / u, q.y / u, w, h); ctx.fillStyle = q.z < 1.3 ? '#ef4444' : '#f97316'; ctx.beginPath(); ctx.arc(sx, sy, 2.5, 0, Math.PI * 2); ctx.fill() }
       const marca = (p: [number, number], txt: string, cor: string) => { const [sx, sy] = toScreen(p[0] / u, p[1] / u, w, h); ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = cor; ctx.fillText(txt, sx, sy - 11) }
-      marca(calcRes.m.pMin, `mín ${Math.round(calcRes.m.emin)}`, '#60a5fa'); marca(calcRes.m.pMax, `máx ${Math.round(calcRes.m.emax)}`, '#f87171')
+      const mm = rad ? rad.m : calcRes.m
+      marca(mm.pMin, `mín ${Math.round(mm.emin)}`, '#60a5fa'); marca(mm.pMax, `máx ${Math.round(mm.emax)}`, '#f87171')
       ctx.textAlign = 'start'
     }
     if (printing ? plot.luz : verLuz) { // efeito de luz das fitas e perfis
@@ -2705,9 +2719,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // valores pontuais a cada 1 m
     const coarse: { x: number; y: number; e: number }[] = [], visto = new Set<string>()
     for (const c of r.visual) { const k = Math.round(c.x) + ',' + Math.round(c.y); if (Math.hypot(c.x - Math.round(c.x), c.y - Math.round(c.y)) < r.passoVisual * 0.75 && !visto.has(k)) { visto.add(k); coarse.push(c) } }
-    return { ...r, coarse, pontos: pontos.length, lineares: lineares.length }
+    return { ...r, coarse, pontos: pontos.length, lineares: lineares.length, fontes: { pontos, lineares, poly } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
+  function rodarRad() {
+    if (!calcRes || !calcRoom) return
+    setRadBusy(true)
+    setTimeout(() => {
+      try {
+        const t = Date.now()
+        const r = resolver(calcRes.fontes.poly, calcRes.fontes.pontos, calcRes.fontes.lineares, calcPar)
+        setRadRes({ id: calcRoom.id, r, ms: Date.now() - t }); setMapaLux(true)
+      } catch (err) { setAviso('Não consegui calcular a radiosidade: ' + (err instanceof Error ? err.message : 'erro')) }
+      setRadBusy(false)
+    }, 30)
+  }
+  const rad = radRes && calcRoom && radRes.id === calcRoom.id ? radRes.r : null
   // em qual ambiente está cada item (pra listar o conteúdo de cada um)
   const roomOfKey = new Map<string, string>()
   if (model && rooms.length) for (const it of items) for (const k of it.keys) {
@@ -3274,6 +3301,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                             {inp('Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
                             {inp('Pé-direito (m)', 'pd', ll.pd, '2,7')}
                             {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
+                            {ll.aplic === 'sanca' && <>{inp('Fita ao teto (m)', 'folga', ll.folga, '0,25')}{inp('Altura da aba (m)', 'aba', ll.aba, '0,12')}{inp('Recuo da aba (m)', 'recuo', ll.recuo, '0,08')}</>}
                             {inp('Plano (m)', 'plano', ll.plano, '0')}
                           </div>
                           {ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
@@ -3479,7 +3507,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </section>
             </>)}
             {aba === 'ambientes' && calcRoom && model && (() => {
-              const pr = calcPar, r = calcRes, setP = (patch: Partial<CalcAmb>) => patchShape(calcRoom.id, x => ({ ...x, calc: { ...CALC_PADRAO, ...(x.calc ?? {}), ...patch } }))
+              const pr = calcPar, r = calcRes && { ...calcRes, m: rad ? rad.m : calcRes.m, eInd: rad ? rad.m.em - rad.emDireta : calcRes.eInd }, setP = (patch: Partial<CalcAmb>) => patchShape(calcRoom.id, x => ({ ...x, calc: { ...CALC_PADRAO, ...(x.calc ?? {}), ...patch } }))
               const camp = (rot: string, chave: keyof CalcAmb, un: string, passo?: string) => (
                 <label key={`${chave}:${pr[chave]}`} className="flex flex-col text-[10px] text-gray-500">{rot}
                   <span className="flex items-center gap-1"><input defaultValue={String(pr[chave]).replace('.', ',')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
@@ -3507,6 +3535,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     {camp('Pé-direito', 'pd', 'm')}{camp('Plano útil', 'plano', 'm')}{camp('Borda fora', 'borda', 'm')}
                     {refl('Teto', 'rt')}{refl('Paredes', 'rp')}{refl('Piso', 'rpiso')}
                   </div>
+                  <div className="flex items-center gap-2">
+                    <button onClick={rodarRad} disabled={radBusy || !calcRes} className="flex-1 text-xs font-semibold bg-amber-600 text-white rounded-lg py-1.5 disabled:opacity-50">{radBusy ? 'Calculando...' : rad ? 'Recalcular com radiosidade' : 'Calcular com radiosidade (preciso)'}</button>
+                    {rad && <label className="flex items-center gap-1 text-[10px] text-gray-600"><input type="checkbox" checked={verTeto} onChange={e => setVerTeto(e.target.checked)} /> ver teto</label>}
+                  </div>
+                  {!rad && <p className="text-[10px] text-gray-500">Agora: cálculo rápido (reflexão média). A radiosidade troca luz entre piso, paredes e teto e considera a aba da sanca.</p>}
+                  {rad && (
+                    <div className="bg-white border border-amber-200 rounded-lg p-2 space-y-0.5 text-[11px] text-gray-700">
+                      <p className="font-semibold text-amber-800">Radiosidade — {rad.patches.length} trechos, {rad.iter} iterações, {radRes!.ms} ms{radRes && ed ? '' : ''}</p>
+                      <p>Luz refletida/indireta no plano útil: <b>{rad.m.em ? Math.round(((rad.m.em - rad.emDireta) / rad.m.em) * 100) : 0}%</b> do Em (direta {Math.round(rad.emDireta)} lx).</p>
+                      <p>Luminância média: teto <b>{rad.luminanciaTeto.toFixed(1).replace('.', ',')}</b> · paredes <b>{rad.luminanciaParedes.toFixed(1).replace('.', ',')}</b> cd/m²</p>
+                      {rad.olhos > 0 && <p className={rad.fitaVista.length ? 'text-red-700' : 'text-green-700'}>Fita da sanca {rad.fitaVista.length ? `aparece de ${Math.round((rad.fitaVista.length / rad.olhos) * 100)}% dos pontos do olhar (pontos vermelhos = sentado, laranja = em pé)` : 'escondida de todos os pontos (sentado 1,10 m e em pé 1,60 m)'}.</p>}
+                      <p className="text-[10px] text-gray-400">Se mudar luminárias ou o desenho, clique em recalcular.</p>
+                    </div>
+                  )}
                   {r && (<>
                     <div className="grid grid-cols-3 gap-1 text-center">
                       {([['Em', f1(r.m.em) + ' lx'], ['Emin', f1(r.m.emin) + ' lx'], ['Emax', f1(r.m.emax) + ' lx'], ['U0', f1(r.m.u0, 2)], ['g2', f1(r.m.g2, 2)], ['W/m²', f1(r.m.wm2, 1)]] as const).map(([k, v]) => (
