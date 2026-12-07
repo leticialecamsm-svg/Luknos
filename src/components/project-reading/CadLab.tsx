@@ -1699,12 +1699,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const c of ed.cp) drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
-      const px = (0.11 / model.unitToMeters) * scale
+      // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
+      const px = printing ? (0.11 / model.unitToMeters) * scale : 11
       if (px >= (printing ? 0.8 : 5)) for (const c of ed.cp) {
         const o = model.objs[c.src]; if (!o || o.kind !== 'LIB' || !layerVis[o.layer]) continue
         const sp = c.spec; const linhas = [sp?.name, sp?.power].map(t => (t ?? '').trim()).filter(Boolean)
         if (!linhas.length) continue
         const [bx0, by0, bx1, by1] = o.bbox, m = c.xf
+        if (!printing && Math.max(bx1 - bx0, by1 - by0) * Math.hypot(m[0], m[1]) * scale < 16) continue
         const xs = [ap6(m, bx0, by0), ap6(m, bx1, by0), ap6(m, bx1, by1), ap6(m, bx0, by1)]
         const gx = Math.max(...xs.map(q => q[0])), gy = (Math.max(...xs.map(q => q[1])) + Math.min(...xs.map(q => q[1]))) / 2
         const [sx, sy] = toScreen(gx, gy, w, h)
