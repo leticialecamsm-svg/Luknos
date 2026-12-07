@@ -21,3 +21,11 @@ describe('IES padrão dos blocos', () => {
     expect(efetiva({ ...l, difusor: 0.7 }, true).lmm).toBe(700)
   })
 })
+
+describe('dicroica dupla e luz já preenchida', () => {
+  it('duplo = 2 lâmpadas e mantém o pé-direito digitado', () => {
+    expect(luzPadrao('Spot Dicróica Duplo')?.qtd).toBe(2)
+    const l = luzDoItem({ qtd: 1, pd: 3 }, 'Spot Dicróica Duplo')
+    expect(l?.qtd).toBe(2); expect(l?.pd).toBe(3); expect(l?.ies?.nome).toMatch(/MR16/)
+  })
+})
