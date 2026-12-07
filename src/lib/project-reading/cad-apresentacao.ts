@@ -18,6 +18,8 @@ export interface AmbienteApres {
   marcas: { n: number; x: number; y: number }[]
   /** Imagem escolhida no lugar do recorte da planta (data URL ou URL). */
   imagem?: string | null
+  /** Onde cada produto está na imagem escolhida (frações 0..1 da largura/altura). */
+  marcasImagem?: { n: number; fx: number; fy: number }[]
 }
 
 export interface ApresentacaoInput {
@@ -41,7 +43,8 @@ const NAVY = rgb(0.039, 0.122, 0.231), GOLD = rgb(0.796, 0.643, 0.333), TXT = rg
 const CINZA = rgb(0.42, 0.45, 0.5), LINHA = rgb(0.9, 0.91, 0.93), BRANCO = rgb(1, 1, 1)
 const POR_PAGINA = 5
 // uma cor por produto: a mesma na bolinha da planta e na lista, pro cliente achar cada peça
-const PALETA = ['#E5484D', '#2F80ED', '#12A150', '#F5A524', '#8E4EC6', '#00A3BF', '#E93D82', '#7C5A3A', '#5B6B2E', '#3E63DD'].map(h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255))
+export const PALETA_HEX = ['#E5484D', '#2F80ED', '#12A150', '#F5A524', '#8E4EC6', '#00A3BF', '#E93D82', '#7C5A3A', '#5B6B2E', '#3E63DD']
+const PALETA = PALETA_HEX.map(h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255))
 const corDoItem = (n: number) => PALETA[(n - 1) % PALETA.length]
 const EMPRESA = 'Luknos Iluminação · CNPJ 45.118.870/0001-06 · luknosiluminacao.com.br'
 
@@ -133,6 +136,12 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       if (imgAmb) {
         const s2 = Math.min((PL.w - 2) / imgAmb.width, (PL.h - 2) / imgAmb.height), iw = imgAmb.width * s2, ih = imgAmb.height * s2
         page.drawImage(imgAmb, { x: PL.x + (PL.w - iw) / 2, y: H - PL.y - (PL.h + ih) / 2, width: iw, height: ih })
+        for (const m of amb.marcasImagem ?? []) {
+          const bx = PL.x + (PL.w - iw) / 2 + m.fx * iw, by = PL.y + (PL.h - ih) / 2 + m.fy * ih
+          page.drawCircle({ x: bx, y: H - by, size: 8, color: corDoItem(m.n), borderColor: BRANCO, borderWidth: 1.4 })
+          const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 8)
+          page.drawText(t, { x: bx - tw / 2, y: H - by - 2.9, size: 8, font: tipo.bold, color: BRANCO })
+        }
       } else {
       const rw = (x1 - x0) * k, rh = (y1 - y0) * k
       const rx = PL.x + (PL.w - rw) / 2, ry = PL.y + (PL.h - rh) / 2

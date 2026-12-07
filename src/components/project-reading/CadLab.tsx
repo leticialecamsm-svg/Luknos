@@ -45,7 +45,7 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
 import { CadGaleria } from './CadGaleria'
-import { buildApresentacao, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
+import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadFolders, saveCadThumb, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
@@ -170,7 +170,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const plotRef = useRef(plot); plotRef.current = plot
   const plotEstado = plot
   const plotOverride = useRef<Partial<PlotInfo> | null>(null) // a apresentação desenha a planta sem legenda, facho e nomes
-  const [apres, setApres] = useState<null | { titulo: string; cliente: string; endereco: string; gerando?: string; erro?: string; imgAmb?: Record<string, string>; imgProd?: Record<string, string> }>(null)
+  const [apres, setApres] = useState<null | { titulo: string; cliente: string; endereco: string; gerando?: string; erro?: string; imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; marcando?: { amb: string; n: number } }>(null)
   const [previaApres, setPreviaApres] = useState<null | { url: string; nome: string }>(null)
   const [plotUi, setPlotUi] = useState(false)
   // centerline: primeira linha escolhida e a linha sob o cursor
@@ -759,7 +759,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     })
   }
   // ── apresentação ao cliente: uma página por ambiente, com planta numerada e fotos ──
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string> } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]> } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
@@ -771,7 +771,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null,
+        imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0 })),
         marcas: dentro.map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -3053,8 +3053,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     return (<div key={chave} className="flex items-center gap-2 py-1 border-b border-gray-100">
                       <div className="w-12 h-9 rounded border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center text-[9px] text-gray-400 shrink-0">{outra ? <img src={outra} alt="" className="w-full h-full object-cover" /> : 'planta'}</div>
                       <span className="flex-1 text-xs text-gray-800 truncate">{x.nome}</span>
-                      <button onClick={() => escolher(u => setApres(p => p && { ...p, imgAmb: { ...p.imgAmb, [chave]: u } }), 1600)} className="text-[11px] text-brand-600 hover:underline">{outra ? 'Trocar imagem' : 'Usar outra imagem'}</button>
-                      {outra && <button onClick={() => setApres(p => { if (!p) return p; const n = { ...p.imgAmb }; delete n[chave]; return { ...p, imgAmb: n } })} className="text-[11px] text-gray-500 hover:underline">Voltar p/ planta</button>}
+                      <button onClick={() => escolher(u => setApres(p => { if (!p) return p; const mi = { ...p.marcasImg }; delete mi[chave]; return { ...p, imgAmb: { ...p.imgAmb, [chave]: u }, marcasImg: mi } }), 1600)} className="text-[11px] text-brand-600 hover:underline">{outra ? 'Trocar imagem' : 'Usar outra imagem'}</button>
+                      {outra && <button onClick={() => setApres(p => p && { ...p, marcando: { amb: chave, n: 1 } })} className={`text-[11px] hover:underline ${(apres.marcasImg?.[chave]?.length ?? 0) ? 'text-emerald-600' : 'text-amber-600 font-medium'}`}>Marcar itens ({new Set((apres.marcasImg?.[chave] ?? []).map(m => m.n)).size}/{x.produtos.length})</button>}
+                      {outra && <button onClick={() => setApres(p => { if (!p) return p; const n = { ...p.imgAmb }; delete n[chave]; const mi = { ...p.marcasImg }; delete mi[chave]; return { ...p, imgAmb: n, marcasImg: mi } })} className="text-[11px] text-gray-500 hover:underline">Voltar p/ planta</button>}
                     </div>)
                   })}
                 </div>
@@ -3081,6 +3082,49 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           </div>
         </div>
       )}
+
+      {apres?.marcando && apres.imgAmb?.[apres.marcando.amb] && (() => {
+        const mc = apres.marcando, amb = dadosApresentacao(apres).find(x => x.nome === mc.amb), marcas = apres.marcasImg?.[mc.amb] ?? []
+        if (!amb) return null
+        const setMarcas = (fn: (l: { n: number; fx: number; fy: number }[]) => { n: number; fx: number; fy: number }[]) => setApres(p => p && { ...p, marcasImg: { ...p.marcasImg, [mc.amb]: fn(p.marcasImg?.[mc.amb] ?? []) } })
+        const cor = (n: number) => PALETA_HEX[(n - 1) % PALETA_HEX.length]
+        return (
+          <div data-nozoom className="fixed inset-0 z-[75] bg-black/70 flex items-center justify-center p-4">
+            <div className="bg-white rounded-xl shadow-2xl w-[min(1100px,96vw)] max-h-[94vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
+              <div className="p-3 border-b border-gray-200">
+                <p className="text-sm font-bold text-navy">Marcar os itens — {amb.nome}</p>
+                <p className="text-[11px] text-gray-500">Escolha o produto abaixo e clique na imagem onde ele está. Pode marcar o mesmo produto várias vezes. Clique numa marca pra remover.</p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {amb.produtos.map((p, i) => {
+                    const n = i + 1, ativo = mc.n === n, qtd = marcas.filter(m => m.n === n).length
+                    return <button key={p.item.key} onClick={() => setApres(a => a && { ...a, marcando: { amb: mc.amb, n } })} className={`flex items-center gap-1.5 text-[11px] rounded-full pl-1 pr-2.5 py-1 border ${ativo ? 'border-gray-800 bg-gray-50' : 'border-gray-200'}`}>
+                      <span className="w-5 h-5 rounded-full text-white text-[10px] font-bold flex items-center justify-center" style={{ background: cor(n) }}>{n}</span>
+                      <span className="max-w-[16rem] truncate">{describe(p.item)}</span><span className="text-gray-400">{qtd}/{p.qtd}</span>
+                    </button>
+                  })}
+                </div>
+              </div>
+              <div className="relative flex-1 min-h-0 overflow-auto bg-gray-100 flex items-center justify-center p-2">
+                <div className="relative inline-block cursor-crosshair select-none" onClick={e => {
+                  const r = e.currentTarget.getBoundingClientRect()
+                  setMarcas(l => [...l, { n: mc.n, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }])
+                }}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={apres.imgAmb[mc.amb]} alt="" draggable={false} className="block max-w-full max-h-[68vh]" />
+                  {marcas.map((m, i) => (
+                    <button key={i} title="Remover" onClick={e => { e.stopPropagation(); setMarcas(l => l.filter((_, j) => j !== i)) }}
+                      className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow" style={{ left: `${m.fx * 100}%`, top: `${m.fy * 100}%`, background: cor(m.n) }}>{m.n}</button>
+                  ))}
+                </div>
+              </div>
+              <div className="p-3 border-t border-gray-200 flex gap-2">
+                <button onClick={() => setApres(a => a && { ...a, marcando: undefined })} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-4 py-2">Concluir</button>
+                <button onClick={() => setMarcas(() => [])} className="text-xs text-gray-500 px-3">Limpar marcas</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {previaApres && (
         <div data-nozoom className="fixed inset-0 z-[80] bg-black/60 flex items-center justify-center p-4">
