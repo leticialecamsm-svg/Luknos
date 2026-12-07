@@ -1698,14 +1698,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       main.setTransform(1, 0, 0, 1, 0, 0); main.drawImage(cache.cv, 0, 0); main.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
+    // a luz não atravessa parede: recorta no ambiente (o menor) que contém o ponto; sem ambiente marcado, não recorta
+    const clipSala = (x: number, y: number) => {
+      let sala: number[] | null = null, ar0 = Infinity
+      for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, x, y)) continue; const ar = polyArea(r.pts); if (ar < ar0) { ar0 = ar; sala = r.pts } }
+      if (!sala) return
+      ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip()
+    }
     // facho de luz das luminárias (por baixo dos blocos)
     if (printing ? plot.luz : verLuz) {
       for (const c of ed.cp) {
         const l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name); if (!l || !(l.ies || l.fluxo) || !model.objs[c.src] || !layerVis[model.objs[c.src].layer]) continue
         const f = fachoDe(l); if (!(f.e0 > 0)) continue
-        const [sx, sy] = toScreen(...centroDoBloco(c.src, c.xf), w, h)
+        const cen = centroDoBloco(c.src, c.xf), [sx, sy] = toScreen(...cen, w, h)
         const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
         if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
+        ctx.save(); clipSala(cen[0], cen[1])
         const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R)
         for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${(0.5 * Math.min(1, lux(l, (f.r10 * 1.15 * k) / 10, f.curva) / LUX_CHEIO)).toFixed(3)})`) // cor pela quantidade de luz (lux), não relativa
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill()
@@ -1713,6 +1721,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
         ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
         if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+        ctx.restore()
       }
     }
     if (!printing && calcRes && mapaLux && model && rad && verTeto) { // teto: luminância (a fonte visível da sanca)
@@ -1796,6 +1805,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const [sx, sy] = toScreen(q.x, q.y, w, h)
           const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
           if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
+          ctx.save(); clipSala(q.x, q.y)
           const g = ctx.createRadialGradient(sx, sy, 0, sx, sy, R)
           for (let k = 0; k <= 10; k++) g.addColorStop(k / 10, `rgba(250,204,21,${(0.5 * Math.min(1, lux(l, (f.r10 * 1.15 * k) / 10, f.curva) / LUX_CHEIO)).toFixed(3)})`)
           ctx.fillStyle = g; ctx.beginPath(); ctx.arc(sx, sy, R, 0, Math.PI * 2); ctx.fill()
@@ -1803,6 +1813,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.setLineDash([4 * ui, 3 * ui]); ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
           ctx.beginPath(); ctx.arc(sx, sy, r50, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
           if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
+          ctx.restore()
         }
       }
     }
