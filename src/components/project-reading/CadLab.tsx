@@ -8,7 +8,7 @@ import {
   ChevronDown, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { isRoom, polyArea, roomLabel, roomAt } from '@/lib/project-reading/cad-rooms'
+import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { buildPlotPdf, plotLayout, plotPadrao, trimArea, PAPEIS, ESCALAS, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
 import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-commands'
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
@@ -18,6 +18,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
 import { luxLinear, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
@@ -175,6 +176,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const [libModal, setLibModal] = useState(false)
+  const [calcId, setCalcId] = useState<number | null>(null)
+  const [mapaLux, setMapaLux] = useState(true)
   const [menuLinear, setMenuLinear] = useState(false)
   const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
@@ -1571,6 +1574,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (r50 > 25 * ui) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(f.e0)} lx`, sx + r50 * 0.72, sy - r50 * 0.72) }
       }
     }
+    if (!printing && calcRes && mapaLux && model) { // mapa de iluminância do ambiente (cores falsas pela meta)
+      const u = model.unitToMeters, pv = calcRes.passoVisual / u
+      for (const c of calcRes.visual) {
+        const [sx, sy] = toScreen(c.x / u - pv / 2, c.y / u + pv / 2, w, h)
+        ctx.fillStyle = corFalsa(c.e, calcPar.meta); ctx.globalAlpha = 0.6
+        ctx.fillRect(sx, sy, pv * scale + 0.6, pv * scale + 0.6)
+      }
+      ctx.globalAlpha = 1
+      ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'
+      if (pv * scale > 2) for (const c of calcRes.coarse) { const [sx, sy] = toScreen(c.x / u, c.y / u, w, h); ctx.fillStyle = '#fff'; ctx.fillText(String(Math.round(c.e)), sx, sy + 3) }
+      const marca = (p: [number, number], txt: string, cor: string) => { const [sx, sy] = toScreen(p[0] / u, p[1] / u, w, h); ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx, sy, 7, 0, Math.PI * 2); ctx.stroke(); ctx.fillStyle = cor; ctx.fillText(txt, sx, sy - 11) }
+      marca(calcRes.m.pMin, `mín ${Math.round(calcRes.m.emin)}`, '#60a5fa'); marca(calcRes.m.pMax, `máx ${Math.round(calcRes.m.emax)}`, '#f87171')
+      ctx.textAlign = 'start'
+    }
     if (printing ? plot.luz : verLuz) { // efeito de luz das fitas e perfis
       for (const s of ed.shapes) {
         const l = (s.kind === 'perfil' || s.kind === 'fita') ? s.spec?.luzLin : undefined
@@ -2654,6 +2671,43 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const tapeSel = sel.length === 1 ? ed.shapes.find(x => 's' + x.id === sel[0] && isTape(x)) ?? null : null
   const legendShape = ed.shapes.find(x => x.kind === 'legenda') ?? null
   const rooms = ed.shapes.filter(isRoom)
+  // ── cálculo luminotécnico do ambiente escolhido ──
+  const calcRoom = calcId !== null ? rooms.find(r => r.id === calcId) ?? null : null
+  const calcPar: CalcAmb = { ...CALC_PADRAO, ...(calcRoom?.calc ?? {}) }
+  const calcRes = useMemo(() => {
+    if (!model || !calcRoom) return null
+    const u = model.unitToMeters, poly = calcRoom.pts.map(v => v * u)
+    const par = (s?: string) => { const r = /(\d+(?:[.,]\d+)?)/.exec(s ?? ''); return r ? Number(r[1].replace(',', '.')) : 0 }
+    const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
+    const dentroP = (x: number, y: number) => pointInPoly(calcRoom.pts, x, y)
+    for (const c of ed.cp) {
+      const o = model.objs[c.src], l = c.spec?.luz
+      if (!o || o.kind !== 'LIB' || !l || !(l.ies || l.fluxo)) continue
+      const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m6 = c.xf
+      const cx = m6[0] * mx + m6[2] * my + m6[4], cy = m6[1] * mx + m6[3] * my + m6[5]
+      if (dentroP(cx, cy)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power) })
+    }
+    for (const s of ed.shapes) {
+      if (s.kind === 'trilho') for (const it of s.itens ?? []) {
+        const sp = s.specs?.[it.t], l = sp?.luz; if (!l || !(l.ies || l.fluxo)) continue
+        const q = pontoEm(s.pts, it.f)
+        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power) })
+      } else if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
+        for (let i = 0; i + 3 < s.pts.length; i += 2) {
+          const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
+          if (!dentroP(mxp, myp)) continue
+          const L = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) * u
+          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: s.spec.luzLin, watts: (s.wm ?? 0) * L })
+        }
+      }
+    }
+    const r = calcular(poly, pontos, lineares, calcPar)
+    // valores pontuais a cada 1 m
+    const coarse: { x: number; y: number; e: number }[] = [], visto = new Set<string>()
+    for (const c of r.visual) { const k = Math.round(c.x) + ',' + Math.round(c.y); if (Math.hypot(c.x - Math.round(c.x), c.y - Math.round(c.y)) < r.passoVisual * 0.75 && !visto.has(k)) { visto.add(k); coarse.push(c) } }
+    return { ...r, coarse, pontos: pontos.length, lineares: lineares.length }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
   // em qual ambiente está cada item (pra listar o conteúdo de cada um)
   const roomOfKey = new Map<string, string>()
   if (model && rooms.length) for (const it of items) for (const k of it.keys) {
@@ -3424,6 +3478,53 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </div>
             </section>
             </>)}
+            {aba === 'ambientes' && calcRoom && model && (() => {
+              const pr = calcPar, r = calcRes, setP = (patch: Partial<CalcAmb>) => patchShape(calcRoom.id, x => ({ ...x, calc: { ...CALC_PADRAO, ...(x.calc ?? {}), ...patch } }))
+              const camp = (rot: string, chave: keyof CalcAmb, un: string, passo?: string) => (
+                <label key={`${chave}:${pr[chave]}`} className="flex flex-col text-[10px] text-gray-500">{rot}
+                  <span className="flex items-center gap-1"><input defaultValue={String(pr[chave]).replace('.', ',')} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+                    onBlur={e => { const n = num(e.target.value, NaN); if (!isNaN(n) && n >= 0 && n !== pr[chave]) setP({ [chave]: n }) }} className="w-full text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white text-gray-800" />{un && <span>{un}</span>}</span>
+                </label>
+              )
+              const refl = (rot: string, chave: 'rt' | 'rp' | 'rpiso') => (
+                <label key={chave} className="flex flex-col text-[10px] text-gray-500">{rot}
+                  <select value={REFLETANCIAS.find(([, v]) => v === pr[chave])?.[1] ?? 'o'} onChange={e => { if (e.target.value !== 'o') setP({ [chave]: Number(e.target.value) }) }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white text-gray-800">
+                    {REFLETANCIAS.map(([n, v]) => <option key={n} value={v}>{n} ({String(v).replace('.', ',')})</option>)}
+                    {!REFLETANCIAS.some(([, v]) => v === pr[chave]) && <option value="o">ρ {String(pr[chave]).replace('.', ',')}</option>}
+                  </select>
+                </label>
+              )
+              const f1 = (n: number, d = 0) => n.toFixed(d).replace('.', ',')
+              return (
+                <section className="border border-amber-300 bg-amber-50/40 rounded-xl p-3 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-bold text-amber-800 uppercase flex-1">Cálculo de luz — {calcRoom.text}</p>
+                    <label className="flex items-center gap-1 text-[10px] text-gray-600"><input type="checkbox" checked={mapaLux} onChange={e => setMapaLux(e.target.checked)} /> mapa</label>
+                    <button onClick={() => setCalcId(null)} className="text-[11px] text-gray-500 underline">fechar</button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {camp('Meta', 'meta', 'lx')}{camp('U0 mínimo', 'u0', '')}{camp('Manutenção', 'fm', '')}
+                    {camp('Pé-direito', 'pd', 'm')}{camp('Plano útil', 'plano', 'm')}{camp('Borda fora', 'borda', 'm')}
+                    {refl('Teto', 'rt')}{refl('Paredes', 'rp')}{refl('Piso', 'rpiso')}
+                  </div>
+                  {r && (<>
+                    <div className="grid grid-cols-3 gap-1 text-center">
+                      {([['Em', f1(r.m.em) + ' lx'], ['Emin', f1(r.m.emin) + ' lx'], ['Emax', f1(r.m.emax) + ' lx'], ['U0', f1(r.m.u0, 2)], ['g2', f1(r.m.g2, 2)], ['W/m²', f1(r.m.wm2, 1)]] as const).map(([k, v]) => (
+                        <div key={k} className="bg-white border border-gray-200 rounded-lg py-1"><p className="text-[9px] text-gray-400">{k}</p><p className="text-xs font-bold text-gray-800">{v}</p></div>
+                      ))}
+                    </div>
+                    <p className="text-[10px] text-gray-500">{r.pontos} luminária(s) e {r.lineares} trecho(s) de fita/perfil com facho preenchido · {f1(r.m.area, 1)} m² · luz refletida média: {f1(r.eInd)} lx{r.m.watts ? ` · eficácia ${f1(r.m.eficacia, 1)} lx·m²/W` : ''}</p>
+                    <div className="space-y-1">
+                      {diagnostico(r.m, pr).map((d, i) => (
+                        <p key={i} className={cn('text-[11px] rounded px-2 py-1', d.nivel === 'erro' ? 'bg-red-50 text-red-700' : d.nivel === 'aviso' ? 'bg-amber-100 text-amber-900' : 'bg-green-50 text-green-700')}>{d.texto}</p>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1 text-[9px] text-gray-500"><span className="w-3 h-3 rounded-sm" style={{ background: corFalsa(pr.meta * 0.25, pr.meta) }} /> abaixo de 50% da meta <span className="w-3 h-3 rounded-sm ml-1" style={{ background: corFalsa(pr.meta, pr.meta) }} /> na faixa <span className="w-3 h-3 rounded-sm ml-1" style={{ background: corFalsa(pr.meta * 2.5, pr.meta) }} /> acima de 150%</div>
+                  </>)}
+                  <p className="text-[10px] text-gray-400">Luz direta pelo IES/fluxo + refletida média, vezes a manutenção. Sem móveis, luz natural nem reflexão entre superfícies (aproximada). Ferramenta de decisão; o laudo final continua no DIALux.</p>
+                </section>
+              )
+            })()}
             {aba === 'ambientes' && (
             <section className="border border-gray-200 rounded-xl bg-white p-3">
               <div className="flex items-center gap-1 mb-1">
@@ -3447,6 +3548,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: r.stroke }} />
                         <button onClick={() => setSel(['s' + r.id])} className="flex-1 min-w-0 truncate text-left font-medium text-gray-800">{r.text}</button>
                         <span className="text-[10px] text-gray-400 whitespace-nowrap">{(polyArea(r.pts) * model.unitToMeters ** 2).toFixed(2).replace('.', ',')} m²</span>
+                        <button onClick={() => { setCalcId(calcId === r.id ? null : r.id); setMapaLux(true) }} className={cn('text-[10px] underline', calcId === r.id ? 'text-amber-700 font-semibold' : 'text-brand-600')}>calcular luz</button>
                         <button onClick={() => renameRoom(r)} className="text-[10px] text-brand-600 underline">editar</button>
                         <button onClick={() => { commit(deleteKeys(ed, ['s' + r.id])); setSel([]) }} title="Apagar ambiente" className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
                       </div>

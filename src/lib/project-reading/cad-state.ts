@@ -7,6 +7,7 @@ import { appendLibBlock, unitName, type CadModel, type LibBlock } from './cad'
 import type { PlotInfo } from './cad-plot'
 import type { Luz } from './cad-luz'
 import type { LuzLinear } from './cad-luz-linear'
+import type { CalcAmb } from './cad-calculo'
 
 export type M6 = [number, number, number, number, number, number]
 /** Especificação de um item do projeto (vai pra contagem e legenda). */
@@ -26,6 +27,7 @@ export interface Shape {
   link?: number // fonte: id da fita/perfil que ela alimenta
   uniao?: number // perfis/fitas unidos: id do primeiro; a fita é uma só e a fonte liga nele
   specs?: Partial<Record<TrilhoTipo, Spec>> // trilho: especificação de cada tipo de peça (nome, potência, facho...)
+  calc?: CalcAmb // ambiente: parâmetros do cálculo luminotécnico (meta, pé-direito, refletâncias...)
   itens?: TrilhoItem[] // trilho: spots/lineares que correm nele
   rotulo?: [number, number] // ambiente: onde o nome foi arrastado (padrão: no centro)
 }
