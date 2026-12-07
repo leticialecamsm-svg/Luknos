@@ -791,13 +791,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!ambs.length) { setApres({ ...a, erro: 'Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.' }); return }
     setApres({ ...a, gerando: 'Montando as páginas e baixando as fotos...', erro: undefined })
     try {
-      const logo = await fetch('/cad/carimbo-logo.png').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+      // logos em SVG (azul e dourada / branca e dourada) viram PNG transparente
+      const svgParaPng = async (url: string) => {
+        try {
+          const img = new Image(); img.src = url; await img.decode()
+          const cv = document.createElement('canvas'); cv.width = 1200; cv.height = Math.round((1200 * (img.naturalHeight || 218)) / (img.naturalWidth || 722))
+          cv.getContext('2d')!.drawImage(img, 0, 0, cv.width, cv.height)
+          const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/png'))
+          return b ? await b.arrayBuffer() : null
+        } catch { return null }
+      }
+      const [logoAzul, logoBranca] = await Promise.all([svgParaPng('/logo-full.svg'), svgParaPng('/logo-white.svg')])
       const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
       plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
-          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logo, foto: fotoComoJpeg,
+          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, foto: fotoComoJpeg,
           drawPlan: (ctx, v, w, h) => comVista(v, () => paint({ ctx, w, h, giro: 0 })),
         })
       } finally { plotOverride.current = null }

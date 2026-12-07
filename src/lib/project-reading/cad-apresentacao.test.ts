@@ -9,7 +9,7 @@ const item = (n: number): Item => ({ key: 'k' + n, kind: 'bloco', name: `Luminá
 describe('apresentação', () => {
   it('capa + páginas por ambiente (continua quando passa de 5 produtos)', async () => {
     const bytes = await buildApresentacao({
-      info: plotPadrao(), titulo: 'Casa Teste', logo: null, foto: async () => null,
+      info: plotPadrao(), titulo: 'Casa Teste', logoAzul: null, logoBranca: null, foto: async () => null,
       drawPlan: () => {},
       ambientes: [
         { nome: 'Sala de Estar', areaM2: 20, caixa: [0, 0, 5, 4], produtos: Array.from({ length: 7 }, (_, i) => ({ item: item(i), qtd: 2, metros: 0 })), marcas: [{ n: 1, x: 1, y: 1 }, { n: 2, x: 3, y: 2 }] },
