@@ -3563,6 +3563,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       ))}
                     </div>
                     <p className="text-[10px] text-gray-500">{r.pontos} luminária(s) e {r.lineares} trecho(s) de fita/perfil com facho preenchido · {f1(r.m.area, 1)} m² · luz refletida média: {f1(r.eInd)} lx{r.m.watts ? ` · eficácia ${f1(r.m.eficacia, 1)} lx·m²/W` : ''}</p>
+                    {(() => {
+                      const fitas = ed.shapes.filter(x => isTape(x) && sel.includes('s' + x.id))
+                      const todas = ed.shapes.filter(x => isTape(x))
+                      const sem = todas.filter(x => !x.spec?.luzLin).length
+                      return (
+                        <details className="border border-amber-200 rounded-lg bg-amber-50/60 p-2" open={r.lineares === 0 && todas.length > 0}>
+                          <summary className="text-[11px] font-bold text-amber-800 cursor-pointer">Efeito de luz das fitas e perfis {sem > 0 ? `(${sem} de ${todas.length} sem efeito definido)` : ''}</summary>
+                          {fitas.length === 0
+                            ? <p className="text-[11px] text-gray-600 mt-1">Selecione no desenho as fitas e perfis (clique, ou Shift+clique em vários, ou arraste uma caixa) e os campos aparecem aqui. Vale para todos os selecionados.</p>
+                            : <div className="mt-1.5"><p className="text-[10px] text-gray-500 mb-1">{fitas.length} selecionado(s)</p>
+                              <LuzLinearFields id={fitas.map(x => x.id).join(',')} ll={fitas[0].spec?.luzLin} wm={fitas[0].wm}
+                                onChange={v => { const ids = new Set(fitas.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} /></div>}
+                        </details>
+                      )
+                    })()}
                     <div className="space-y-1">
                       {diagnostico(r.m, pr).map((d, i) => (
                         <p key={i} className={cn('text-[11px] rounded px-2 py-1', d.nivel === 'erro' ? 'bg-red-50 text-red-700' : d.nivel === 'aviso' ? 'bg-amber-100 text-amber-900' : 'bg-green-50 text-green-700')}>{d.texto}</p>
