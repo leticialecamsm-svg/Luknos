@@ -1632,9 +1632,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           if (Math.hypot(g1x - g0x, g1y - g0y) < 2) continue
           const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
           for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, luxLinear(l, d) / LUX_CHEIO)).toFixed(3)})`) }
+          // a luz não atravessa parede: recorta no ambiente do lado em que a fita ilumina
+          const mx = (ax + bx) / 2 + (nx * 0.15) / u, my = (ay + by) / 2 + (ny * 0.15) / u
+          let sala: number[] | null = null, areaSala = Infinity
+          for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, mx, my)) continue; const ar = polyArea(r.pts); if (ar < areaSala) { areaSala = ar; sala = r.pts } }
+          ctx.save()
+          if (sala) { ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip() }
           ctx.fillStyle = g; ctx.beginPath()
           ;[P(ax, ay, a0), P(bx, by, a0), P(bx, by, a1), P(ax, ay, a1)].forEach(([X, Y], k) => (k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y)))
           ctx.closePath(); ctx.fill()
+          ctx.restore()
           if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, ef.xPico) }
         }
         if (maior > 0) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(ef.pico)} lx`, rot[0] + 4 * ui, rot[1] - 4 * ui) }
