@@ -18,6 +18,9 @@ import { CadSpecFields } from './CadSpecFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { CadParedeModal } from './CadParedeModal'
+import { CadComparaModal, baixarRelatorio } from './CadComparaModal'
+import type { Alternativa } from '@/lib/project-reading/cad-compara'
 import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidade'
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
 import { luxLinear, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
@@ -182,6 +185,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [radRes, setRadRes] = useState<null | { id: number; r: Radiosidade; ms: number }>(null)
   const [radBusy, setRadBusy] = useState(false)
   const [verTeto, setVerTeto] = useState(false)
+  const [paredeModal, setParedeModal] = useState(false)
+  const [paredeIdx, setParedeIdx] = useState(0)
+  const [alts, setAlts] = useState<Alternativa[]>([])
+  const [comparaModal, setComparaModal] = useState(false)
+  const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
@@ -2699,13 +2707,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!o || o.kind !== 'LIB' || !l || !(l.ies || l.fluxo)) continue
       const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m6 = c.xf
       const cx = m6[0] * mx + m6[2] * my + m6[4], cy = m6[1] * mx + m6[3] * my + m6[5]
-      if (dentroP(cx, cy)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power) })
+      if (dentroP(cx, cy)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id } })
     }
     for (const s of ed.shapes) {
-      if (s.kind === 'trilho') for (const it of s.itens ?? []) {
+      if (s.kind === 'trilho') for (let k = 0; k < (s.itens ?? []).length; k++) {
+        const it = s.itens![k]
         const sp = s.specs?.[it.t], l = sp?.luz; if (!l || !(l.ies || l.fluxo)) continue
         const q = pontoEm(s.pts, it.f)
-        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power) })
+        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: it.aim, ref: { tipo: 'trilho', id: s.id, k } })
       } else if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
@@ -2734,6 +2743,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setRadBusy(false)
     }, 30)
   }
+  function aplicarAim(alvos: { ref: NonNullable<FontePonto['ref']>; aim: { incl: number; azim: number } | null }[]) {
+    const e0 = edRef.current
+    commit({
+      ...e0,
+      cp: e0.cp.map(c => { const a = alvos.find(x => x.ref.tipo === 'cp' && x.ref.id === c.id); return a && c.spec ? { ...c, spec: { ...c.spec, aim: a.aim ?? undefined } } : c }),
+      shapes: e0.shapes.map(s => {
+        const as = alvos.filter(x => x.ref.tipo === 'trilho' && x.ref.id === s.id); if (!as.length || !s.itens) return s
+        return { ...s, itens: s.itens.map((it, k) => { const a = as.find(x => x.ref.tipo === 'trilho' && x.ref.k === k); return a ? { ...it, aim: a.aim ?? undefined } : it }) }
+      }),
+    })
+    setAviso('Inclinação aplicada. Clique em "Recalcular com radiosidade" pra ver o efeito.')
+  }
+  function guardarAlt() {
+    if (!calcRes || !calcRoom) return
+    const rotulo = window.prompt('Nome desta alternativa (ex.: "Spots 24°", "Com sanca"):', `Alternativa ${altSeq.current}`)
+    if (!rotulo) return
+    const r = rad
+    const alt: Alternativa = {
+      id: altSeq.current++, rotulo, roomId: calcRoom.id, ambiente: calcRoom.text ?? 'Ambiente', modo: r ? 'radiosidade' : 'rápido',
+      m: r ? r.m : calcRes.m, cells: r ? r.piso : calcRes.visual, passo: r ? r.passo : calcRes.passoVisual, poly: calcRes.fontes.poly, par: { ...calcPar },
+      indPct: r && r.m.em ? Math.round(((r.m.em - r.emDireta) / r.m.em) * 100) : null,
+    }
+    setAlts(a => [...a, alt]); setAviso(`Alternativa "${rotulo}" guardada. Mude as luminárias e guarde outra pra comparar.`)
+  }
+  const altsDaSala = calcRoom ? alts.filter(a => a.roomId === calcRoom.id) : []
   const rad = radRes && calcRoom && radRes.id === calcRoom.id ? radRes.r : null
   // em qual ambiente está cada item (pra listar o conteúdo de cada um)
   const roomOfKey = new Map<string, string>()
@@ -3539,6 +3573,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <button onClick={rodarRad} disabled={radBusy || !calcRes} className="flex-1 text-xs font-semibold bg-amber-600 text-white rounded-lg py-1.5 disabled:opacity-50">{radBusy ? 'Calculando...' : rad ? 'Recalcular com radiosidade' : 'Calcular com radiosidade (preciso)'}</button>
                     {rad && <label className="flex items-center gap-1 text-[10px] text-gray-600"><input type="checkbox" checked={verTeto} onChange={e => setVerTeto(e.target.checked)} /> ver teto</label>}
                   </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {rad && <button onClick={() => setParedeModal(true)} className="text-[11px] font-medium border border-amber-400 text-amber-800 bg-white rounded-lg px-2 py-1 hover:bg-amber-50">Parede e facho</button>}
+                    <button onClick={guardarAlt} disabled={!calcRes} className="text-[11px] font-medium border border-gray-300 bg-white rounded-lg px-2 py-1 hover:bg-gray-50 disabled:opacity-50">Guardar como alternativa</button>
+                    {altsDaSala.length > 0 && <button onClick={() => setComparaModal(true)} className="text-[11px] font-medium border border-gray-300 bg-white rounded-lg px-2 py-1 hover:bg-gray-50">Comparar ({altsDaSala.length})</button>}
+                    {calcRes && <button onClick={() => { const r = rad; baixarRelatorio({ id: 0, rotulo: 'Atual', roomId: calcRoom.id, ambiente: calcRoom.text ?? 'Ambiente', modo: r ? 'radiosidade' : 'rápido', m: r ? r.m : calcRes.m, cells: r ? r.piso : calcRes.visual, passo: r ? r.passo : calcRes.passoVisual, poly: calcRes.fontes.poly, par: { ...calcPar }, indPct: r && r.m.em ? Math.round(((r.m.em - r.emDireta) / r.m.em) * 100) : null }, null, fileName ?? 'desenho') }} className="text-[11px] font-medium border border-gray-300 bg-white rounded-lg px-2 py-1 hover:bg-gray-50">Relatório PDF</button>}
+                  </div>
+                  {paredeModal && rad && calcRes && <CadParedeModal rad={rad} par={calcPar} fontes={calcRes.fontes.pontos} parede={paredeIdx} onParede={setParedeIdx} onClose={() => setParedeModal(false)} onAim={aplicarAim} />}
+                  {comparaModal && altsDaSala.length > 0 && <CadComparaModal alts={altsDaSala} onRemover={id => setAlts(a => a.filter(x => x.id !== id))} onClose={() => setComparaModal(false)} nomeArquivo={fileName ?? 'desenho'} />}
                   {!rad && <p className="text-[10px] text-gray-500">Agora: cálculo rápido (reflexão média). A radiosidade troca luz entre piso, paredes e teto e considera a aba da sanca.</p>}
                   {rad && (
                     <div className="bg-white border border-amber-200 rounded-lg p-2 space-y-0.5 text-[11px] text-gray-700">

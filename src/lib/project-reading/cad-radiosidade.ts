@@ -21,6 +21,10 @@ export interface Radiosidade {
   emDireta: number // Em só com a luz direta
   luminanciaTeto: number; luminanciaParedes: number // cd/m²
   fitaVista: { x: number; y: number; z: number }[]; olhos: number // pontos de onde a fita aparece (sentado/em pé)
+  poly: number[] // contorno em sentido anti-horário (parede i = ponto i → i+1; normal pra dentro)
+  /** Iluminância (lux, já com a manutenção) num ponto qualquer com a normal dada; `parede` = parede onde o ponto está (ou -1). */
+  ponto: (x: number, y: number, z: number, nx: number, ny: number, nz: number, parede?: number) => number
+  emissoras: { x: number; y: number; ref?: FontePonto['ref'] }[]
   iter: number
 }
 
@@ -55,7 +59,9 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
   const em: Emissor[] = []
   for (const p of pontos) {
     const cv = curvaDe({ ...p.luz, pd, plano: 0 }), q = Math.max(1, p.luz.qtd || 1), z = pd
-    em.push({ x: p.x, y: p.y, z, nx: 0, ny: 0, nz: -1, sanca: false, I: (_dx, _dy, dz) => (dz >= 0 ? 0 : q * intensidadeEm(cv, (Math.acos(Math.min(1, -dz)) * 180) / Math.PI)) })
+    const t = ((p.aim?.incl ?? 0) * Math.PI) / 180, az = ((p.aim?.azim ?? 0) * Math.PI) / 180
+    const ax = Math.sin(t) * Math.cos(az), ay = Math.sin(t) * Math.sin(az), azz = -Math.cos(t) // eixo do facho
+    em.push({ x: p.x, y: p.y, z, nx: 0, ny: 0, nz: -1, sanca: false, I: (dx, dy, dz) => q * intensidadeEm(cv, (Math.acos(Math.max(-1, Math.min(1, dx * ax + dy * ay + dz * azz))) * 180) / Math.PI) })
   }
   let nAba = nE
   const amostrasLin: number[] = []
@@ -154,19 +160,21 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
 
   // iluminância no plano útil: direta + luz dos trechos
   const plano = c.plano
-  const Eplano = (x: number, y: number, soDireta = false) => {
-    let e = direta(x, y, plano, 0, 0, 1, -1)
+  const Eponto = (x: number, y: number, z: number, nx: number, ny: number, nz: number, ig = -1, soDireta = false) => {
+    let e = direta(x, y, z, nx, ny, nz, ig)
     if (soDireta) return e
     for (let j = 0; j < N; j++) {
       const b = patches[j]; if (!b.rho) continue
-      const dx = b.x - x, dy = b.y - y, dz = b.z - plano, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2)
-      const ci = dz / d, cj = -(b.nx * dx + b.ny * dy + b.nz * dz) / d
+      const dx = b.x - x, dy = b.y - y, dz = b.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2)
+      if (d < 1e-4) continue
+      const ci = (nx * dx + ny * dy + nz * dz) / d, cj = -(b.nx * dx + b.ny * dy + b.nz * dz) / d
       if (ci <= 0 || cj <= 0) continue
-      if (!visivel(obs, x, y, plano, b.x, b.y, b.z, -1, b.parede)) continue
+      if (!visivel(obs, x, y, z, b.x, b.y, b.z, ig, b.parede)) continue
       e += (ci * cj * b.A * b.rho * E[j]) / (Math.PI * d2)
     }
     return e
   }
+  const Eplano = (x: number, y: number, soDireta = false) => Eponto(x, y, plano, 0, 0, 1, -1, soDireta)
 
   const dmax = Math.max(x1 - x0, y1 - y0), p = passoOficial(dmax)
   const distBorda = (x: number, y: number) => { let m = Infinity; for (let i = 0; i < nE; i++) { const j = (i + 1) % nE, ax = poly[i * 2], ay = poly[i * 2 + 1], dx = poly[j * 2] - ax, dy = poly[j * 2 + 1] - ay, d2 = dx * dx + dy * dy, t = d2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / d2)) : 0; m = Math.min(m, Math.hypot(ax + dx * t - x, ay + dy * t - y)) } return m }
@@ -199,5 +207,5 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
     for (let y = y0 + passoOlho / 2; y < y1; y += passoOlho) for (let x = x0 + passoOlho / 2; x < x1; x += passoOlho) if (dentro(poly, x, y) && distBorda(x, y) > 0.3)
       for (const z of [1.1, 1.6]) { olhos++; if (amost.some(m => visivel(obs, x, y, z, m.x, m.y, m.z))) fitaVista.push({ x, y, z }) }
   }
-  return { patches, E, piso, passo: pv, teto: teto.map(({ x, y, e, L, A }) => ({ x, y, e, L, l: Math.sqrt(A) })), passoTeto: s, m, emDireta: somaD / vals.length, luminanciaTeto: lumMed('teto', c.rt), luminanciaParedes: lumMed('parede', c.rp), fitaVista, olhos, iter }
+  return { poly, ponto: (x, y, z, nx, ny, nz, parede = -1) => Eponto(x, y, z, nx, ny, nz, parede) * c.fm, emissoras: pontos.map(q => ({ x: q.x, y: q.y, ref: q.ref })), patches, E, piso, passo: pv, teto: teto.map(({ x, y, e, L, A }) => ({ x, y, e, L, l: Math.sqrt(A) })), passoTeto: s, m, emDireta: somaD / vals.length, luminanciaTeto: lumMed('teto', c.rt), luminanciaParedes: lumMed('parede', c.rp), fitaVista, olhos, iter }
 }

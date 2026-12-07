@@ -7,11 +7,11 @@ import { appendLibBlock, unitName, type CadModel, type LibBlock } from './cad'
 import type { PlotInfo } from './cad-plot'
 import type { Luz } from './cad-luz'
 import type { LuzLinear } from './cad-luz-linear'
-import type { CalcAmb } from './cad-calculo'
+import type { CalcAmb, Aim } from './cad-calculo'
 
 export type M6 = [number, number, number, number, number, number]
 /** Especificação de um item do projeto (vai pra contagem e legenda). */
-export interface Spec { name: string; mounting: string; power: string; light: string; color: string; rooms?: string /* ambientes digitados; vazio = automático */; tapeModel?: string /* perfil: modelo da fita */; luz?: Luz /* facho: lâmpadas, fluxo/IES, pé-direito */; luzLin?: LuzLinear /* fita/perfil: efeito de luz (teto, marcenaria, sanca) */ }
+export interface Spec { name: string; mounting: string; power: string; light: string; color: string; rooms?: string /* ambientes digitados; vazio = automático */; tapeModel?: string /* perfil: modelo da fita */; luz?: Luz /* facho: lâmpadas, fluxo/IES, pé-direito */; aim?: Aim /* luminária inclinada: ângulo e direção */; luzLin?: LuzLinear /* fita/perfil: efeito de luz (teto, marcenaria, sanca) */ }
 export interface Shape {
   spec?: Spec
   dash?: boolean // linha de eixo (traço-ponto)

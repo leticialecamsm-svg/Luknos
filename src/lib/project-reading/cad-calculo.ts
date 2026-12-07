@@ -27,7 +27,9 @@ export const REFLETANCIAS: [string, number][] = [
   ['Porcelanato claro', 0.5], ['Cimento queimado', 0.27], ['Madeira escura', 0.15], ['Preto fosco', 0.05],
 ]
 
-export interface FontePonto { x: number; y: number; luz: Luz; watts: number }
+/** Aponte da luminária: inclinação a partir do eixo vertical (0 = pra baixo) e direção na planta (graus, 0 = +x, 90 = +y). */
+export interface Aim { incl: number; azim: number }
+export interface FontePonto { x: number; y: number; luz: Luz; watts: number; aim?: Aim; ref?: { tipo: 'cp'; id: number } | { tipo: 'trilho'; id: number; k: number } }
 export interface FonteLinear { a: [number, number]; b: [number, number]; l: LuzLinear; watts: number }
 export interface Celula { x: number; y: number; e: number }
 export interface Metricas { em: number; emin: number; emax: number; u0: number; g2: number; pontos: number; area: number; watts: number; wm2: number; eficacia: number; fluxo: number; pecas: number; pMin: [number, number]; pMax: [number, number] }

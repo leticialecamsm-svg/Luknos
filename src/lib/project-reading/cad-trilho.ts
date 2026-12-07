@@ -4,7 +4,7 @@
 // desenho for movido, girado ou escalado.
 
 export type TrilhoTipo = 'spot' | 'difusa' | 'pontual'
-export interface TrilhoItem { t: TrilhoTipo; f: number; lado?: 1 | -1 /* spot: pra que lado do trilho ele fica */ }
+export interface TrilhoItem { t: TrilhoTipo; f: number; lado?: 1 | -1 /* spot: pra que lado do trilho ele fica */; aim?: { incl: number; azim: number } /* spot inclinado */ }
 
 /** Tamanho real de cada peça, em metros (comprimento ao longo do trilho). */
 export const TRILHO_TAM: Record<TrilhoTipo, number> = { spot: 0.1, difusa: 0.3, pontual: 0.2 }
