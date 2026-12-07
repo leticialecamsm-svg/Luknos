@@ -816,13 +816,32 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const buscaFonte = async (n: string) => { try { const r = await fetch(`/fonts/Poppins-${n}.ttf`); return r.ok ? await r.arrayBuffer() : null } catch { return null } }
       const [f4, f5, f6] = await Promise.all([buscaFonte('Regular'), buscaFonte('Regular'), buscaFonte('Bold')])
       const fontes = f4 && f5 && f6 ? { regular: f4, medium: f5, semibold: f6 } : null
+      // fundo da página final: foto do site + os mesmos degradês escuros do topo do site
+      const fotoFinal = await (async () => {
+        try {
+          const bmp = await createImageBitmap(await (await fetch('/apresentacao-final.jpg')).blob())
+          const cw = 1684, ch = 1190, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch
+          const c = cv.getContext('2d')!; c.fillStyle = '#000a19'; c.fillRect(0, 0, cw, ch)
+          const k = Math.max(cw / bmp.width, ch / bmp.height)
+          c.filter = 'brightness(0.8) contrast(1.15) saturate(0.9)'
+          c.drawImage(bmp, (cw - bmp.width * k) / 2, (ch - bmp.height * k) / 2 - 30, bmp.width * k, bmp.height * k); c.filter = 'none'
+          const g1 = c.createLinearGradient(0, 0, cw, ch * 0.18)
+          g1.addColorStop(0, 'rgba(0,10,25,0.96)'); g1.addColorStop(0.28, 'rgba(0,10,25,0.75)'); g1.addColorStop(0.52, 'rgba(0,10,25,0.3)'); g1.addColorStop(1, 'rgba(0,10,25,0.6)')
+          c.fillStyle = g1; c.fillRect(0, 0, cw, ch)
+          const g2 = c.createLinearGradient(0, ch, 0, 0)
+          g2.addColorStop(0, 'rgba(0,10,25,0.88)'); g2.addColorStop(0.3, 'rgba(0,10,25,0)'); g2.addColorStop(0.75, 'rgba(0,10,25,0)'); g2.addColorStop(1, 'rgba(0,10,25,0.5)')
+          c.fillStyle = g2; c.fillRect(0, 0, cw, ch)
+          const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.88))
+          return b ? await b.arrayBuffer() : null
+        } catch { return null }
+      })()
       const [logoAzul, logoBranca] = await Promise.all([svgParaPng('/logo-full.svg'), svgParaPng('/logo-white.svg')])
       const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
       plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
-          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, foto: fotoComoJpeg,
+          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           drawPlan: (ctx, v, w, h) => comVista(v, () => paint({ ctx, w, h, giro: 0 })),
         })
       } finally { plotOverride.current = null }

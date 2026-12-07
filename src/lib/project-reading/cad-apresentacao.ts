@@ -27,6 +27,8 @@ export interface ApresentacaoInput {
   logoAzul: ArrayBuffer | Uint8Array | null // fundo claro
   logoBranca: ArrayBuffer | Uint8Array | null // fundo escuro
   /** Poppins (a mesma do sistema); sem ela cai em Helvetica. */
+  /** Fundo da página final (JPEG já com os degradês escuros), a foto do topo do site. */
+  fotoFinal?: Uint8Array | ArrayBuffer | null
   fontes?: { regular: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array; semibold: ArrayBuffer | Uint8Array } | null
   drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number) => void
   /** Baixa a foto e devolve JPEG/PNG (ou null se não deu). */
@@ -191,21 +193,22 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       texto(page, String(nPag), W - M, H - 28, 7, { color: CINZA, align: 'right' })
     }
   }
-  // ── página final: agradecimento, no mesmo clima da capa ──
+  // ── página final: foto do site com os mesmos degradês escuros, slogan e contato ──
   const fim = doc.addPage([W, H])
-  ret(fim, 0, 0, W, H, NAVY)
-  const fx0 = 170, fy0 = H - 150
-  for (let i = 0; i < 14; i++) fim.drawCircle({ x: fx0, y: fy0, size: 40 + i * 36, color: rgb(0.80, 0.64, 0.33), opacity: 0.012 })
-  for (const r of [70, 130, 205, 290]) fim.drawCircle({ x: fx0, y: fy0, size: r, borderColor: GOLD, borderWidth: 0.5, borderOpacity: r < 150 ? 0.55 : 0.22, opacity: 0 })
-  fim.drawCircle({ x: fx0, y: fy0, size: 3.2, color: GOLD })
-  logoEm(fim, logoBranca, W - 64, 58, 40, true)
-  texto(fim, 'OBRIGADO PELA CONFIANÇA', W - 64, 214, 8.5, { color: GOLD, bold: 'medium', trilha: 3.4, align: 'right' })
-  texto(fim, 'A luz certa transforma', W - 64, 238, 34, { bold: 'medium', color: BRANCO, align: 'right' })
-  texto(fim, 'cada ambiente.', W - 64, 280, 34, { bold: 'medium', color: BRANCO, align: 'right' })
-  linha(fim, W - 64 - 44, 336, W - 64, 336, 1.2, GOLD)
-  texto(fim, 'Estamos à disposição para ajustar qualquer detalhe do projeto.', W - 64, 354, 10.5, { color: rgb(0.80, 0.83, 0.88), align: 'right' })
-  texto(fim, 'luknosiluminacao.com.br', W - 64, H - 92, 11, { color: GOLD, align: 'right', trilha: 0.6 })
-  texto(fim, 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06', W - 64, H - 74, 8, { color: rgb(0.68, 0.72, 0.78), align: 'right' })
+  ret(fim, 0, 0, W, H, rgb(0, 0.039, 0.098))
+  const foto = p.fotoFinal ? await doc.embedJpg(p.fotoFinal).catch(() => null) : null
+  if (foto) {
+    const k = Math.max(W / foto.width, H / foto.height), iw = foto.width * k, ih = foto.height * k
+    fim.drawImage(foto, { x: (W - iw) / 2, y: (H - ih) / 2, width: iw, height: ih })
+  }
+  logoEm(fim, logoBranca, 64, 58, 40)
+  texto(fim, 'LUKNOS ILUMINAÇÃO', 64, 236, 9, { color: GOLD, bold: 'medium', trilha: 3.6 })
+  texto(fim, 'A Luz do futuro', 64, 262, 40, { bold: 'medium', color: BRANCO })
+  texto(fim, 'brilha aqui.', 64, 312, 40, { bold: 'medium', color: GOLD })
+  linha(fim, 64, 380, 64 + 44, 380, 1.2, GOLD)
+  texto(fim, 'Obrigado pela confiança. Estamos à disposição para ajustar qualquer detalhe do projeto.', 64, 398, 10, { color: rgb(0.86, 0.88, 0.92), max: 420 })
+  texto(fim, 'luknosiluminacao.com.br', 64, H - 92, 11, { color: GOLD, trilha: 0.6 })
+  texto(fim, 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06', 64, H - 74, 8, { color: rgb(0.72, 0.76, 0.82) })
 
   return doc.save()
 }
