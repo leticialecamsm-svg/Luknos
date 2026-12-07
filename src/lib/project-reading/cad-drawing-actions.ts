@@ -17,7 +17,7 @@ async function requireUserId(): Promise<string | null> {
   return user?.id ?? null
 }
 
-export interface CadDrawingRow { id: string; name: string; file_name: string; size_bytes: number; updated_at: string; mine: boolean; ownerName?: string; shared: number }
+export interface CadDrawingRow { id: string; name: string; file_name: string; size_bytes: number; updated_at: string; mine: boolean; ownerName?: string; shared: number; folder_id: string | null; thumb: string | null }
 
 const meuOuComigo = (userId: string) => `owner.eq.${userId},shared_with.cs.{${userId}}`
 
@@ -26,7 +26,7 @@ export async function listCadDrawings(): Promise<{ rows?: CadDrawingRow[]; error
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
   const { data, error } = await admin.from('cad_drawings')
-    .select('id, name, file_name, size_bytes, updated_at, owner, shared_with').or(meuOuComigo(userId)).order('updated_at', { ascending: false })
+    .select('id, name, file_name, size_bytes, updated_at, owner, shared_with, folder_id, thumb').or(meuOuComigo(userId)).order('updated_at', { ascending: false })
   if (error) return { error: error.message }
   const donos = Array.from(new Set((data ?? []).filter(d => d.owner !== userId).map(d => d.owner as string)))
   const nomes = new Map<string, string>()
@@ -35,7 +35,7 @@ export async function listCadDrawings(): Promise<{ rows?: CadDrawingRow[]; error
     for (const u of us ?? []) nomes.set(u.id, u.name ?? u.email)
   }
   return { rows: (data ?? []).map(d => ({ id: d.id, name: d.name, file_name: d.file_name, size_bytes: d.size_bytes, updated_at: d.updated_at,
-    mine: d.owner === userId, ownerName: d.owner === userId ? undefined : nomes.get(d.owner) ?? 'outra pessoa', shared: (d.shared_with ?? []).length })) }
+    folder_id: d.owner === userId ? d.folder_id : null, thumb: d.thumb, mine: d.owner === userId, ownerName: d.owner === userId ? undefined : nomes.get(d.owner) ?? 'outra pessoa', shared: (d.shared_with ?? []).length })) }
 }
 
 export async function createCadUpload(fileName: string, sizeBytes: number): Promise<{ path?: string; token?: string; error?: string }> {
@@ -145,5 +145,76 @@ export async function setCadDrawingShare(id: string, pessoa: string, compartilha
   const atual: string[] = d.shared_with ?? []
   const novo = compartilhar ? Array.from(new Set([...atual, pessoa])) : atual.filter(x => x !== pessoa)
   const { error } = await admin.from('cad_drawings').update({ shared_with: novo }).eq('id', id).eq('owner', userId)
+  return error ? { error: error.message } : {}
+}
+
+// ── pastas e miniaturas ──
+export interface CadFolderRow { id: string; name: string; parent: string | null }
+
+export async function listCadFolders(): Promise<{ rows?: CadFolderRow[]; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const { data, error } = await createAdminClient().from('cad_folders').select('id, name, parent').eq('owner', userId).order('name')
+  return error ? { error: error.message } : { rows: data as CadFolderRow[] }
+}
+
+export async function createCadFolder(name: string, parent: string | null): Promise<{ id?: string; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  if (!name.trim()) return { error: 'Nome vazio' }
+  const { data, error } = await createAdminClient().from('cad_folders').insert({ owner: userId, name: name.trim(), parent }).select('id').single()
+  return error ? { error: error.message } : { id: data.id }
+}
+
+export async function renameCadFolder(id: string, name: string): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  if (!name.trim()) return { error: 'Nome vazio' }
+  const { error } = await createAdminClient().from('cad_folders').update({ name: name.trim() }).eq('id', id).eq('owner', userId)
+  return error ? { error: error.message } : {}
+}
+
+/** Apaga a pasta; o que estava dentro (desenhos e subpastas) sobe pra pasta de cima. */
+export async function deleteCadFolder(id: string): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  const { data: f } = await admin.from('cad_folders').select('parent').eq('id', id).eq('owner', userId).single()
+  if (!f) return { error: 'Pasta não encontrada' }
+  await admin.from('cad_drawings').update({ folder_id: f.parent }).eq('folder_id', id).eq('owner', userId)
+  await admin.from('cad_folders').update({ parent: f.parent }).eq('parent', id).eq('owner', userId)
+  const { error } = await admin.from('cad_folders').delete().eq('id', id).eq('owner', userId)
+  return error ? { error: error.message } : {}
+}
+
+export async function moveCadFolder(id: string, parent: string | null): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  if (id === parent) return { error: 'Não dá pra colocar a pasta dentro dela mesma' }
+  const admin = createAdminClient()
+  // não pode ir pra dentro de uma pasta que está dentro dela
+  for (let atual = parent, n = 0; atual && n < 50; n++) {
+    if (atual === id) return { error: 'Não dá pra colocar a pasta dentro de uma subpasta dela' }
+    const { data } = await admin.from('cad_folders').select('parent').eq('id', atual).eq('owner', userId).single()
+    atual = data?.parent ?? null
+  }
+  const { error } = await admin.from('cad_folders').update({ parent }).eq('id', id).eq('owner', userId)
+  return error ? { error: error.message } : {}
+}
+
+export async function moveCadDrawing(id: string, folder: string | null): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  if (folder) { const { data } = await admin.from('cad_folders').select('id').eq('id', folder).eq('owner', userId).single(); if (!data) return { error: 'Pasta não encontrada' } }
+  const { error } = await admin.from('cad_drawings').update({ folder_id: folder }).eq('id', id).eq('owner', userId)
+  return error ? { error: error.message } : {}
+}
+
+export async function saveCadThumb(id: string, dataUrl: string): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  if (!/^data:image\/jpeg;base64,/.test(dataUrl) || dataUrl.length > 120_000) return { error: 'Miniatura inválida' }
+  const { error } = await createAdminClient().from('cad_drawings').update({ thumb: dataUrl }).eq('id', id).or(meuOuComigo(userId))
   return error ? { error: error.message } : {}
 }

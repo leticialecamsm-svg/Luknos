@@ -44,8 +44,10 @@ const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fac
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
+import { CadGaleria } from './CadGaleria'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
+import { listCadFolders, saveCadThumb, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
@@ -230,6 +232,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const needFit = useRef(false)
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
+  const [pastas, setPastas] = useState<CadFolderRow[]>([])
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
   const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw, p => receberAlteracao(p as Pacote))
   // ── alterações ao vivo (só o que mudou vai pros outros) ──
@@ -1178,7 +1181,29 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── Abrir, enviar e salvar ───────────────────────────────────────────────
   const refreshDrawings = useCallback(() => {
     listCadDrawings().then(r => { if (r.rows) setDrawings(r.rows); else { setDrawings([]); setError(r.error ?? null) } }).catch(() => setDrawings([]))
+    listCadFolders().then(r => { if (r.rows) setPastas(r.rows) }).catch(() => {})
   }, [])
+  // miniatura da galeria: foto do que está na tela agora (desenho todo, se acabou de abrir)
+  const ultimaMini = useRef(0)
+  function enviarMiniatura(id: string) {
+    const cv = canvasRef.current; if (!cv || !cv.width || !cv.height) return
+    const W = 360, H = 225, out = document.createElement('canvas'); out.width = W; out.height = H
+    const c = out.getContext('2d'); if (!c) return
+    c.fillStyle = BG; c.fillRect(0, 0, W, H)
+    const k = Math.max(W / cv.width, H / cv.height)
+    c.drawImage(cv, (W - cv.width * k) / 2, (H - cv.height * k) / 2, cv.width * k, cv.height * k)
+    ultimaMini.current = Date.now()
+    saveCadThumb(id, out.toDataURL('image/jpeg', 0.6)).catch(() => {})
+  }
+  // desenho aberto sem miniatura: tira uma depois de enquadrar
+  useEffect(() => {
+    const id = drawing?.id
+    if (!id || !model || drawings === null) return
+    if (drawings.find(d => d.id === id)?.thumb) return
+    const t = setTimeout(() => { if (drawingRef.current?.id === id) enviarMiniatura(id) }, 3000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawing?.id, model, drawings === null])
 
   function setUrlDrawing(id: string | null) {
     const u = new URL(window.location.href)
@@ -1205,6 +1230,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (drawingRef.current?.id !== id) return !err
     if (err) { dirty.current = true; setSaveStatus({ kind: 'erro', msg: err }); return false }
     lastSaved.current = json
+    if (Date.now() - ultimaMini.current > 60000) enviarMiniatura(id)
     if (!dirty.current) salvo()
     return true
   }
@@ -2883,27 +2909,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
-          <p className="text-sm font-bold text-navy mb-2">Meus desenhos</p>
-          {drawings === null && <p className="text-sm text-gray-400">Carregando...</p>}
-          {drawings?.length === 0 && <p className="text-sm text-gray-400">Nenhum desenho salvo ainda. O que você abrir acima fica guardado aqui.</p>}
-          <div className="divide-y divide-gray-100">
-            {drawings?.map(d => (
-              <div key={d.id} className="flex items-center gap-3 py-2">
-                <button onClick={() => openSaved(d.id)} className="flex-1 min-w-0 text-left">
-                  <span className="block text-sm font-medium text-navy truncate hover:text-brand-600">{d.name}
-                    {!d.mine && <span className="ml-2 text-[10px] font-normal text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">de {d.ownerName}</span>}
-                    {d.mine && d.shared > 0 && <span className="ml-2 text-[10px] font-normal text-gray-500 bg-gray-100 rounded-full px-2 py-0.5">compartilhado com {d.shared}</span>}
-                  </span>
-                  <span className="block text-xs text-gray-400 truncate">{d.file_name} · {(d.size_bytes / 1e6).toFixed(1)} MB · alterado em {new Date(d.updated_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
-                </button>
-                <button onClick={() => openSaved(d.id)} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1.5">Abrir</button>
-                <button onClick={() => duplicateDrawing(d.id, d.name)} className="text-xs text-gray-500 underline">duplicar</button>
-                {d.mine && <CadShareButton id={d.id} onChange={refreshDrawings} />}
-                {d.mine && <button onClick={() => renameDrawing(d.id, d.name)} className="text-xs text-gray-500 underline">renomear</button>}
-                {d.mine && <button onClick={() => removeDrawing(d.id, d.name)} title="Apagar desenho" className="text-gray-300 hover:text-red-500"><Trash2 className="w-4 h-4" /></button>}
-              </div>
-            ))}
-          </div>
+          {drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
+            <CadGaleria drawings={drawings} folders={pastas} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
+              refresh={refreshDrawings} onError={setError} />
+          )}
         </section>
       )}
 
