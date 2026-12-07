@@ -17,6 +17,6 @@ describe('apresentação', () => {
       ],
     })
     const doc = await PDFDocument.load(bytes)
-    expect(doc.getPageCount()).toBe(1 + 2 + 1)
+    expect(doc.getPageCount()).toBe(1 + 2 + 1 + 1)
   })
 })

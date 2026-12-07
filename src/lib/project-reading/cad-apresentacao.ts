@@ -16,6 +16,8 @@ export interface AmbienteApres {
   produtos: { item: Item; qtd: number; metros: number }[]
   /** Cada peça colocada no ambiente: número do produto e posição. */
   marcas: { n: number; x: number; y: number }[]
+  /** Imagem escolhida no lugar do recorte da planta (data URL ou URL). */
+  imagem?: string | null
 }
 
 export interface ApresentacaoInput {
@@ -123,8 +125,13 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       texto(page, sub, W - M, 66, 8.5, { color: CINZA, align: 'right' })
       linha(page, M, 86, W - M, 86, 1.6, NAVY)
 
-      // planta recortada, em moldura clara
+      // planta recortada (ou a imagem escolhida no lugar dela), em moldura clara
       page.drawRectangle({ x: PL.x, y: H - PL.y - PL.h, width: PL.w, height: PL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
+      const imgAmb = amb.imagem ? await imagem(amb.imagem) : null
+      if (imgAmb) {
+        const s2 = Math.min((PL.w - 2) / imgAmb.width, (PL.h - 2) / imgAmb.height), iw = imgAmb.width * s2, ih = imgAmb.height * s2
+        page.drawImage(imgAmb, { x: PL.x + (PL.w - iw) / 2, y: H - PL.y - (PL.h + ih) / 2, width: iw, height: ih })
+      } else {
       const rw = (x1 - x0) * k, rh = (y1 - y0) * k
       const rx = PL.x + (PL.w - rw) / 2, ry = PL.y + (PL.h - rh) / 2
       const plan = new PdfCanvas(doc, page, fonts, rx, ry, 0.28, p.info.cores)
@@ -132,7 +139,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       plan.save()
       p.drawPlan(plan as unknown as CanvasRenderingContext2D, { cx, cy, scale: k }, rw, rh)
       plan.restore(); plan.endClip()
-      // números sobre as peças: bolinha azul com número branco e anel dourado (igual à lista)
+      // números sobre as peças: uma cor por produto (a mesma da lista)
       for (const m of amb.marcas) {
         const sx = rx + rw / 2 + (m.x - cx) * k, sy = ry + rh / 2 - (m.y - cy) * k
         if (sx < PL.x || sx > PL.x + PL.w || sy < PL.y || sy > PL.y + PL.h) continue
@@ -140,6 +147,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         page.drawCircle({ x: bx, y: H - by, size: 7.4, color: corDoItem(m.n), borderColor: BRANCO, borderWidth: 1.3 })
         const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 7.6)
         page.drawText(t, { x: bx - tw / 2, y: H - by - 2.7, size: 7.6, font: tipo.bold, color: BRANCO })
+      }
       }
 
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento
@@ -183,5 +191,21 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       texto(page, String(nPag), W - M, H - 28, 7, { color: CINZA, align: 'right' })
     }
   }
+  // ── página final: agradecimento, no mesmo clima da capa ──
+  const fim = doc.addPage([W, H])
+  ret(fim, 0, 0, W, H, NAVY)
+  const fx0 = 170, fy0 = H - 150
+  for (let i = 0; i < 14; i++) fim.drawCircle({ x: fx0, y: fy0, size: 40 + i * 36, color: rgb(0.80, 0.64, 0.33), opacity: 0.012 })
+  for (const r of [70, 130, 205, 290]) fim.drawCircle({ x: fx0, y: fy0, size: r, borderColor: GOLD, borderWidth: 0.5, borderOpacity: r < 150 ? 0.55 : 0.22, opacity: 0 })
+  fim.drawCircle({ x: fx0, y: fy0, size: 3.2, color: GOLD })
+  logoEm(fim, logoBranca, W - 64, 58, 40, true)
+  texto(fim, 'OBRIGADO PELA CONFIANÇA', W - 64, 214, 8.5, { color: GOLD, bold: 'medium', trilha: 3.4, align: 'right' })
+  texto(fim, 'A luz certa transforma', W - 64, 238, 34, { bold: 'medium', color: BRANCO, align: 'right' })
+  texto(fim, 'cada ambiente.', W - 64, 280, 34, { bold: 'medium', color: BRANCO, align: 'right' })
+  linha(fim, W - 64 - 44, 336, W - 64, 336, 1.2, GOLD)
+  texto(fim, 'Estamos à disposição para ajustar qualquer detalhe do projeto.', W - 64, 354, 10.5, { color: rgb(0.80, 0.83, 0.88), align: 'right' })
+  texto(fim, 'luknosiluminacao.com.br', W - 64, H - 92, 11, { color: GOLD, align: 'right', trilha: 0.6 })
+  texto(fim, 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06', W - 64, H - 74, 8, { color: rgb(0.68, 0.72, 0.78), align: 'right' })
+
   return doc.save()
 }
