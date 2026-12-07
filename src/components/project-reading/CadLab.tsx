@@ -15,6 +15,7 @@ import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-readi
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
+import { LuzLinearFields } from './CadLuzLinearFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
@@ -3149,6 +3150,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       )}
                       <CadSpecFields value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
                         tapeField={!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} />
+                      {!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita'))) && (
+                        <LuzLinearFields id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
+                      )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">Cor no desenho <input type="color" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
                         {specModal.showPower && <label className="flex items-center gap-1"><input type="checkbox" checked={!specModal.form.color} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.checked ? '' : '#ff69b4' } })} /> cores originais do bloco</label>}
@@ -3311,65 +3315,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                   <p className="text-xs text-gray-600">{tapeSel.wm ? `${String(tapeSel.wm).replace('.', ',')} W/m · ${tapeSel.volt ?? 12} V` : 'Potência da fita não informada'}{fontes.length > 0 && ` · fonte: ${fontes.length > 1 ? `${fontes.length} × ` : ''}${fontes[0].watts} W`}</p>
                   {r && fontes.length > 0 && instalada < r.minimaW && <p className="text-[11px] text-red-600 bg-red-50 rounded px-2 py-1">A fonte ficou pequena: precisa de {r.minimaW.toLocaleString('pt-BR')} W. Recalcule.</p>}
-                  {(() => {
-                    const ll = tapeSel.spec?.luzLin
-                    const setLL = (v: LuzLinear | undefined) => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }
-                    const ef = ll && ll.lmm > 0 ? efeitoLinear(ll) : null
-                    const inp = (rotulo: string, chave: keyof LuzLinear, valor: number | undefined, ph: string) => (
-                      <label key={`${tapeSel.id}:${chave}:${valor}`} className="flex flex-col text-[10px] text-gray-500">{rotulo}
-                        <input defaultValue={valor !== undefined ? String(valor).replace('.', ',') : ''} placeholder={ph} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-                          onBlur={e => { const n = num(e.target.value, NaN); if (ll && !isNaN(n) && n !== valor) setLL({ ...ll, [chave]: n }) }}
-                          className="text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white text-gray-800" />
-                      </label>
-                    )
-                    return (
-                      <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1.5">
-                        <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
-                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { lmm: ll?.lmm ?? (tapeSel.wm ? Math.round(tapeSel.wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, aplic: a } : undefined) }}
-                          className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
-                          <option value="">Sem cálculo</option>
-                          {APLICACOES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
-                        </select>
-                        {ll && (<>
-                          <div className="grid grid-cols-2 gap-1.5">
-                            {inp('Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
-                            {inp('Pé-direito (m)', 'pd', ll.pd, '2,7')}
-                            {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
-                            {ll.aplic === 'sanca' && <>{inp('Fita ao teto (m)', 'folga', ll.folga, '0,25')}{inp('Altura da aba (m)', 'aba', ll.aba, '0,12')}{inp('Recuo da aba (m)', 'recuo', ll.recuo, '0,08')}</>}
-                            {inp('Plano (m)', 'plano', ll.plano, '0')}
-                          </div>
-                          <div className="space-y-1 rounded-md bg-white border border-amber-100 p-1.5">
-                            <label className="flex items-center justify-between gap-2 text-[11px] text-gray-700">
-                              <span className="truncate">{ll.ies ? `IES: ${ll.ies.nome}` : 'Arquivo IES da fita (opcional)'}</span>
-                              <input type="file" accept=".ies,.IES" className="hidden" onChange={async e => {
-                                const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
-                                try { const ies = lerIes(await f.text(), f.name); setLL({ ...ll, ies, iesCompr: ll.iesCompr ?? 1, lmm: lmmDoIes(ies, ll.iesCompr ?? 1) }) } catch (err: any) { alert(err?.message ?? 'Não consegui ler o IES.') }
-                              }} />
-                              <span className="shrink-0 text-[11px] font-medium text-amber-800 border border-amber-300 rounded px-1.5 py-0.5 cursor-pointer">{ll.ies ? 'trocar' : 'enviar'}</span>
-                            </label>
-                            {ll.ies && (<>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                {inp('Comprimento medido no IES (m)', 'iesCompr', ll.iesCompr ?? 1, '1')}
-                                <p className="text-[10px] text-gray-500 self-end">{ll.ies.lm} lm no arquivo → {lmmDoIes(ll.ies, ll.iesCompr ?? 1)} lm/m</p>
-                              </div>
-                              <button onClick={() => setLL({ ...ll, lmm: lmmDoIes(ll.ies!, ll.iesCompr ?? 1) })} className="text-[10px] text-amber-800 underline">usar o fluxo do IES</button>
-                              <button onClick={() => setLL({ ...ll, ies: undefined })} className="ml-2 text-[10px] text-gray-500 underline">tirar o IES</button>
-                              <p className="text-[10px] text-gray-500">{ll.aplic === 'teto' || ll.aplic === 'marc-baixo' ? 'O formato da luz direta vem do corte do IES.' : 'Nas aplicações que rebatem (sanca, dilatação, marcenaria pra cima) o IES define só o fluxo; o espalhamento vem do rebote.'}</p>
-                            </>)}
-                          </div>
-                          {ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
-                            <select value={ll.umLado ? '1' : ''} onChange={e => setLL({ ...ll, umLado: !!e.target.value })} className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
-                              <option value="">Luz pros dois lados</option>
-                              <option value="1">Só um lado (encostada na parede)</option>
-                            </select>
-                          )}
-                          {soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da luz</button>}
-                          {ef && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
-                          <p className="text-[10px] text-gray-500">{ll.aplic === 'sanca' || ll.aplic === 'marc-cima' ? 'A luz bate no teto (reflete ~70%) e desce espalhada.' : ll.aplic === 'dilatacao' ? 'A luz lava a parede e reflete pro ambiente, perto dela.' : 'Luz direta, pra baixo.'} Não conta a luz refletida pelas outras paredes.</p>
-                        </>)}
-                      </div>
-                    )
-                  })()}
+                  <LuzLinearFields id={tapeSel.id} ll={tapeSel.spec?.luzLin} wm={tapeSel.wm} onChange={v => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} />
                   <button onClick={() => openFonte(tapeSel.id)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">{fontes.length ? 'Recalcular fonte' : 'Calcular e incluir fonte'}</button>
                   <p className="text-[10px] text-gray-400">{tapeSel.kind === 'perfil' ? 'No desenho: quadrados azuis esticam o comprimento (Alt gira), o amarelo muda a espessura.' : 'No desenho: arraste os quadrados azuis pra ajustar os pontos da fita.'}</p>
                 </section>
