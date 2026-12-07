@@ -24,13 +24,14 @@ import { CadComparaModal, baixarRelatorio } from './CadComparaModal'
 import type { Alternativa } from '@/lib/project-reading/cad-compara'
 import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidade'
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
-import { luxLinear, lmmDoIes, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
+import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
+import { luzDoItem } from '@/lib/project-reading/cad-ies-padrao'
 import { facho, lux, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
@@ -181,6 +182,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const [libModal, setLibModal] = useState(false)
+  const [trocar, setTrocar] = useState<{ keys: string[]; titulo: string } | null>(null)
+  const [trocarBusca, setTrocarBusca] = useState('')
   const [calcId, setCalcId] = useState<number | null>(null)
   const [mapaLux, setMapaLux] = useState(true)
   const [radRes, setRadRes] = useState<null | { id: number; r: Radiosidade; ms: number }>(null)
@@ -1573,7 +1576,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // facho de luz das luminárias (por baixo dos blocos)
     if (printing ? plot.luz : verLuz) {
       for (const c of ed.cp) {
-        const l = c.spec?.luz; if (!l || !(l.ies || l.fluxo) || !model.objs[c.src] || !layerVis[model.objs[c.src].layer]) continue
+        const l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name); if (!l || !(l.ies || l.fluxo) || !model.objs[c.src] || !layerVis[model.objs[c.src].layer]) continue
         const f = fachoDe(l); if (!(f.e0 > 0)) continue
         const [sx, sy] = toScreen(...centroDoBloco(c.src, c.xf), w, h)
         const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
@@ -1613,8 +1616,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (printing ? plot.luz : verLuz) { // efeito de luz das fitas e perfis
       for (const s of ed.shapes) {
-        const l = (s.kind === 'perfil' || s.kind === 'fita') ? s.spec?.luzLin : undefined
-        if (!l || !(l.lmm > 0)) continue
+        const l0 = (s.kind === 'perfil' || s.kind === 'fita') ? s.spec?.luzLin : undefined
+        if (!l0 || !(l0.lmm > 0)) continue
+        const l = efetiva(l0, s.kind === 'perfil')
         const ef = efeitoDe(l); if (!(ef.pico > 0)) continue
         const u = model.unitToMeters, ld = l.lado ?? 1
         const a0 = Math.min(ef.desde, 0), a1 = Math.max(ef.ate, 0)
@@ -2603,6 +2607,25 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }) })
     setStateMenu(false)
   }
+  /** Troca todos os blocos do item por outro da biblioteca, mantendo posição (centro), giro e ambientes. */
+  function substituirItem(row: CadLibRow) {
+    const m = modelRef.current; if (!trocar || !m) return
+    const ids = new Set(trocar.keys.filter(k => k[0] === 'c').map(k => Number(k.slice(1))))
+    const obj = ensureObj(row.data)
+    const sNovo = row.data.unitToMeters / m.unitToMeters
+    const [bx0, by0, bx1, by1] = m.objs[obj].bbox, bcx = (bx0 + bx1) / 2, bcy = (by0 + by1) / 2
+    const base = guessSpec(row.name)
+    const e0 = edRef.current
+    commit({ ...e0, cp: e0.cp.map(c => {
+      if (!ids.has(c.id)) return c
+      const [cx, cy] = centroDoBloco(c.src, c.xf)
+      const ang = Math.atan2(c.xf[1], c.xf[0]), co = Math.cos(ang) * sNovo, si = Math.sin(ang) * sNovo
+      const xf: M6 = [co, si, -si, co, cx - (co * bcx - si * bcy), cy - (si * bcx + co * bcy)]
+      return { ...c, src: obj, xf, spec: { ...base, rooms: c.spec?.rooms, aim: undefined } }
+    }) })
+    setTrocar(null); setTrocarBusca('')
+    setAviso(`${ids.size} peça(s) trocada(s) por "${row.name}". Posição e giro foram mantidos.`)
+  }
   async function renameFamily(r: CadLibRow) {
     const v = window.prompt(`Família do bloco "${r.name}" (vazio = automática pelo nome):`, r.family ?? autoStem(r.name))
     if (v === null) return
@@ -2704,7 +2727,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
     const dentroP = (x: number, y: number) => pointInPoly(calcRoom.pts, x, y)
     for (const c of ed.cp) {
-      const o = model.objs[c.src], l = c.spec?.luz
+      const o = model.objs[c.src], l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name)
       if (!o || o.kind !== 'LIB' || !l || !(l.ies || l.fluxo)) continue
       const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m6 = c.xf
       const cx = m6[0] * mx + m6[2] * my + m6[4], cy = m6[1] * mx + m6[3] * my + m6[5]
@@ -2721,7 +2744,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
           if (!dentroP(mxp, myp)) continue
           const L = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) * u
-          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: s.spec.luzLin, watts: (s.wm ?? 0) * L })
+          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: efetiva(s.spec.luzLin, s.kind === 'perfil'), watts: (s.wm ?? 0) * L })
         }
       }
     }
@@ -3151,7 +3174,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <CadSpecFields value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
                         tapeField={!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} />
                       {!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita'))) && (
-                        <LuzLinearFields id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
+                        <LuzLinearFields perfil={specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
                       )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">Cor no desenho <input type="color" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
@@ -3315,13 +3338,33 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                   <p className="text-xs text-gray-600">{tapeSel.wm ? `${String(tapeSel.wm).replace('.', ',')} W/m · ${tapeSel.volt ?? 12} V` : 'Potência da fita não informada'}{fontes.length > 0 && ` · fonte: ${fontes.length > 1 ? `${fontes.length} × ` : ''}${fontes[0].watts} W`}</p>
                   {r && fontes.length > 0 && instalada < r.minimaW && <p className="text-[11px] text-red-600 bg-red-50 rounded px-2 py-1">A fonte ficou pequena: precisa de {r.minimaW.toLocaleString('pt-BR')} W. Recalcule.</p>}
-                  <LuzLinearFields id={tapeSel.id} ll={tapeSel.spec?.luzLin} wm={tapeSel.wm} onChange={v => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} />
+                  <LuzLinearFields perfil={tapeSel.kind === 'perfil'} id={tapeSel.id} ll={tapeSel.spec?.luzLin} wm={tapeSel.wm} onChange={v => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} />
                   <button onClick={() => openFonte(tapeSel.id)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">{fontes.length ? 'Recalcular fonte' : 'Calcular e incluir fonte'}</button>
                   <p className="text-[10px] text-gray-400">{tapeSel.kind === 'perfil' ? 'No desenho: quadrados azuis esticam o comprimento (Alt gira), o amarelo muda a espessura.' : 'No desenho: arraste os quadrados azuis pra ajustar os pontos da fita.'}</p>
                 </section>
               )
             })()}
 
+            {trocar && (
+              <div data-nozoom className="fixed inset-0 z-[70] p-6 flex items-center justify-center bg-black/40" onClick={() => setTrocar(null)}>
+                <div className="w-full max-w-4xl max-h-full flex flex-col bg-white rounded-xl shadow-2xl p-4" onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setTrocar(null) }}>
+                  <div className="flex items-center gap-3 mb-1">
+                    <p className="text-sm font-bold text-navy">Trocar {trocar.keys.length} × {trocar.titulo}</p>
+                    <button onClick={() => setTrocar(null)} className="ml-auto text-xs text-gray-500">cancelar</button>
+                  </div>
+                  <p className="text-[11px] text-gray-500 mb-2">Escolha o bloco novo: todas as peças ficam no mesmo lugar e giro, com a especificação do bloco novo. Dá pra desfazer com Cmd+Z.</p>
+                  <input autoFocus value={trocarBusca} onChange={e => setTrocarBusca(e.target.value)} placeholder="buscar bloco..." className="text-sm border border-gray-200 rounded-lg px-2 py-1 mb-2" />
+                  <div className="overflow-y-auto grid grid-cols-4 md:grid-cols-6 gap-2">
+                    {lib.filter(r => r.name.toLowerCase().includes(trocarBusca.toLowerCase())).map(r => (
+                      <button key={r.id} onClick={() => substituirItem(r)} className="border border-gray-200 rounded-lg p-1.5 hover:border-brand-400 hover:bg-brand-50 text-center">
+                        <div className="flex justify-center"><BlockThumb b={r.data} size={72} /></div>
+                        <p className="text-[10px] text-gray-700 mt-1 line-clamp-2 leading-tight">{r.name}</p>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
             {libModal && (
               <div data-nozoom className="fixed inset-0 z-[70] p-6 flex items-center justify-center bg-black/40" onClick={() => setLibModal(false)}>
                 <div className="w-full max-w-5xl max-h-full flex flex-col bg-white rounded-xl shadow-2xl p-4" onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setLibModal(false) }}>
@@ -3367,6 +3410,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     </button>
                     <b className="text-xs text-gray-800 whitespace-nowrap">{qtyLabel(i)}</b>
                     {i.kind !== 'fonte' && <button onClick={() => repetirItem(i)} title="Colocar mais um, com as mesmas especificações" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md bg-brand-600 text-white hover:bg-brand-700"><Plus className="w-3.5 h-3.5" /></button>}
+                    {i.kind === 'bloco' && <button onClick={() => { setTrocarBusca(''); setTrocar({ keys: i.keys, titulo: describe(i) }) }} title="Trocar todos por outro bloco da biblioteca" className="text-[10px] text-brand-600 underline">trocar</button>}
                     <button onClick={() => { if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([i.keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) } else openSpecs(i.keys) }} className="text-[10px] text-brand-600 underline">editar</button>
                   </div>
                 ))}
@@ -3573,7 +3617,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           {fitas.length === 0
                             ? <p className="text-[11px] text-gray-600 mt-1">Selecione no desenho as fitas e perfis (clique, ou Shift+clique em vários, ou arraste uma caixa) e os campos aparecem aqui. Vale para todos os selecionados.</p>
                             : <div className="mt-1.5"><p className="text-[10px] text-gray-500 mb-1">{fitas.length} selecionado(s)</p>
-                              <LuzLinearFields id={fitas.map(x => x.id).join(',')} ll={fitas[0].spec?.luzLin} wm={fitas[0].wm}
+                              <LuzLinearFields perfil={fitas.every(x => x.kind === 'perfil')} id={fitas.map(x => x.id).join(',')} ll={fitas[0].spec?.luzLin} wm={fitas[0].wm}
                                 onChange={v => { const ids = new Set(fitas.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} /></div>}
                         </details>
                       )

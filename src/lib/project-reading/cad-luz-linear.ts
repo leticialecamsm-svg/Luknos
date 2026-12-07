@@ -24,6 +24,7 @@ export interface LuzLinear {
   recuo?: number // sanca: da fita até a aba, m (0,08)
   ies?: IesResumo // IES da fita/perfil: dá o fluxo por metro e o formato da luz direta
   iesCompr?: number // comprimento do modelo medido no IES, m (1 por padrão)
+  difusor?: number // perfil com difusor: fração do fluxo da fita que sai (0–1; padrão 0,8)
   umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
 
@@ -83,4 +84,16 @@ export function efeitoLinear(l: LuzLinear): { pico: number; xPico: number; ate: 
   while (ate < 8 && luxLinear(l, ate) > pico * 0.1) ate += 0.02
   while (desde > -8 && luxLinear(l, desde) > pico * 0.1) desde -= 0.02
   return { pico, xPico, ate, desde }
+}
+
+export const DIFUSOR_PADRAO = 0.8
+const efetivas = new WeakMap<LuzLinear, LuzLinear>()
+/** Luz que realmente sai: no perfil, o difusor (opal) come parte do fluxo da fita nua. */
+export function efetiva(l: LuzLinear, noPerfil: boolean): LuzLinear {
+  if (!noPerfil) return l
+  const k = l.difusor ?? DIFUSOR_PADRAO
+  if (k >= 1) return l
+  let e = efetivas.get(l)
+  if (!e) { e = { ...l, lmm: l.lmm * k }; efetivas.set(l, e) }
+  return e
 }

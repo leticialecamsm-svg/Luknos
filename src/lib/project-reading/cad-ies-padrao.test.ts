@@ -1,0 +1,23 @@
+import { describe, it, expect } from 'vitest'
+import { luzPadrao, luzDoItem } from './cad-ies-padrao'
+import { efetiva } from './cad-luz-linear'
+
+describe('IES padrão dos blocos', () => {
+  it('casa pelo nome', () => {
+    expect(luzPadrao('Vigo 1 foco')?.ies?.nome).toMatch(/2W/)
+    expect(luzPadrao('Vigo 2 focos')?.ies?.nome).toMatch(/4W/)
+    expect(luzPadrao('Painel Embutido 24W')?.ies?.nome).toMatch(/Kais/)
+    expect(luzPadrao('Dicroica simples')?.ies?.nome).toMatch(/MR16/)
+    expect(luzPadrao('Pendente')).toBeUndefined()
+  })
+  it('o que foi digitado na especificação manda', () => {
+    const meu = { qtd: 1, pd: 2.7, fluxo: 300, angulo: 30 }
+    expect(luzDoItem(meu, 'Vigo 1 foco')).toBe(meu)
+  })
+  it('difusor do perfil reduz o fluxo', () => {
+    const l = { aplic: 'teto' as const, lmm: 1000, pd: 2.7 }
+    expect(efetiva(l, true).lmm).toBe(800)
+    expect(efetiva(l, false).lmm).toBe(1000)
+    expect(efetiva({ ...l, difusor: 0.7 }, true).lmm).toBe(700)
+  })
+})

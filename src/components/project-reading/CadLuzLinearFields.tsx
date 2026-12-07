@@ -1,12 +1,13 @@
 'use client'
 
-import { efeitoLinear, soUmLado, lmmDoIes, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
+import { efeitoLinear, soUmLado, DIFUSOR_PADRAO, lmmDoIes, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { lerIes } from '@/lib/project-reading/cad-luz'
+import { IES_FITA } from '@/lib/project-reading/cad-ies-fabricantes'
 
 const num = (v: string, d = 0) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? d : n }
 
 /** Efeito de luz de fita/perfil (aplicação, fluxo, IES, lado). `wm` = W/m da fita, só pra sugerir o fluxo. */
-export function LuzLinearFields({ id, ll, onChange: setLL, wm }: { id: string | number; ll: LuzLinear | undefined; onChange: (v: LuzLinear | undefined) => void; wm?: number }) {
+export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false }: { perfil?: boolean; id: string | number; ll: LuzLinear | undefined; onChange: (v: LuzLinear | undefined) => void; wm?: number }) {
   const ef = ll && ll.lmm > 0 ? efeitoLinear(ll) : null
   const inp = (rotulo: string, chave: keyof LuzLinear, valor: number | undefined, ph: string) => (
     <label key={`${id}:${chave}:${valor}`} className="flex flex-col text-[10px] text-gray-500">{rotulo}
@@ -18,14 +19,15 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm }: { id: string | 
   return (
                       <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1.5">
                         <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
-                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, aplic: a } : undefined) }}
+                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, aplic: a } : undefined) }}
                           className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
                           <option value="">Sem cálculo</option>
                           {APLICACOES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
                         </select>
                         {ll && (<>
                           <div className="grid grid-cols-2 gap-1.5">
-                            {inp('Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
+                            {inp(perfil ? 'Fluxo da fita nua (lm/m)' : 'Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
+                            {perfil && inp('Transmissão do difusor (0–1)', 'difusor', ll.difusor ?? DIFUSOR_PADRAO, '0,8')}
                             {inp('Pé-direito (m)', 'pd', ll.pd, '2,7')}
                             {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
                             {ll.aplic === 'sanca' && <>{inp('Fita ao teto (m)', 'folga', ll.folga, '0,25')}{inp('Altura da aba (m)', 'aba', ll.aba, '0,12')}{inp('Recuo da aba (m)', 'recuo', ll.recuo, '0,08')}</>}
@@ -57,6 +59,7 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm }: { id: string | 
                             </select>
                           )}
                           {soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da luz</button>}
+                          {perfil && <p className="text-[10px] text-gray-500">Sai do perfil: {Math.round(ll.lmm * (ll.difusor ?? DIFUSOR_PADRAO))} lm/m (a fita sozinha é {ll.lmm}).</p>}
                           {ef && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
                           <p className="text-[10px] text-gray-500">{ll.aplic === 'sanca' || ll.aplic === 'marc-cima' ? 'A luz bate no teto (reflete ~70%) e desce espalhada.' : ll.aplic === 'dilatacao' ? 'A luz lava a parede e reflete pro ambiente, perto dela.' : 'Luz direta, pra baixo.'} Não conta a luz refletida pelas outras paredes.</p>
                         </>)}
