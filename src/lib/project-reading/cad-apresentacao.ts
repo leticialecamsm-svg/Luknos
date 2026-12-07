@@ -1,6 +1,7 @@
 // Apresentação ao cliente: uma capa e, pra cada ambiente, uma página com o
 // recorte da planta (peças numeradas) e, ao lado, cada produto com foto,
 // número, especificações e quantidade. A numeração é a mesma na planta e na lista.
+import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib'
 import type { Item } from './cad-legend'
 import { describe } from './cad-legend'
@@ -23,6 +24,8 @@ export interface ApresentacaoInput {
   ambientes: AmbienteApres[]
   logoAzul: ArrayBuffer | Uint8Array | null // fundo claro
   logoBranca: ArrayBuffer | Uint8Array | null // fundo escuro
+  /** Poppins (a mesma do sistema); sem ela cai em Helvetica. */
+  fontes?: { regular: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array; semibold: ArrayBuffer | Uint8Array } | null
   drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number) => void
   /** Baixa a foto e devolve JPEG/PNG (ou null se não deu). */
   foto: (url: string) => Promise<{ bytes: Uint8Array; tipo: 'jpg' | 'png' } | null>
@@ -33,18 +36,24 @@ const W = 842, H = 595
 const NAVY = rgb(0.039, 0.122, 0.231), GOLD = rgb(0.796, 0.643, 0.333), TXT = rgb(0.122, 0.161, 0.216)
 const CINZA = rgb(0.42, 0.45, 0.5), LINHA = rgb(0.9, 0.91, 0.93), BRANCO = rgb(1, 1, 1)
 const POR_PAGINA = 5
+// uma cor por produto: a mesma na bolinha da planta e na lista, pro cliente achar cada peça
+const PALETA = ['#E5484D', '#2F80ED', '#12A150', '#F5A524', '#8E4EC6', '#00A3BF', '#E93D82', '#7C5A3A', '#5B6B2E', '#3E63DD'].map(h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255))
+const corDoItem = (n: number) => PALETA[(n - 1) % PALETA.length]
 const EMPRESA = 'Luknos Iluminação · CNPJ 45.118.870/0001-06 · luknosiluminacao.com.br'
 
 export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
   const fonts = { normal: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) }
+  doc.registerFontkit(fontkit)
+  const embP = async (b: ArrayBuffer | Uint8Array | undefined, fb: PDFFont) => { if (!b) return fb; try { return await doc.embedFont(b, { subset: true }) } catch { return fb } }
+  const tipo = { normal: await embP(p.fontes?.regular, fonts.normal), medium: await embP(p.fontes?.medium, fonts.normal), bold: await embP(p.fontes?.semibold, fonts.bold) }
   doc.setTitle(`Apresentação - ${p.titulo}`)
   const logoAzul = p.logoAzul ? await doc.embedPng(p.logoAzul).catch(() => null) : null
   const logoBranca = p.logoBranca ? await doc.embedPng(p.logoBranca).catch(() => null) : null
 
   // texto em coordenadas de topo (y pra baixo); `trilha` = espaço entre letras (títulos em caixa alta)
-  const texto = (page: PDFPage, t: string, x: number, y: number, size: number, o: { bold?: boolean; color?: ReturnType<typeof rgb>; align?: 'left' | 'center' | 'right'; max?: number; trilha?: number } = {}) => {
-    const font: PDFFont = o.bold ? fonts.bold : fonts.normal, tr = o.trilha ?? 0
+  const texto = (page: PDFPage, t: string, x: number, y: number, size: number, o: { bold?: boolean | 'medium'; color?: ReturnType<typeof rgb>; align?: 'left' | 'center' | 'right'; max?: number; trilha?: number } = {}) => {
+    const font: PDFFont = o.bold === 'medium' ? tipo.medium : o.bold ? tipo.bold : tipo.normal, tr = o.trilha ?? 0
     const s = safeText(t); let sz = size
     const larg = (z: number) => font.widthOfTextAtSize(s, z) + tr * Math.max(0, s.length - 1)
     if (o.max) while (sz > 5 && larg(sz) > o.max) sz -= 0.5
@@ -61,18 +70,28 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     page.drawImage(im, { x: direita ? x - w : x, y: H - y - altura, width: w, height: altura })
   }
 
-  // ── capa (fundo azul: logo branca) ──
+  // ── capa: fundo azul-marinho, brilho de luz ao fundo, tipografia leve e muito respiro ──
   const capa = doc.addPage([W, H])
   ret(capa, 0, 0, W, H, NAVY)
-  ret(capa, 0, H - 10, W, 10, GOLD)
-  logoEm(capa, logoBranca, 64, 60, 46)
-  linha(capa, 64, 250, 64 + 56, 250, 2.5, GOLD)
-  texto(capa, 'PROJETO DE ILUMINAÇÃO', 64, 268, 10, { color: GOLD, bold: true, trilha: 2.6 })
-  texto(capa, p.titulo || 'Apresentação', 64, 292, 32, { bold: true, color: BRANCO, max: W - 128 })
-  if (p.info.proprietario) texto(capa, p.info.proprietario, 64, 344, 15, { color: rgb(0.9, 0.91, 0.94) })
-  if (p.info.endereco) texto(capa, p.info.endereco, 64, 368, 10, { color: rgb(0.68, 0.72, 0.78), max: W - 128 })
-  texto(capa, `${p.ambientes.length} ambiente${p.ambientes.length === 1 ? '' : 's'}  ·  ${p.info.data}`, 64, H - 62, 9, { color: rgb(0.68, 0.72, 0.78) })
-  texto(capa, 'luknosiluminacao.com.br', W - 64, H - 62, 9, { color: GOLD, align: 'right' })
+  const gx = W - 170, gy = H - 150 // foco de luz (canto inferior direito)
+  for (let i = 0; i < 14; i++) capa.drawCircle({ x: gx, y: gy, size: 40 + i * 36, color: rgb(0.80, 0.64, 0.33), opacity: 0.012 })
+  for (const r of [70, 130, 205, 290]) capa.drawCircle({ x: gx, y: gy, size: r, borderColor: GOLD, borderWidth: 0.5, borderOpacity: r < 150 ? 0.55 : 0.22, opacity: 0 })
+  capa.drawCircle({ x: gx, y: gy, size: 3.2, color: GOLD })
+  logoEm(capa, logoBranca, 64, 58, 40)
+  texto(capa, 'PROJETO LUMINOTÉCNICO', 64, 224, 8.5, { color: GOLD, bold: 'medium', trilha: 3.4 })
+  const tl = quebrarLinhas(p.titulo || 'Apresentação', s2 => tipo.medium.widthOfTextAtSize(s2, 44), W * 0.55)
+  let ty = 248
+  for (const l of tl.slice(0, 3)) { texto(capa, l, 64, ty, 44, { bold: 'medium', color: BRANCO }); ty += 54 }
+  linha(capa, 64, ty + 14, 64 + 44, ty + 14, 1.2, GOLD)
+  const cols: [string, string][] = [['CLIENTE', p.info.proprietario || ''], ['ENDEREÇO', p.info.endereco || ''], ['DATA', p.info.data || '']].filter(c => c[1]) as [string, string][]
+  let cxx = 64
+  for (const [rot, val] of cols) {
+    texto(capa, rot, cxx, H - 92, 6.5, { color: GOLD, bold: 'medium', trilha: 2 })
+    const w = rot === 'ENDEREÇO' ? 250 : 160
+    texto(capa, val, cxx, H - 76, 10, { color: rgb(0.92, 0.93, 0.96), max: w })
+    cxx += w + 36
+  }
+  texto(capa, 'luknosiluminacao.com.br', W - 64, H - 76, 8, { color: rgb(0.68, 0.72, 0.78), align: 'right', trilha: 0.6 })
 
   // ── cache de fotos ──
   const imgs = new Map<string, PDFImage | null>()
@@ -118,9 +137,9 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         const sx = rx + rw / 2 + (m.x - cx) * k, sy = ry + rh / 2 - (m.y - cy) * k
         if (sx < PL.x || sx > PL.x + PL.w || sy < PL.y || sy > PL.y + PL.h) continue
         const bx = sx + 7, by = sy - 7
-        page.drawCircle({ x: bx, y: H - by, size: 6.4, color: NAVY, borderColor: GOLD, borderWidth: 0.9 })
-        const t = String(m.n), tw = fonts.bold.widthOfTextAtSize(t, 6.8)
-        page.drawText(t, { x: bx - tw / 2, y: H - by - 2.4, size: 6.8, font: fonts.bold, color: BRANCO })
+        page.drawCircle({ x: bx, y: H - by, size: 7.4, color: corDoItem(m.n), borderColor: BRANCO, borderWidth: 1.3 })
+        const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 7.6)
+        page.drawText(t, { x: bx - tw / 2, y: H - by - 2.7, size: 7.6, font: tipo.bold, color: BRANCO })
       }
 
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento
@@ -135,19 +154,20 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         const top = TOP + i * LH
         if (i > 0) linha(page, LX, top, LX + LW, top, 0.5)
         const cyN = top + LH / 2
-        page.drawCircle({ x: LX + 10, y: H - cyN, size: 9, color: NAVY, borderColor: GOLD, borderWidth: 1 })
-        const nt = String(n), nw = fonts.bold.widthOfTextAtSize(nt, 9.5)
-        page.drawText(nt, { x: LX + 10 - nw / 2, y: H - cyN - 3.4, size: 9.5, font: fonts.bold, color: BRANCO })
+        page.drawCircle({ x: LX + 10, y: H - cyN, size: 9.5, color: corDoItem(n) })
+        const nt = String(n), nw = tipo.bold.widthOfTextAtSize(nt, 9.5)
+        page.drawText(nt, { x: LX + 10 - nw / 2, y: H - cyN - 3.5, size: 9.5, font: tipo.bold, color: BRANCO })
         // foto (sem moldura cinza: o produto aparece sobre o branco da página)
         const fx = LX + 30, fs = LH - 14
         const im = await imagem(item.produto?.foto)
         if (im) { const s = Math.min(fs / im.width, fs / im.height); page.drawImage(im, { x: fx + (fs - im.width * s) / 2, y: H - top - 7 - fs + (fs - im.height * s) / 2, width: im.width * s, height: im.height * s }) }
         else { page.drawRectangle({ x: fx, y: H - top - 7 - fs, width: fs, height: fs, borderColor: LINHA, borderWidth: 0.6, color: rgb(0.98, 0.98, 0.99) }); texto(page, 'sem foto', fx + fs / 2, top + 7 + fs / 2 - 3, 6.5, { color: CINZA, align: 'center' }) }
+        page.drawRectangle({ x: fx, y: H - top - 7 - fs, width: fs, height: fs, borderColor: corDoItem(n), borderWidth: 1.2, opacity: 0 })
         // textos
         const tx = fx + fs + 10, qw = 54, tw = LX + LW - qw - tx
-        const nome = quebrarLinhas(describe(item), s => fonts.bold.widthOfTextAtSize(s, 9.5), tw).slice(0, 3)
+        const nome = quebrarLinhas(describe(item), s => tipo.bold.widthOfTextAtSize(s, 9.5), tw).slice(0, 3)
         const det = [item.produto?.ref ? `Ref. ${item.produto.ref}` : '', item.mounting, item.power, item.light].filter(Boolean).join('  ·  ')
-        const detL = det ? quebrarLinhas(det, s => fonts.normal.widthOfTextAtSize(s, 7.8), tw).slice(0, 2) : []
+        const detL = det ? quebrarLinhas(det, s => tipo.normal.widthOfTextAtSize(s, 7.8), tw).slice(0, 2) : []
         let y = cyN - (nome.length * 11.5 + detL.length * 9.8) / 2
         for (const l of nome) { texto(page, l, tx, y, 9.5, { bold: true, color: TXT }); y += 11.5 }
         for (const l of detL) { texto(page, l, tx, y + 1, 7.8, { color: CINZA }); y += 9.8 }

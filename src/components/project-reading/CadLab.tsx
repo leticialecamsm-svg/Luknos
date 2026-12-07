@@ -801,13 +801,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           return b ? await b.arrayBuffer() : null
         } catch { return null }
       }
+      const buscaFonte = async (n: string) => { try { const r = await fetch(`/fonts/Poppins-${n}.ttf`); return r.ok ? await r.arrayBuffer() : null } catch { return null } }
+      const [f4, f5, f6] = await Promise.all([buscaFonte('Regular'), buscaFonte('Regular'), buscaFonte('Bold')])
+      const fontes = f4 && f5 && f6 ? { regular: f4, medium: f5, semibold: f6 } : null
       const [logoAzul, logoBranca] = await Promise.all([svgParaPng('/logo-full.svg'), svgParaPng('/logo-white.svg')])
       const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
       plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
-          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, foto: fotoComoJpeg,
+          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, foto: fotoComoJpeg,
           drawPlan: (ctx, v, w, h) => comVista(v, () => paint({ ctx, w, h, giro: 0 })),
         })
       } finally { plotOverride.current = null }
