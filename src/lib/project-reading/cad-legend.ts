@@ -1,7 +1,7 @@
 // Itens do projeto (blocos da biblioteca, perfis, fitas e fontes colocados no
 // desenho), agrupados por variação, e o desenho da tabela de legenda.
 import type { CadModel } from './cad'
-import type { Edits, Shape, Spec } from './cad-state'
+import type { Edits, Shape, Spec, ProdutoLigado } from './cad-state'
 import { tapeMeters } from './cad-tape'
 import { roomAt, midOfPath } from './cad-rooms'
 import { pontoEm, comprimento, TRILHO_NOME } from './cad-trilho'
@@ -24,6 +24,7 @@ export interface Item {
   keys: string[] // chaves de seleção no desenho
   rooms: string // ambientes onde o item aparece
   tapeModel?: string // modelo da fita dentro do perfil
+  produto?: ProdutoLigado // produto do catálogo ligado (foto na apresentação)
   porAmbiente: Record<string, { qty: number; meters: number }> // chave '' = fora de ambiente
 }
 
@@ -44,11 +45,13 @@ export const chaveDoItem = (it: Pick<Item, 'kind' | 'block' | 'name' | 'mounting
   [it.kind, it.block ?? '', it.name, it.mounting, it.power, it.light, it.color, it.tapeColor ?? '', it.tapeModel ?? ''].join('|').toLowerCase()
 export const nomePadrao = (kind: 'perfil' | 'fita') => (kind === 'perfil' ? 'Perfil + Fita' : 'Fita LED')
 
-export function collectItems(model: CadModel, ed: Edits, unitToMeters: number): Item[] {
+/** `ocs` (opcional) recebe cada peça colocada: a que linha da legenda pertence e onde está. */
+export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, ocs?: { key: string; x: number; y: number }[]): Item[] {
   const map = new Map<string, Item>()
   const rooms = new Map<string, Set<string>>()
   const add = (it: Omit<Item, 'key' | 'qty' | 'meters' | 'keys' | 'rooms' | 'porAmbiente'>, selKey: string, where: [number, number], typed: string | undefined, meters = 0) => {
     const key = chaveDoItem(it)
+    ocs?.push({ key, x: where[0], y: where[1] })
     let cur = map.get(key)
     if (!cur) { cur = { ...it, key, qty: 0, meters: 0, keys: [], rooms: '', porAmbiente: {} }; map.set(key, cur); rooms.set(key, new Set()) }
     cur.qty++; cur.meters += meters; cur.keys.push(selKey)
@@ -64,7 +67,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number): 
     if (!o || o.kind !== 'LIB') continue
     const s = c.spec ?? guessSpec(o.name)
     const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m = c.xf
-    add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color }, 'c' + c.id,
+    add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color, produto: s.produto }, 'c' + c.id,
       [m[0] * mx + m[2] * my + m[4], m[1] * mx + m[3] * my + m[5]], s.rooms)
   }
   for (const s of ed.shapes) {
@@ -74,21 +77,21 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number): 
         kind: s.kind, name: sp?.name || nomePadrao(s.kind),
         mounting: sp?.mounting ?? '', power: s.wm ? `${String(s.wm).replace('.', ',')} W/m` : '', light: sp?.light ?? '',
         color: s.stroke, tapeColor: s.kind === 'perfil' ? s.tapeColor : undefined,
-        tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined,
+        tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined, produto: sp?.produto,
       }, 's' + s.id, midOfPath(s.pts), sp?.rooms, tapeMeters(s, unitToMeters))
     } else if (s.kind === 'trilho') {
       const sp = s.spec
-      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
+      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
       for (const it of s.itens ?? []) {
         const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
-        add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '' }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
+        add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
       }
     } else if (s.kind === 'fonte') {
       const sp = s.spec
       // fonte guardada fora dos ambientes conta no ambiente da fita que ela alimenta
       const fita = ed.shapes.find(x => x.id === s.link)
       const onde: [number, number] = fita && !roomAt(ed.shapes, s.pts[0], s.pts[1]) ? midOfPath(fita.pts) : [s.pts[0], s.pts[1]]
-      add({ kind: 'fonte', name: sp?.name || 'Fonte', mounting: sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: s.stroke }, 's' + s.id, onde, sp?.rooms)
+      add({ kind: 'fonte', name: sp?.name || 'Fonte', mounting: sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: s.stroke, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
     }
   }
   rooms.forEach((set, key) => { map.get(key)!.rooms = Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).join(', ') })

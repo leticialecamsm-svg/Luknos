@@ -45,6 +45,7 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
 import { CadGaleria } from './CadGaleria'
+import { buildApresentacao, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadFolders, saveCadThumb, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
@@ -167,6 +168,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // plotagem: dados do carimbo (salvos junto com o desenho) e janela aberta
   const [plot, setPlot] = useState<PlotInfo>(plotPadrao)
   const plotRef = useRef(plot); plotRef.current = plot
+  const plotEstado = plot
+  const plotOverride = useRef<Partial<PlotInfo> | null>(null) // a apresentação desenha a planta sem legenda, facho e nomes
+  const [apres, setApres] = useState<null | { titulo: string; cliente: string; endereco: string; gerando?: string; erro?: string }>(null)
   const [plotUi, setPlotUi] = useState(false)
   // centerline: primeira linha escolhida e a linha sob o cursor
   const [centroA, setCentroA] = useState<Seg | null>(null)
@@ -752,6 +756,56 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       drawPlan: (ctx, v, w, h, giro) => comVista(v, () => paint({ ctx, w, h, giro })),
       drawSymbol: (ctx, item, x, y, w, h) => comVista({ cx: 0, cy: 0, scale: 1 }, () => paint({ ctx, w: 0, h: 0, symbol: { item, x, y, w, h } })),
     })
+  }
+  // ── apresentação ao cliente: uma página por ambiente, com planta numerada e fotos ──
+  function dadosApresentacao(): AmbienteApres[] {
+    const m = modelRef.current; if (!m) return []
+    const e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
+    const lista = collectItems(m, e0, m.unitToMeters, ocs)
+    return e0.shapes.filter(isRoom).map(r => {
+      const dentro = ocs.filter(o => pointInPoly(r.pts, o.x, o.y))
+      const chaves = lista.filter(i => dentro.some(o => o.key === i.key))
+      const num = new Map(chaves.map((i, k) => [i.key, k + 1]))
+      const xs = r.pts.filter((_, i) => i % 2 === 0), ys = r.pts.filter((_, i) => i % 2 === 1)
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
+      return {
+        nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
+        produtos: chaves.map(i => ({ item: i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0 })),
+        marcas: dentro.map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
+      }
+    }).filter(a => a.produtos.length)
+  }
+  async function fotoComoJpeg(url: string) {
+    try {
+      const bmp = await createImageBitmap(await (await fetch(url)).blob())
+      const k = Math.min(1, 520 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas')
+      cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k)
+      const c = cv.getContext('2d')!; c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(bmp, 0, 0, cv.width, cv.height)
+      const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.85))
+      return b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
+    } catch { return null }
+  }
+  async function gerarApresentacao() {
+    const a = apres, m = modelRef.current; if (!a || !m) return
+    const ambs = dadosApresentacao()
+    if (!ambs.length) { setApres({ ...a, erro: 'Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.' }); return }
+    setApres({ ...a, gerando: 'Montando as páginas e baixando as fotos...', erro: undefined })
+    try {
+      const logo = await fetch('/cad/carimbo-logo.png').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+      const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
+      plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
+      let bytes: Uint8Array
+      try {
+        bytes = await buildApresentacao({
+          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logo, foto: fotoComoJpeg,
+          drawPlan: (ctx, v, w, h) => comVista(v, () => paint({ ctx, w, h, giro: 0 })),
+        })
+      } finally { plotOverride.current = null }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+      const l = document.createElement('a'); l.href = url; l.download = `Apresentação - ${a.titulo}.pdf`; l.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      setApres(null); setAviso('Apresentação gerada — está nos seus downloads.')
+    } catch (e) { setApres({ ...a, gerando: undefined, erro: `Não consegui gerar: ${(e as Error).message}` }) }
   }
   const nomeDoPdf = () => `${drawing?.name || 'planta'} - ${plot.pavimento || 'iluminacao'}`
   function baixarPdf(bytes: Uint8Array, manterAberto?: boolean) {
@@ -1440,6 +1494,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // guias nem barrinhas no lugar de texto pequeno.
   function paint(print?: { ctx: CanvasRenderingContext2D; w: number; h: number; giro?: number; symbol?: { item: Item; x: number; y: number; w: number; h: number } }) {
     const printing = !!print
+    const plot = plotOverride.current ? { ...plotEstado, ...plotOverride.current } : plotEstado
     const el = wrapRef.current, canvas = canvasRef.current
     if (!print && (!el || !canvas)) return
     const dpr = print ? 1 : window.devicePixelRatio || 1
@@ -2918,6 +2973,32 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </section>
       )}
 
+      {model && apres && (
+        <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onClick={() => !apres.gerando && setApres(null)}>
+          <div className="w-[26rem] bg-white rounded-xl shadow-2xl p-4 space-y-3" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
+            <p className="text-sm font-bold text-navy">Apresentação para o cliente</p>
+            <p className="text-[11px] text-gray-500">Uma capa e uma página por ambiente: recorte da planta com as peças numeradas e, ao lado, cada produto com foto, referência e quantidade.</p>
+            {(['titulo', 'cliente', 'endereco'] as const).map(k => (
+              <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
+                <input value={apres[k]} onChange={e => setApres({ ...apres, [k]: e.target.value })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
+            ))}
+            {(() => {
+              const a = dadosApresentacao(), sem = Array.from(new Set(a.flatMap(x => x.produtos).filter(p => !p.item.produto?.foto).map(p => describe(p.item))))
+              return (<>
+                <p className="text-xs text-gray-600">{a.length} ambiente(s) com produtos{sem.length ? ` · ${sem.length} produto(s) sem foto ligada` : ' · todos os produtos com foto'}</p>
+                {sem.length > 0 && <p className="text-[11px] text-amber-700 bg-amber-50 rounded px-2 py-1">Sem foto: {sem.slice(0, 6).join(', ')}{sem.length > 6 ? '…' : ''}. Em &quot;editar&quot; do item (aba Projeto) escolha o produto do catálogo; sem isso a página sai com &quot;sem foto&quot;.</p>}
+              </>)
+            })()}
+            {apres.erro && <p className="text-xs text-red-600">{apres.erro}</p>}
+            {apres.gerando && <p className="text-xs text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {apres.gerando}</p>}
+            <div className="flex gap-2">
+              <button onClick={gerarApresentacao} disabled={!!apres.gerando} className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">Gerar apresentação (PDF)</button>
+              <button onClick={() => setApres(null)} disabled={!!apres.gerando} className="text-xs text-gray-500 px-3">Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {model && plotUi && (
         <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)}
           conteudo={ed} build={montarPdf} onDownload={baixarPdf} nomeArquivo={nomeDoPdf()} onClose={() => setPlotUi(false)}
@@ -2961,6 +3042,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="texto" icon={<TypeIcon className="w-3.5 h-3.5" />} label="Texto" k="T" />
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
+              <button onClick={() => { setTool('select'); setApres({ titulo: drawing?.name ?? 'Projeto', cliente: plot.proprietario, endereco: plot.endereco }) }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
               <button onClick={() => { setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
               <button onClick={() => fit(0)} title="Ajustar a planta na tela" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Ajustar</span></button>
               <span className="w-px h-5 bg-gray-200 mx-1" />

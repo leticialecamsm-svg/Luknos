@@ -1,5 +1,7 @@
 'use client'
 
+import { useEffect, useState } from 'react'
+import { buscarProdutosCatalogo, type ProdutoCatalogo } from '@/lib/project-reading/cad-catalog-actions'
 import { CORES_LUZ, MONTAGENS } from '@/lib/project-reading/cad-legend'
 import type { Spec } from '@/lib/project-reading/cad-state'
 import { facho, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
@@ -31,6 +33,7 @@ export function CadSpecFields({ value, onChange, showPower = true, nameLabel = '
           <input list="cad-cores-luz" value={value.light} onChange={e => set({ light: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="ex. 3000K" className={campo} />
           <datalist id="cad-cores-luz">{CORES_LUZ.filter(Boolean).map(c => <option key={c} value={c} />)}</datalist></label>
       </div>
+      <ProdutoFields value={value.produto} onChange={produto => set({ produto, name: value.name.trim() || !produto ? value.name : produto.nome })} />
       {showPower && <LuzFields value={value.luz} nome={value.name} onChange={luz => set({ luz })} />}
       <label className="block text-[11px] text-gray-500">Ambientes
         <input value={value.rooms ?? ''} onChange={e => set({ rooms: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="automático, pelos ambientes marcados" className={campo} /></label>
@@ -71,6 +74,47 @@ function LuzFields({ value, onChange, nome }: { value?: Luz; nome?: string; onCh
         {value.ies && <span className="text-gray-600">{value.ies.nome} · {value.ies.lm} lm/lâmp. <button type="button" onClick={() => set({ ies: undefined })} className="text-gray-400 hover:text-red-500">✕</button></span>}
       </div>
       {f && <p className="text-[11px] text-gray-600">No {value.plano ? 'plano' : 'piso'}: <b>{Math.round(f.e0)} lx</b> no centro · facho (50%) com <b>{(f.r50 * 2).toFixed(2).replace('.', ',')} m</b> de diâmetro</p>}
+    </div>
+  )
+}
+
+/** Liga o item a um produto do catálogo (a foto vai pra apresentação ao cliente). */
+function ProdutoFields({ value, onChange }: { value?: Spec['produto']; onChange: (v: Spec['produto']) => void }) {
+  const [aberto, setAberto] = useState(false)
+  const [q, setQ] = useState('')
+  const [rows, setRows] = useState<ProdutoCatalogo[] | null>(null)
+  useEffect(() => {
+    if (!aberto || q.trim().length < 2) { setRows(null); return }
+    const t = setTimeout(() => { buscarProdutosCatalogo(q).then(r => setRows(r.rows ?? [])).catch(() => setRows([])) }, 300)
+    return () => clearTimeout(t)
+  }, [q, aberto])
+  return (
+    <div className="border border-gray-200 rounded-lg p-2 space-y-1.5">
+      <div className="flex items-center gap-2">
+        {value?.foto ? <img src={value.foto} alt="" className="w-12 h-12 object-contain rounded bg-white border border-gray-100" /> : <div className="w-12 h-12 rounded bg-gray-50 border border-dashed border-gray-300" />}
+        <div className="flex-1 min-w-0">
+          <p className="text-[11px] text-gray-500">Produto do catálogo (foto da apresentação)</p>
+          <p className="text-xs font-medium text-gray-800 truncate">{value ? `${value.nome} · ref. ${value.ref}` : 'nenhum escolhido'}</p>
+        </div>
+        <button type="button" onClick={() => setAberto(a => !a)} className="text-[11px] text-brand-600 underline">{aberto ? 'fechar' : value ? 'trocar' : 'escolher'}</button>
+        {value && <button type="button" onClick={() => onChange(undefined)} className="text-[11px] text-gray-400 hover:text-red-500">tirar</button>}
+      </div>
+      {aberto && (
+        <>
+          <input autoFocus value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.stopPropagation()} placeholder="buscar por nome, referência ou modelo..." className={campo} />
+          {rows?.length === 0 && <p className="text-[11px] text-gray-400">Nada encontrado no catálogo.</p>}
+          <div className="grid grid-cols-3 gap-1.5 max-h-56 overflow-y-auto">
+            {(rows ?? []).map(r => (
+              <button type="button" key={`${r.source}:${r.ref}`} onClick={() => { onChange({ source: r.source, ref: r.ref, nome: r.nome, foto: r.foto, modelo: r.modelo }); setAberto(false) }}
+                className="border border-gray-200 rounded-lg p-1 text-center hover:border-brand-400 hover:bg-brand-50">
+                {r.foto && <img src={r.foto} alt="" loading="lazy" className="w-full h-16 object-contain" />}
+                <p className="text-[10px] text-gray-700 leading-tight line-clamp-2">{r.nome}</p>
+                <p className="text-[9px] text-gray-400">ref. {r.ref}</p>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
     </div>
   )
 }
