@@ -23,14 +23,14 @@ import { CadComparaModal, baixarRelatorio } from './CadComparaModal'
 import type { Alternativa } from '@/lib/project-reading/cad-compara'
 import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidade'
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
-import { luxLinear, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
+import { luxLinear, lmmDoIes, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
-import { facho, lux, type Luz } from '@/lib/project-reading/cad-luz'
+import { facho, lux, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
@@ -3337,6 +3337,25 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                             {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
                             {ll.aplic === 'sanca' && <>{inp('Fita ao teto (m)', 'folga', ll.folga, '0,25')}{inp('Altura da aba (m)', 'aba', ll.aba, '0,12')}{inp('Recuo da aba (m)', 'recuo', ll.recuo, '0,08')}</>}
                             {inp('Plano (m)', 'plano', ll.plano, '0')}
+                          </div>
+                          <div className="space-y-1 rounded-md bg-white border border-amber-100 p-1.5">
+                            <label className="flex items-center justify-between gap-2 text-[11px] text-gray-700">
+                              <span className="truncate">{ll.ies ? `IES: ${ll.ies.nome}` : 'Arquivo IES da fita (opcional)'}</span>
+                              <input type="file" accept=".ies,.IES" className="hidden" onChange={async e => {
+                                const f = e.target.files?.[0]; e.target.value = ''; if (!f) return
+                                try { const ies = lerIes(await f.text(), f.name); setLL({ ...ll, ies, iesCompr: ll.iesCompr ?? 1, lmm: lmmDoIes(ies, ll.iesCompr ?? 1) }) } catch (err: any) { alert(err?.message ?? 'Não consegui ler o IES.') }
+                              }} />
+                              <span className="shrink-0 text-[11px] font-medium text-amber-800 border border-amber-300 rounded px-1.5 py-0.5 cursor-pointer">{ll.ies ? 'trocar' : 'enviar'}</span>
+                            </label>
+                            {ll.ies && (<>
+                              <div className="grid grid-cols-2 gap-1.5">
+                                {inp('Comprimento medido no IES (m)', 'iesCompr', ll.iesCompr ?? 1, '1')}
+                                <p className="text-[10px] text-gray-500 self-end">{ll.ies.lm} lm no arquivo → {lmmDoIes(ll.ies, ll.iesCompr ?? 1)} lm/m</p>
+                              </div>
+                              <button onClick={() => setLL({ ...ll, lmm: lmmDoIes(ll.ies!, ll.iesCompr ?? 1) })} className="text-[10px] text-amber-800 underline">usar o fluxo do IES</button>
+                              <button onClick={() => setLL({ ...ll, ies: undefined })} className="ml-2 text-[10px] text-gray-500 underline">tirar o IES</button>
+                              <p className="text-[10px] text-gray-500">{ll.aplic === 'teto' || ll.aplic === 'marc-baixo' ? 'O formato da luz direta vem do corte do IES.' : 'Nas aplicações que rebatem (sanca, dilatação, marcenaria pra cima) o IES define só o fluxo; o espalhamento vem do rebote.'}</p>
+                            </>)}
                           </div>
                           {ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
                             <select value={ll.umLado ? '1' : ''} onChange={e => setLL({ ...ll, umLado: !!e.target.value })} className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">

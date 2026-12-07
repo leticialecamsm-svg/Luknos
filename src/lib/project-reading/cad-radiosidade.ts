@@ -7,6 +7,7 @@
 // Tudo em metros. Superfícies difusas; sem móveis nem janelas (ρ=0 ainda não).
 
 import { curvaDe, intensidadeEm } from './cad-luz'
+import { cortePorMetro } from './cad-luz-linear'
 import { areaPoligono, dentro, passoOficial, type CalcAmb, type FontePonto, type FonteLinear, type Celula, type Metricas } from './cad-calculo'
 
 interface Obst { ax: number; ay: number; bx: number; by: number; z0: number; z1: number; id: number }
@@ -73,7 +74,16 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
     const nz = sobe ? 1 : -1
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n
-      em.push({ x: f.a[0] + ux * L * t, y: f.a[1] + uy * L * t, z, nx: 0, ny: 0, nz, sanca: ap === 'sanca', I: (_dx, _dy, dz) => ((fl / Math.PI) * Math.max(0, dz * nz)) })
+      const J = !sobe ? cortePorMetro(f.l) : null
+      em.push({ x: f.a[0] + ux * L * t, y: f.a[1] + uy * L * t, z, nx: 0, ny: 0, nz, sanca: ap === 'sanca',
+        I: J
+          ? (dx, dy, dz) => {
+              // fator do IES sobre o lambertiano, no corte perpendicular à fita
+              const c = dz * nz; if (c <= 0) return 0
+              const pr = Math.abs(-uy * dx + ux * dy), g = Math.atan2(pr, c), lamb = (f.l.lmm * Math.cos(g)) / 2
+              return (fl / Math.PI) * c * (lamb > 1e-9 ? J((g * 180) / Math.PI) / lamb : 0)
+            }
+          : (_dx, _dy, dz) => ((fl / Math.PI) * Math.max(0, dz * nz)) })
     }
     amostrasLin.push(n)
     if (ap === 'sanca' && L > 1e-6) {

@@ -9,6 +9,8 @@
 //   E(x) = η·Φ'/(2W) · [ s/√(H²+s²) ] de s=x−W..x
 // Não entra a luz que vem das outras paredes (o real fica um pouco mais claro).
 
+import { intensidadeEm, PASSO, type IesResumo } from './cad-luz'
+
 export type Aplicacao = 'teto' | 'marc-baixo' | 'marc-cima' | 'sanca' | 'dilatacao'
 export interface LuzLinear {
   aplic: Aplicacao
@@ -20,6 +22,8 @@ export interface LuzLinear {
   folga?: number // sanca: da fita ao teto, m (0,25)
   aba?: number // sanca: altura da aba acima da fita, m (0,12)
   recuo?: number // sanca: da fita até a aba, m (0,08)
+  ies?: IesResumo // IES da fita/perfil: dá o fluxo por metro e o formato da luz direta
+  iesCompr?: number // comprimento do modelo medido no IES, m (1 por padrão)
   umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
 
@@ -31,6 +35,23 @@ export const APLICACOES: [Aplicacao, string][] = [
   ['dilatacao', 'Sanca de dilatação — rebate na parede'],
 ]
 
+/** Corte do IES (cd/m numa linha infinita): J(γ) = lmm·s(γ) / (2·∫s dγ), pra E = J(γ)·cos²γ/h. */
+export function cortePorMetro(l: LuzLinear): ((gDeg: number) => number) | null {
+  if (!l.ies) return null
+  const c = l.ies.curva
+  let area = 0
+  for (let j = 0; j < c.length - 1; j++) area += ((c[j] + c[j + 1]) / 2) * ((PASSO * Math.PI) / 180)
+  if (!(area > 0)) return null
+  return g => (l.lmm * intensidadeEm(c, g)) / (2 * area)
+}
+/** Fluxo por metro que o IES indica (lm do arquivo ÷ comprimento do modelo). */
+export const lmmDoIes = (ies: IesResumo, compr = 1) => Math.round(ies.lm / Math.max(0.05, compr))
+
+const diretaIes = (J: (g: number) => number, h: number, x: number) => {
+  if (h <= 0.05) return 0
+  const g = Math.atan2(Math.abs(x), h), co = Math.cos(g)
+  return (J((g * 180) / Math.PI) * co * co) / h
+}
 const direta = (lmm: number, h: number, x: number) => (h > 0.05 ? (lmm * h * h) / (2 * Math.pow(h * h + x * x, 1.5)) : 0)
 const faixa = (eta: number, lmm: number, H: number, W: number, a: number, x: number) => {
   // faixa difusa de a até a+W (posições em relação à linha), a H do plano
@@ -46,8 +67,8 @@ export function luxLinear(l: LuzLinear, x: number): number {
   if (l.umLado && x < 0 && l.aplic !== 'sanca' && l.aplic !== 'dilatacao') return 0 // atrás da parede
   switch (l.aplic) {
     // encostada na parede: a parede devolve parte da luz que iria pro outro lado
-    case 'teto': return direta(l.lmm, pd - p, x) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
-    case 'marc-baixo': return direta(l.lmm, alt - p, x) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
+    case 'teto': return (l.ies ? diretaIes(cortePorMetro(l)!, pd - p, x) : direta(l.lmm, pd - p, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
+    case 'marc-baixo': return (l.ies ? diretaIes(cortePorMetro(l)!, alt - p, x) : direta(l.lmm, alt - p, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
     case 'marc-cima': { const d = Math.max(0.1, pd - alt); return l.umLado ? faixa(0.5, l.lmm, pd - p, 2 * d, 0, x) : faixa(0.55, l.lmm, pd - p, 3 * d, -1.5 * d, x) } // espalha pros dois lados
     case 'sanca': return faixa(0.5, l.lmm, pd - p, 1.2, 0, x)
     case 'dilatacao': return faixa(0.45, l.lmm, (pd - p) * 0.45, 0.8, 0, x)
