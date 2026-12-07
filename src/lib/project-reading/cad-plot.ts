@@ -25,6 +25,7 @@ export interface PlotInfo {
   resumo?: boolean // acrescenta a página de resumo para o orçamentista
   legendaPos?: 'baixo' | 'lado' // onde fica a legenda (padrão: embaixo)
   luz?: boolean // imprimir o facho de luz das luminárias
+  rotulos?: boolean // nome e potência ao lado de cada luminária
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 export type Cores = 'ajustadas' | 'originais' | 'pb'

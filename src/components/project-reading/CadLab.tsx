@@ -171,6 +171,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [segHover, setSegHover] = useState<Seg | null>(null)
   // distribuir luz: pontos clicados e parâmetros
   const [verLuz, setVerLuz] = useState(true)
+  const [verRotulos, setVerRotulos] = useState(true)
   const [ident, setIdent] = useState<{ mod: Modelo; achados: Achado[]; nome: string; qtd: number | null } | null>(null)
   const [dist, setDist] = useState<{ pts: [number, number][]; escolhendo: boolean }>({ pts: [], escolhendo: false })
   const [distAfast, setDistAfast] = useState('50')
@@ -1670,6 +1671,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // 4) movidos e cópias
     for (const k of Object.keys(ed.ov)) { const v = ed.ov[Number(k)]; if (v) drawInst(Number(k), v, selSet.has('o' + k)) }
     for (const c of ed.cp) drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
+    if (printing ? plot.rotulos : verRotulos) {
+      const px = (0.11 / model.unitToMeters) * scale
+      if (px >= (printing ? 0.8 : 5)) for (const c of ed.cp) {
+        const o = model.objs[c.src]; if (!o || o.kind !== 'LIB' || !layerVis[o.layer]) continue
+        const sp = c.spec; const linhas = [sp?.name, sp?.power].map(t => (t ?? '').trim()).filter(Boolean)
+        if (!linhas.length) continue
+        const [bx0, by0, bx1, by1] = o.bbox, m = c.xf
+        const xs = [ap6(m, bx0, by0), ap6(m, bx1, by0), ap6(m, bx1, by1), ap6(m, bx0, by1)]
+        const gx = Math.max(...xs.map(q => q[0])), gy = (Math.max(...xs.map(q => q[1])) + Math.min(...xs.map(q => q[1]))) / 2
+        const [sx, sy] = toScreen(gx, gy, w, h)
+        const cor = printing ? '#1f2937' : selSet.has('c' + c.id) ? SEL : '#fde68a'
+        linhas.forEach((t, i) => drawText(t.length > 28 ? t.slice(0, 27) + '…' : t, sx + px * 0.4, sy + px * (0.35 + i * 1.15) - (linhas.length - 1) * px * 0.55, px, 0, cor))
+      }
+    }
     // atributos dos blocos da biblioteca (texto de cada campo, no valor preenchido ou padrão)
     for (const c of ed.cp) {
       const defs = model.objs[c.src]?.attdefs
@@ -3210,6 +3226,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {!UNIDADES.some(u => u[1] === model.unitToMeters) && <option value={model.unitToMeters}>{model.unitName}</option>}
                 </select>
                 {' · '}<label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={verLuz} onChange={e => setVerLuz(e.target.checked)} className="w-3 h-3" /> facho de luz</label>
+                {' · '}<label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={verRotulos} onChange={e => setVerRotulos(e.target.checked)} className="w-3 h-3" /> nomes</label>
                 {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
               </div>
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}

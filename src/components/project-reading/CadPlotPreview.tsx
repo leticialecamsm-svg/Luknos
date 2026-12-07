@@ -44,7 +44,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
   const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho].join('|')
-  const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz])
+  const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos])
   const textosAntes = useRef(textos)
   useEffect(() => {
     if (!plot.area) return
@@ -195,6 +195,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
             </select></label>
         </div>
         <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.luz} onChange={e => set({ luz: e.target.checked })} /> Facho de luz das luminárias</label>
+        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.rotulos} onChange={e => set({ rotulos: e.target.checked })} /> Nome e potência ao lado de cada luminária</label>
         <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={plot.legenda} onChange={e => set({ legenda: e.target.checked })} /> Legenda na prancha ({nItens} {nItens === 1 ? 'item' : 'itens'})</label>
         {plot.legenda && nItens > 0 && (
           <div className="pl-5 space-y-1">
