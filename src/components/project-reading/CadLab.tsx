@@ -1723,6 +1723,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.fillStyle = g; ctx.beginPath()
           ;[P(ax, ay, a0), P(bx, by, a0), P(bx, by, a1), P(ax, ay, a1)].forEach(([X, Y], k) => (k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y)))
           ctx.closePath(); ctx.fill()
+          // pontas: a luz também escapa além das extremidades (fonte de comprimento finito), com metade da intensidade no fim
+          const [sAx, sAy] = P(ax, ay, 0), [sBx, sBy] = P(bx, by, 0)
+          const sl = Math.hypot(sBx - sAx, sBy - sAy) || 1, tx = (sBx - sAx) / sl, ty = (sBy - sAy) / sl
+          for (const [ex, ey, dir] of [[sAx, sAy, -1], [sBx, sBy, 1]] as const) for (const sg of [1, -1]) {
+            const dmax = sg > 0 ? a1 : -a0; if (!(dmax > 0)) continue
+            const R = (dmax / u) * scale, [qx, qy] = P(ax, ay, sg * 1), [oX, oY] = P(ax, ay, 0)
+            const nl = Math.hypot(qx - oX, qy - oY) || 1, vx = (qx - oX) / nl, vy = (qy - oY) / nl
+            const gx = tx * dir, gy = ty * dir
+            ctx.save(); ctx.beginPath()
+            ctx.moveTo(ex, ey); ctx.lineTo(ex + gx * R, ey + gy * R); ctx.lineTo(ex + gx * R + vx * R, ey + gy * R + vy * R); ctx.lineTo(ex + vx * R, ey + vy * R); ctx.closePath(); ctx.clip()
+            const rg = ctx.createRadialGradient(ex, ey, 0, ex, ey, R)
+            for (let k = 0; k <= 24; k++) rg.addColorStop(k / 24, `rgba(250,204,21,${(0.25 * Math.min(1, luxLinear(l, (sg * dmax * k) / 24) / LUX_CHEIO)).toFixed(3)})`)
+            ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(ex, ey, R, 0, Math.PI * 2); ctx.fill(); ctx.restore()
+          }
           ctx.restore()
           if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, ef.xPico) }
         }
