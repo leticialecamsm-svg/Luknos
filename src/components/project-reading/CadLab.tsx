@@ -3410,7 +3410,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     </button>
                     <b className="text-xs text-gray-800 whitespace-nowrap">{qtyLabel(i)}</b>
                     {i.kind !== 'fonte' && <button onClick={() => repetirItem(i)} title="Colocar mais um, com as mesmas especificações" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md bg-brand-600 text-white hover:bg-brand-700"><Plus className="w-3.5 h-3.5" /></button>}
-                    {i.kind === 'bloco' && <button onClick={() => { setTrocarBusca(''); setTrocar({ keys: i.keys, titulo: describe(i) }) }} title="Trocar todos por outro bloco da biblioteca" className="text-[10px] text-brand-600 underline">trocar</button>}
+                    {i.kind === 'bloco' && <button onClick={() => { setTrocarBusca(''); setTrocar({ keys: i.keys, titulo: describe(i) }) }} title="Trocar todos por outro bloco da biblioteca" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md border border-brand-300 text-brand-700 text-xs hover:bg-brand-50">⇄</button>}
                     <button onClick={() => { if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([i.keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) } else openSpecs(i.keys) }} className="text-[10px] text-brand-600 underline">editar</button>
                   </div>
                 ))}
