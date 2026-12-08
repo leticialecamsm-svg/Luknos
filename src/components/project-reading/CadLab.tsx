@@ -45,6 +45,7 @@ import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado }
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
 import { CadApresentacaoEditor, type ApresState } from './CadApresentacaoEditor'
+import { ctxDePapel } from '@/lib/project-reading/cad-raster'
 import { CadGaleria } from './CadGaleria'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
@@ -900,6 +901,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       try {
         bytes = await buildApresentacao({
           info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
+          imagemDoPlano: async (v, w, h, luz) => {
+            const S = luz ? 3 : 3.5, cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * S)); cv.height = Math.max(1, Math.round(h * S))
+            const real = cv.getContext('2d'); if (!real) return null
+            real.fillStyle = '#fff'; real.fillRect(0, 0, cv.width, cv.height)
+            plotOverride.current = { legenda: true, luz, rotulos: false, ambientes: true, cores: 'ajustadas' }
+            comVista(v, () => paint({ ctx: ctxDePapel(real, S, 0.28, 'ajustadas'), w, h, giro: 0 }))
+            const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.88)); cv.width = cv.height = 0
+            return b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
+          },
           drawPlan: (ctx, v, w, h, luz) => { plotOverride.current = { legenda: true, luz: !!luz, rotulos: false, ambientes: true, cores: 'ajustadas' }; comVista(v, () => paint({ ctx, w, h, giro: 0 })) },
         })
       } finally { plotOverride.current = null }

@@ -36,6 +36,8 @@ export interface ApresentacaoInput {
   /** Fundo da página final (JPEG já com os degradês escuros), a foto do topo do site. */
   fotoFinal?: Uint8Array | ArrayBuffer | null
   fontes?: { regular: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array; semibold: ArrayBuffer | Uint8Array } | null
+  /** Desenha a planta/gráfico como imagem (rápido). Sem isso, desenha em vetor no próprio PDF. */
+  imagemDoPlano?: (view: { cx: number; cy: number; scale: number }, w: number, h: number, luz: boolean) => Promise<{ bytes: Uint8Array; tipo: 'jpg' | 'png' } | null>
   drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, luz?: boolean) => void
   /** Baixa a foto e devolve JPEG/PNG (ou null se não deu). */
   foto: (url: string) => Promise<{ bytes: Uint8Array; tipo: 'jpg' | 'png' } | null>
@@ -169,11 +171,17 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       } else {
       const rw = (x1 - x0) * k, rh = (y1 - y0) * k
       const rx = PL.x + (PL.w - rw) / 2, ry = PL.y + (PL.h - rh) / 2
-      const plan = new PdfCanvas(doc, page, fonts, rx, ry, 0.28, p.info.cores)
-      plan.clipRect(rx, ry, rw, rh)
-      plan.save()
-      p.drawPlan(plan as unknown as CanvasRenderingContext2D, { cx, cy, scale: k }, rw, rh)
-      plan.restore(); plan.endClip()
+      const foto = p.imagemDoPlano ? await p.imagemDoPlano({ cx, cy, scale: k }, rw, rh, false) : null
+      if (foto) {
+        const im = foto.tipo === 'png' ? await doc.embedPng(foto.bytes) : await doc.embedJpg(foto.bytes)
+        page.drawImage(im, { x: rx, y: H - ry - rh, width: rw, height: rh })
+      } else {
+        const plan = new PdfCanvas(doc, page, fonts, rx, ry, 0.28, p.info.cores)
+        plan.clipRect(rx, ry, rw, rh)
+        plan.save()
+        p.drawPlan(plan as unknown as CanvasRenderingContext2D, { cx, cy, scale: k }, rw, rh)
+        plan.restore(); plan.endClip()
+      }
       // números sobre as peças: uma cor por produto (a mesma da lista)
       for (const m of amb.marcas) {
         const sx = rx + rw / 2 + (m.x - cx) * k, sy = ry + rh / 2 - (m.y - cy) * k
@@ -191,10 +199,16 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         page.drawRectangle({ x: QL.x, y: H - QL.y - QL.h, width: QW, height: QL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
         const k2 = Math.min(QW / (x1 - x0), QL.h / (y1 - y0)), lw = (x1 - x0) * k2, lh = (y1 - y0) * k2
         const lx = QL.x + (QW - lw) / 2, ly = QL.y + (QL.h - lh) / 2
-        const pl = new PdfCanvas(doc, page, fonts, lx, ly, 0.28, p.info.cores)
-        pl.clipRect(lx, ly, lw, lh); pl.save()
-        p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k2 }, lw, lh, true)
-        pl.restore(); pl.endClip()
+        const foto2 = p.imagemDoPlano ? await p.imagemDoPlano({ cx, cy, scale: k2 }, lw, lh, true) : null
+        if (foto2) {
+          const im2 = foto2.tipo === 'png' ? await doc.embedPng(foto2.bytes) : await doc.embedJpg(foto2.bytes)
+          page.drawImage(im2, { x: lx, y: H - ly - lh, width: lw, height: lh })
+        } else {
+          const pl = new PdfCanvas(doc, page, fonts, lx, ly, 0.28, p.info.cores)
+          pl.clipRect(lx, ly, lw, lh); pl.save()
+          p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k2 }, lw, lh, true)
+          pl.restore(); pl.endClip()
+        }
         texto(page, 'ILUMINAÇÃO', QL.x + 7, QL.y + 7, 6, { color: GOLD, bold: 'medium', trilha: 1.4 })
         if (av) {
           // card do veredito: verde = luz suficiente, âmbar = atenção, vermelho = falta
