@@ -11,7 +11,7 @@ export interface Marca { n: number; fx: number; fy: number }
 export interface ApresState {
   titulo: string; cliente: string; endereco: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
-  ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]
+  ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; semCard?: string[]
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | null
 
@@ -62,7 +62,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz])
+  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.semCard])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -226,6 +226,12 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                   <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
                     <input type="checkbox" checked={!(apres.semLuz ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semLuz: on ? (p.semLuz ?? []).filter(x => x !== nome) : [...(p.semLuz ?? []), nome] })) }} />
                     Gráfico de iluminação nesta página
+                  </label>
+                )}
+                {alvo.k === 'amb' && !(apres.semLuz ?? []).includes(alvo.amb) && (
+                  <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!(apres.semCard ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semCard: on ? (p.semCard ?? []).filter(x => x !== nome) : [...(p.semCard ?? []), nome] })) }} />
+                    Card com o veredito (lux, meta, uniformidade)
                   </label>
                 )}
                 {imgDoAlvo && <button onClick={voltar} className={btn}>{alvo.k === 'amb' ? 'Voltar pra planta' : 'Voltar pra foto do catálogo'}</button>}
