@@ -84,7 +84,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
           imgs.push(cv.toDataURL('image/jpeg', 0.82))
         }
         if (minha !== ficha.current) return
-        const ts = new Map<string, string>(); dados({ ...a, ocultos: [] }).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
+        const ts = new Map<string, string>(); dados({ ...a, ocultos: [], semAvaliacao: true } as ApresState).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
         setTodos(Array.from(ts, ([key, nome]) => ({ key, nome })))
         bytesRef.current = bytes; setAmbs(lista); setMapa(mapaPaginas(lista)); setPaginas(imgs); setErro(null); setAtualizando(false)
       } catch (e) { if (minha === ficha.current) { setErro(`Não consegui montar: ${(e as Error).message}`); setAtualizando(false) } }

@@ -761,13 +761,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── apresentação ao cliente: uma página por ambiente, com planta numerada e fotos ──
   // veredito do cálculo de cada ambiente (guardado por versão do desenho: o cálculo é pesado)
   const avaliacoes = useRef(new WeakMap<object, Map<number, AmbienteApres['avaliacao'] | null>>())
-  function avaliacaoDoAmbiente(r: Shape): AmbienteApres['avaliacao'] | undefined {
+  function avaliacaoDoAmbiente(r: Shape, t0: number): AmbienteApres['avaliacao'] | undefined {
     const e0 = edRef.current
     let mp = avaliacoes.current.get(e0); if (!mp) { mp = new Map(); avaliacoes.current.set(e0, mp) }
     if (!mp.has(r.id)) {
+      if (performance.now() - t0 > 3000) return undefined // limite: não trava a tela; os que faltam saem sem card e entram na próxima
       let v: AmbienteApres['avaliacao'] | null = null
       try {
-        const par: CalcAmb = { ...CALC_PADRAO, ...(r.calc ?? {}) }, res = calcularAmbiente(r, par)
+        const par: CalcAmb = { ...CALC_PADRAO, ...(r.calc ?? {}) }, res = calcularAmbiente(r, par, false)
         if (res && res.m.pecas) {
           const d = diagnostico(res.m, par)[0], i = d.texto.indexOf(':')
           const f1 = (n: number, c = 0) => n.toFixed(c).replace('.', ',')
@@ -779,9 +780,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return mp.get(r.id) ?? undefined
   }
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; semCard?: string[] } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; semCard?: string[]; semAvaliacao?: boolean } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
-    const e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
+    const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
     return e0.shapes.filter(isRoom).map(r => {
       const dentro = ocs.filter(o => pointInPoly(r.pts, o.x, o.y))
@@ -791,7 +792,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: !a0?.semLuz?.includes(r.text || 'Ambiente') && !a0?.semCard?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
+        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') && !a0?.semCard?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
         marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -2949,18 +2950,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── cálculo luminotécnico do ambiente escolhido ──
   const calcRoom = calcId !== null ? rooms.find(r => r.id === calcId) ?? null : null
   const calcPar: CalcAmb = { ...CALC_PADRAO, ...(calcRoom?.calc ?? {}) }
-  function calcularAmbiente(calcRoom: Shape, calcPar: CalcAmb) {
+  function calcularAmbiente(calcRoom: Shape, calcPar: CalcAmb, comMapa = true) {
     if (!model) return null
     const u = model.unitToMeters, poly = calcRoom.pts.map(v => v * u)
     const par = (s?: string) => { const r = /(\d+(?:[.,]\d+)?)/.exec(s ?? ''); return r ? Number(r[1].replace(',', '.')) : 0 }
     const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
     const dentroP = (x: number, y: number) => pointInPoly(calcRoom.pts, x, y)
     for (const c of ed.cp) {
-      const o = model.objs[c.src], l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name)
-      if (!o || o.kind !== 'LIB' || !l || !(l.ies || l.fluxo)) continue
+      const o = model.objs[c.src]
+      if (!o || o.kind !== 'LIB') continue
       const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m6 = c.xf
       const cx = m6[0] * mx + m6[2] * my + m6[4], cy = m6[1] * mx + m6[3] * my + m6[5]
-      if (dentroP(cx, cy)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id } })
+      if (!dentroP(cx, cy)) continue
+      const l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name)
+      if (l && (l.ies || l.fluxo)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id } })
     }
     for (const s of ed.shapes) {
       if (s.kind === 'trilho') for (let k = 0; k < (s.itens ?? []).length; k++) {
@@ -2977,7 +2980,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         }
       }
     }
-    const r = calcular(poly, pontos, lineares, calcPar)
+    const r = calcular(poly, pontos, lineares, calcPar, comMapa)
     // valores pontuais a cada 1 m
     const coarse: { x: number; y: number; e: number }[] = [], visto = new Set<string>()
     for (const c of r.visual) { const k = Math.round(c.x) + ',' + Math.round(c.y); if (Math.hypot(c.x - Math.round(c.x), c.y - Math.round(c.y)) < r.passoVisual * 0.75 && !visto.has(k)) { visto.add(k); coarse.push(c) } }

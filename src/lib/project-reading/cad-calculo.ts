@@ -65,7 +65,7 @@ function distSegmento(x: number, y: number, a: [number, number], b: [number, num
 
 export interface Resultado { visual: Celula[]; passoVisual: number; m: Metricas; eInd: number }
 
-export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb): Resultado {
+export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb, comMapa = true): Resultado {
   const area = areaPoligono(poly)
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (let i = 0; i < poly.length; i += 2) { x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]) }
@@ -107,7 +107,8 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
     wm2: area ? watts / area : 0, eficacia: watts ? (em * area) / watts : 0, fluxo, pecas: ps.length + ls.length, pMin: [mn.x, mn.y], pMax: [mx.x, mx.y],
   }
 
-  // mapa visual (grade fina, inclui a borda)
+  // mapa visual (grade fina, inclui a borda): pesado, só quando alguém vai ver o mapa
+  if (!comMapa) return { visual: [], passoVisual: 0, m, eInd: eInd * c.fm }
   let pv = 0.15
   while (((x1 - x0) / pv) * ((y1 - y0) / pv) > 22000) pv *= 1.25
   const visual: Celula[] = []
