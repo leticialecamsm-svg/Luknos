@@ -149,6 +149,7 @@ export class PdfCanvas {
   font = '10px sans-serif'; textAlign: string = 'start'; textBaseline: string = 'alphabetic'
   private m: M = [1, 0, 0, 1, 0, 0]
   private stack: any[] = []
+  private clipDepth = 0 // recortes por caminho abertos (cada um é um q no PDF, fechado no restore)
   private path: PDFOperator[] = []
   private ops: PDFOperator[] = []
   private dash: number[] = []
@@ -167,8 +168,8 @@ export class PdfCanvas {
   clipRect(x: number, y: number, w: number, h: number) { const H = this.page.getHeight(); this.push(pushGraphicsState(), rectangle(x, H - y - h, w, h), clip(), endPath()) }
   endClip() { this.push(popGraphicsState()); this.flush() }
 
-  save() { this.stack.push({ m: [...this.m] as M, f: this.fillStyle, s: this.strokeStyle, w: this.lineWidth, a: this.globalAlpha, font: this.font, ta: this.textAlign, tb: this.textBaseline }) }
-  restore() { const s = this.stack.pop(); if (!s) return; this.m = s.m; this.fillStyle = s.f; this.strokeStyle = s.s; this.lineWidth = s.w; this.globalAlpha = s.a; this.font = s.font; this.textAlign = s.ta; this.textBaseline = s.tb }
+  save() { this.stack.push({ cd: this.clipDepth, m: [...this.m] as M, f: this.fillStyle, s: this.strokeStyle, w: this.lineWidth, a: this.globalAlpha, font: this.font, ta: this.textAlign, tb: this.textBaseline }) }
+  restore() { const s = this.stack.pop(); if (!s) return; while (this.clipDepth > s.cd) { this.push(popGraphicsState()); this.clipDepth-- } this.m = s.m; this.fillStyle = s.f; this.strokeStyle = s.s; this.lineWidth = s.w; this.globalAlpha = s.a; this.font = s.font; this.textAlign = s.ta; this.textBaseline = s.tb }
   setTransform() { this.m = [1, 0, 0, 1, 0, 0] }
   translate(x: number, y: number) { const [a, b, c, d, e, f] = this.m; this.m = [a, b, c, d, a * x + c * y + e, b * x + d * y + f] }
   rotate(r: number) { const [a, b, c, d, e, f] = this.m, cos = Math.cos(r), sin = Math.sin(r); this.m = [a * cos + c * sin, b * cos + d * sin, c * cos - a * sin, d * cos - b * sin, e, f] }
@@ -177,6 +178,7 @@ export class PdfCanvas {
   moveTo(x: number, y: number) { this.path.push(moveTo(...this.pt(x, y))) }
   lineTo(x: number, y: number) { this.path.push(this.path.length ? lineTo(...this.pt(x, y)) : moveTo(...this.pt(x, y))) }
   closePath() { this.path.push(closePath()) }
+  clip() { if (!this.path.length) return; this.push(pushGraphicsState()); this.pushList(this.path); this.push(clip(), endPath()); this.clipDepth++ }
   rect(x: number, y: number, w: number, h: number) { this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath() }
   arc(x: number, y: number, r: number, a0: number, a1: number) {
     const n = 48
