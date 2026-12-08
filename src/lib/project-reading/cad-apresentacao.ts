@@ -42,6 +42,23 @@ const W = 842, H = 595
 const NAVY = rgb(0.039, 0.122, 0.231), GOLD = rgb(0.796, 0.643, 0.333), TXT = rgb(0.122, 0.161, 0.216)
 const CINZA = rgb(0.42, 0.45, 0.5), LINHA = rgb(0.9, 0.91, 0.93), BRANCO = rgb(1, 1, 1)
 const POR_PAGINA = 5
+const M = 36 // margem
+const PL = { x: M, y: 104, w: 404, h: 432 } // planta
+const LX = PL.x + PL.w + 26, LW = W - M - LX // lista de produtos
+const TOP = 140, LH = (PL.y + PL.h - TOP) / POR_PAGINA
+/** Medidas da página (pontos, y pra baixo): o editor usa pra pôr os controles em cima do PDF. */
+export const LAYOUT = { W, H, PL, LX, LW, TOP, LH, POR_PAGINA, fotoX: LX + 30, fotoTam: LH - 14, fotoDy: 7 }
+export interface PaginaMapa { tipo: 'capa' | 'amb' | 'fim'; amb?: number; chaves?: string[] }
+/** Ordem das páginas do PDF (a mesma de buildApresentacao). */
+export function mapaPaginas(ambs: AmbienteApres[]): PaginaMapa[] {
+  const out: PaginaMapa[] = [{ tipo: 'capa' }]
+  ambs.forEach((a, i) => {
+    const n = Math.max(1, Math.ceil(a.produtos.length / POR_PAGINA))
+    for (let pg = 0; pg < n; pg++) out.push({ tipo: 'amb', amb: i, chaves: a.produtos.slice(pg * POR_PAGINA, (pg + 1) * POR_PAGINA).map(p => p.item.key) })
+  })
+  out.push({ tipo: 'fim' })
+  return out
+}
 // uma cor por produto: a mesma na bolinha da planta e na lista, pro cliente achar cada peça
 export const PALETA_HEX = ['#E5484D', '#2F80ED', '#12A150', '#F5A524', '#8E4EC6', '#00A3BF', '#E93D82', '#7C5A3A', '#5B6B2E', '#3E63DD']
 const PALETA = PALETA_HEX.map(h => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255))
@@ -111,9 +128,6 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
   }
 
   // ── uma (ou mais) página por ambiente ──
-  const M = 36 // margem
-  const PL = { x: M, y: 104, w: 404, h: 432 } // planta
-  const LX = PL.x + PL.w + 26, LW = W - M - LX // lista de produtos
   let nPag = 1
   for (const amb of p.ambientes) {
     const [x0, y0, x1, y1] = amb.caixa
@@ -167,7 +181,6 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       linha(page, LX, 120, LX + LW, 120, 0.9, GOLD)
       texto(page, 'QTD', LX + LW, 125, 6.8, { color: CINZA, bold: true, align: 'right', trilha: 1 })
       texto(page, 'PRODUTO', LX + 34, 125, 6.8, { color: CINZA, bold: true, trilha: 1 })
-      const TOP = 140, LH = (PL.y + PL.h - TOP) / POR_PAGINA
       for (let i = 0; i < fatia.length; i++) {
         const { item, qtd, metros } = fatia[i], n = pg * POR_PAGINA + i + 1
         const top = TOP + i * LH

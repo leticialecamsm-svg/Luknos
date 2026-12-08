@@ -44,6 +44,7 @@ const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fac
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
 import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
+import { CadApresentacaoEditor, type ApresState } from './CadApresentacaoEditor'
 import { CadGaleria } from './CadGaleria'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
@@ -170,8 +171,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const plotRef = useRef(plot); plotRef.current = plot
   const plotEstado = plot
   const plotOverride = useRef<Partial<PlotInfo> | null>(null) // a apresentação desenha a planta sem legenda, facho e nomes
-  const [apres, setApres] = useState<null | { titulo: string; cliente: string; endereco: string; gerando?: string; erro?: string; imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; marcando?: { amb: string; n: number } }>(null)
-  const [previaApres, setPreviaApres] = useState<null | { url: string; nome: string }>(null)
+  const [apres, setApres] = useState<ApresState | null>(null)
   const [plotUi, setPlotUi] = useState(false)
   // centerline: primeira linha escolhida e a linha sob o cursor
   const [centroA, setCentroA] = useState<Seg | null>(null)
@@ -787,22 +787,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
     } catch { return null }
   }
-  // foto escolhida do computador: reduz e guarda como JPEG (data URL)
-  async function lerImagem(file: File, max: number): Promise<string | null> {
-    try {
-      const bmp = await createImageBitmap(file)
-      const k = Math.min(1, max / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas')
-      cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k)
-      const c = cv.getContext('2d')!; c.fillStyle = '#fff'; c.fillRect(0, 0, cv.width, cv.height); c.drawImage(bmp, 0, 0, cv.width, cv.height)
-      return cv.toDataURL('image/jpeg', 0.88)
-    } catch { return null }
-  }
-  async function gerarApresentacao() {
-    const a = apres, m = modelRef.current; if (!a || !m) return
-    const ambs = dadosApresentacao(a)
-    if (!ambs.length) { setApres({ ...a, erro: 'Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.' }); return }
-    setApres({ ...a, gerando: 'Montando as páginas e baixando as fotos...', erro: undefined })
-    try {
+  async function montarApresentacao(a: ApresState, ambs: AmbienteApres[]): Promise<Uint8Array> {
+    if (!modelRef.current) throw new Error('sem desenho')
+    {
       // logos em SVG (azul e dourada / branca e dourada) viram PNG transparente
       const svgParaPng = async (url: string) => {
         try {
@@ -845,10 +832,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           drawPlan: (ctx, v, w, h) => comVista(v, () => paint({ ctx, w, h, giro: 0 })),
         })
       } finally { plotOverride.current = null }
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-      setPreviaApres(p => { if (p) URL.revokeObjectURL(p.url); return { url, nome: `Apresentação - ${a.titulo}.pdf` } })
-      setApres({ ...a, gerando: undefined })
-    } catch (e) { setApres({ ...a, gerando: undefined, erro: `Não consegui gerar: ${(e as Error).message}` }) }
+      return bytes
+    }
   }
   const nomeDoPdf = () => `${drawing?.name || 'planta'} - ${plot.pavimento || 'iluminacao'}`
   function baixarPdf(bytes: Uint8Array, manterAberto?: boolean) {
@@ -3042,111 +3027,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && apres && (
-        <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onClick={() => !apres.gerando && setApres(null)}>
-          <div className="w-[34rem] max-h-[92vh] overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3" onClick={e => e.stopPropagation()} onKeyDown={e => e.stopPropagation()}>
-            <p className="text-sm font-bold text-navy">Apresentação para o cliente</p>
-            <p className="text-[11px] text-gray-500">Capa, uma página por ambiente e página final. Escolha abaixo a imagem de cada ambiente e a foto de cada produto (a do catálogo ou uma sua, do produto instalado). Você vê a prévia antes de baixar.</p>
-            {(['titulo', 'cliente', 'endereco'] as const).map(k => (
-              <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
-                <input value={apres[k]} onChange={e => setApres({ ...apres, [k]: e.target.value })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
-            ))}
-            {(() => {
-              const a = dadosApresentacao(apres), brutos = dadosApresentacao(null)
-              const prods = new Map<string, (typeof a)[number]['produtos'][number]['item']>()
-              a.forEach(x => x.produtos.forEach(p => { if (!prods.has(p.item.key)) prods.set(p.item.key, p.item) }))
-              const bruto = new Map<string, string | null | undefined>(); brutos.forEach(x => x.produtos.forEach(p => bruto.set(p.item.key, p.item.produto?.foto)))
-              const escolher = (aoLer: (url: string) => void, max: number) => { const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*'; inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const u = await lerImagem(f, max); if (u) aoLer(u) }; inp.click() }
-              return (<div className="space-y-3">
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-700 mb-1">Imagem de cada ambiente</p>
-                  {a.map(x => {
-                    const chave = x.nome, outra = apres.imgAmb?.[chave]
-                    return (<div key={chave} className="flex items-center gap-2 py-1 border-b border-gray-100">
-                      <div className="w-12 h-9 rounded border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center text-[9px] text-gray-400 shrink-0">{outra ? <img src={outra} alt="" className="w-full h-full object-cover" /> : 'planta'}</div>
-                      <span className="flex-1 text-xs text-gray-800 truncate">{x.nome}</span>
-                      <button onClick={() => escolher(u => setApres(p => { if (!p) return p; const mi = { ...p.marcasImg }; delete mi[chave]; return { ...p, imgAmb: { ...p.imgAmb, [chave]: u }, marcasImg: mi } }), 1600)} className="text-[11px] text-brand-600 hover:underline">{outra ? 'Trocar imagem' : 'Usar outra imagem'}</button>
-                      {outra && <button onClick={() => setApres(p => p && { ...p, marcando: { amb: chave, n: 1 } })} className={`text-[11px] hover:underline ${(apres.marcasImg?.[chave]?.length ?? 0) ? 'text-emerald-600' : 'text-amber-600 font-medium'}`}>Marcar itens ({new Set((apres.marcasImg?.[chave] ?? []).map(m => m.n)).size}/{x.produtos.length})</button>}
-                      {outra && <button onClick={() => setApres(p => { if (!p) return p; const n = { ...p.imgAmb }; delete n[chave]; const mi = { ...p.marcasImg }; delete mi[chave]; return { ...p, imgAmb: n, marcasImg: mi } })} className="text-[11px] text-gray-500 hover:underline">Voltar p/ planta</button>}
-                    </div>)
-                  })}
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-gray-700 mb-1">Foto de cada produto</p>
-                  {Array.from(prods.values()).map(i => {
-                    const outra = apres.imgProd?.[i.key], auto = bruto.get(i.key) || undefined
-                    return (<div key={i.key} className="flex items-center gap-2 py-1 border-b border-gray-100">
-                      <div className="w-12 h-12 rounded border border-gray-200 bg-gray-50 overflow-hidden flex items-center justify-center text-[9px] text-gray-400 shrink-0">{(outra || auto) ? <img src={outra || auto} alt="" className="w-full h-full object-contain" /> : 'sem foto'}</div>
-                      <div className="flex-1 min-w-0"><p className="text-xs text-gray-800 truncate">{describe(i)}</p><p className="text-[10px] text-gray-400">{outra ? 'Foto instalada (sua)' : auto ? 'Foto do catálogo' : 'Sem foto'}</p></div>
-                      <button onClick={() => escolher(u => setApres(p => p && { ...p, imgProd: { ...p.imgProd, [i.key]: u } }), 800)} className="text-[11px] text-brand-600 hover:underline">{outra ? 'Trocar' : 'Foto instalada'}</button>
-                      {outra && <button onClick={() => setApres(p => { if (!p) return p; const n = { ...p.imgProd }; delete n[i.key]; return { ...p, imgProd: n } })} className="text-[11px] text-gray-500 hover:underline">{auto ? 'Catálogo' : 'Remover'}</button>}
-                    </div>)
-                  })}
-                </div>
-              </div>)
-            })()}
-            {apres.erro && <p className="text-xs text-red-600">{apres.erro}</p>}
-            {apres.gerando && <p className="text-xs text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {apres.gerando}</p>}
-            <div className="flex gap-2">
-              <button onClick={gerarApresentacao} disabled={!!apres.gerando} className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">Ver prévia</button>
-              <button onClick={() => setApres(null)} disabled={!!apres.gerando} className="text-xs text-gray-500 px-3">Cancelar</button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {apres?.marcando && apres.imgAmb?.[apres.marcando.amb] && (() => {
-        const mc = apres.marcando, amb = dadosApresentacao(apres).find(x => x.nome === mc.amb), marcas = apres.marcasImg?.[mc.amb] ?? []
-        if (!amb) return null
-        const setMarcas = (fn: (l: { n: number; fx: number; fy: number }[]) => { n: number; fx: number; fy: number }[]) => setApres(p => p && { ...p, marcasImg: { ...p.marcasImg, [mc.amb]: fn(p.marcasImg?.[mc.amb] ?? []) } })
-        const cor = (n: number) => PALETA_HEX[(n - 1) % PALETA_HEX.length]
-        return (
-          <div data-nozoom className="fixed inset-0 z-[75] bg-black/70 flex items-center justify-center p-4">
-            <div className="bg-white rounded-xl shadow-2xl w-[min(1100px,96vw)] max-h-[94vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
-              <div className="p-3 border-b border-gray-200">
-                <p className="text-sm font-bold text-navy">Marcar os itens — {amb.nome}</p>
-                <p className="text-[11px] text-gray-500">Escolha o produto abaixo e clique na imagem onde ele está. Pode marcar o mesmo produto várias vezes. Clique numa marca pra remover.</p>
-                <div className="flex flex-wrap gap-1.5 mt-2">
-                  {amb.produtos.map((p, i) => {
-                    const n = i + 1, ativo = mc.n === n, qtd = marcas.filter(m => m.n === n).length
-                    return <button key={p.item.key} onClick={() => setApres(a => a && { ...a, marcando: { amb: mc.amb, n } })} className={`flex items-center gap-1.5 text-[11px] rounded-full pl-1 pr-2.5 py-1 border ${ativo ? 'border-gray-800 bg-gray-50' : 'border-gray-200'}`}>
-                      <span className="w-5 h-5 rounded-full text-white text-[10px] font-bold flex items-center justify-center" style={{ background: cor(n) }}>{n}</span>
-                      <span className="max-w-[16rem] truncate">{describe(p.item)}</span><span className="text-gray-400">{qtd}/{p.qtd}</span>
-                    </button>
-                  })}
-                </div>
-              </div>
-              <div className="relative flex-1 min-h-0 overflow-auto bg-gray-100 flex items-center justify-center p-2">
-                <div className="relative inline-block cursor-crosshair select-none" onClick={e => {
-                  const r = e.currentTarget.getBoundingClientRect()
-                  setMarcas(l => [...l, { n: mc.n, fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height }])
-                }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={apres.imgAmb[mc.amb]} alt="" draggable={false} className="block max-w-full max-h-[68vh]" />
-                  {marcas.map((m, i) => (
-                    <button key={i} title="Remover" onClick={e => { e.stopPropagation(); setMarcas(l => l.filter((_, j) => j !== i)) }}
-                      className="absolute w-6 h-6 -ml-3 -mt-3 rounded-full text-white text-[11px] font-bold flex items-center justify-center border-2 border-white shadow" style={{ left: `${m.fx * 100}%`, top: `${m.fy * 100}%`, background: cor(m.n) }}>{m.n}</button>
-                  ))}
-                </div>
-              </div>
-              <div className="p-3 border-t border-gray-200 flex gap-2">
-                <button onClick={() => setApres(a => a && { ...a, marcando: undefined })} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-4 py-2">Concluir</button>
-                <button onClick={() => setMarcas(() => [])} className="text-xs text-gray-500 px-3">Limpar marcas</button>
-              </div>
-            </div>
-          </div>
-        )
-      })()}
-
-      {previaApres && (
-        <div data-nozoom className="fixed inset-0 z-[80] bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl w-[min(1100px,96vw)] h-[92vh] flex flex-col overflow-hidden">
-            <iframe src={previaApres.url} title="Prévia da apresentação" className="flex-1 w-full border-0" />
-            <div className="flex items-center gap-2 p-3 border-t border-gray-200">
-              <button onClick={() => { const l = document.createElement('a'); l.href = previaApres.url; l.download = previaApres.nome; l.click(); setPreviaApres(null); setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-4 py-2">Baixar PDF</button>
-              <button onClick={() => setPreviaApres(null)} className="text-xs text-gray-600 px-3 py-2">Voltar e ajustar</button>
-            </div>
-          </div>
-        </div>
+        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao}
+          onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
       {model && plotUi && (
