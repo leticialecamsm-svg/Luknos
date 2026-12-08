@@ -22,6 +22,8 @@ export interface AmbienteApres {
   marcasImagem?: { n: number; fx: number; fy: number }[]
   /** Mostrar o gráfico de iluminação embaixo da planta (padrão: sim). */
   luz?: boolean
+  /** Veredito do cálculo de iluminação do ambiente (card ao lado do gráfico). */
+  avaliacao?: { nivel: 'ok' | 'aviso' | 'erro'; titulo: string; texto: string; metricas: { rotulo: string; valor: string }[] }
 }
 
 export interface ApresentacaoInput {
@@ -185,14 +187,33 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
 
       // gráfico de iluminação (facho e lux de cada luminária), menor, embaixo da planta
       if (QL) {
-        page.drawRectangle({ x: QL.x, y: H - QL.y - QL.h, width: QL.w, height: QL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
-        const k2 = Math.min(QL.w / (x1 - x0), QL.h / (y1 - y0)), lw = (x1 - x0) * k2, lh = (y1 - y0) * k2
-        const lx = QL.x + (QL.w - lw) / 2, ly = QL.y + (QL.h - lh) / 2
+        const av = amb.avaliacao, QW = av ? QL.w - 154 : QL.w
+        page.drawRectangle({ x: QL.x, y: H - QL.y - QL.h, width: QW, height: QL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
+        const k2 = Math.min(QW / (x1 - x0), QL.h / (y1 - y0)), lw = (x1 - x0) * k2, lh = (y1 - y0) * k2
+        const lx = QL.x + (QW - lw) / 2, ly = QL.y + (QL.h - lh) / 2
         const pl = new PdfCanvas(doc, page, fonts, lx, ly, 0.28, p.info.cores)
         pl.clipRect(lx, ly, lw, lh); pl.save()
         p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k2 }, lw, lh, true)
         pl.restore(); pl.endClip()
         texto(page, 'ILUMINAÇÃO', QL.x + 7, QL.y + 7, 6, { color: GOLD, bold: 'medium', trilha: 1.4 })
+        if (av) {
+          // card do veredito: verde = luz suficiente, âmbar = atenção, vermelho = falta
+          const cx0 = QL.x + QL.w - 146
+          const [bg, bd, fg]: [ReturnType<typeof rgb>, ReturnType<typeof rgb>, ReturnType<typeof rgb>] = av.nivel === 'ok'
+            ? [rgb(0.94, 0.99, 0.95), rgb(0.72, 0.9, 0.78), rgb(0.1, 0.45, 0.22)]
+            : av.nivel === 'aviso' ? [rgb(1, 0.97, 0.9), rgb(0.97, 0.85, 0.55), rgb(0.62, 0.36, 0.02)] : [rgb(1, 0.94, 0.94), rgb(0.96, 0.7, 0.7), rgb(0.7, 0.15, 0.15)]
+          page.drawRectangle({ x: cx0, y: H - QL.y - QL.h, width: 146, height: QL.h, color: bg, borderColor: bd, borderWidth: 0.8 })
+          ret(page, cx0, QL.y, 3, QL.h, fg)
+          texto(page, av.titulo.toUpperCase(), cx0 + 11, QL.y + 10, 7.5, { color: fg, bold: true, trilha: 0.6, max: 126 })
+          let yy = QL.y + 24
+          for (const l of quebrarLinhas(av.texto, s2 => tipo.normal.widthOfTextAtSize(s2, 7.6), 126).slice(0, 3)) { texto(page, l, cx0 + 11, yy, 7.6, { color: TXT }); yy += 10 }
+          yy = QL.y + QL.h - 12 - av.metricas.length * 11 + 6
+          for (const mt of av.metricas) {
+            texto(page, mt.rotulo, cx0 + 11, yy, 6.8, { color: CINZA })
+            texto(page, mt.valor, cx0 + 138, yy, 7, { color: fg, bold: true, align: 'right' })
+            yy += 11
+          }
+        }
       }
 
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento

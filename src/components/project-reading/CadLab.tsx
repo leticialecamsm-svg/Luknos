@@ -759,6 +759,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     })
   }
   // ── apresentação ao cliente: uma página por ambiente, com planta numerada e fotos ──
+  // veredito do cálculo de cada ambiente (guardado por versão do desenho: o cálculo é pesado)
+  const avaliacoes = useRef(new WeakMap<object, Map<number, AmbienteApres['avaliacao'] | null>>())
+  function avaliacaoDoAmbiente(r: Shape): AmbienteApres['avaliacao'] | undefined {
+    const e0 = edRef.current
+    let mp = avaliacoes.current.get(e0); if (!mp) { mp = new Map(); avaliacoes.current.set(e0, mp) }
+    if (!mp.has(r.id)) {
+      let v: AmbienteApres['avaliacao'] | null = null
+      try {
+        const par: CalcAmb = { ...CALC_PADRAO, ...(r.calc ?? {}) }, res = calcularAmbiente(r, par)
+        if (res && res.m.pecas) {
+          const d = diagnostico(res.m, par)[0], i = d.texto.indexOf(':')
+          const f1 = (n: number, c = 0) => n.toFixed(c).replace('.', ',')
+          v = { nivel: d.nivel, titulo: i > 0 ? d.texto.slice(0, i) : 'Iluminação', texto: (i > 0 ? d.texto.slice(i + 1) : d.texto).trim(),
+            metricas: [{ rotulo: 'Iluminância média', valor: `${f1(res.m.em)} lx` }, { rotulo: 'Meta', valor: `${f1(par.meta)} lx` }, { rotulo: 'Uniformidade (U0)', valor: f1(res.m.u0, 2) }, { rotulo: 'Potência por m²', valor: `${f1(res.m.wm2, 1)} W/m²` }] }
+        }
+      } catch { v = null }
+      mp.set(r.id, v)
+    }
+    return mp.get(r.id) ?? undefined
+  }
   function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[] } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
@@ -771,7 +791,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
+        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: !a0?.semLuz?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
         marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -2929,8 +2949,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── cálculo luminotécnico do ambiente escolhido ──
   const calcRoom = calcId !== null ? rooms.find(r => r.id === calcId) ?? null : null
   const calcPar: CalcAmb = { ...CALC_PADRAO, ...(calcRoom?.calc ?? {}) }
-  const calcRes = useMemo(() => {
-    if (!model || !calcRoom) return null
+  function calcularAmbiente(calcRoom: Shape, calcPar: CalcAmb) {
+    if (!model) return null
     const u = model.unitToMeters, poly = calcRoom.pts.map(v => v * u)
     const par = (s?: string) => { const r = /(\d+(?:[.,]\d+)?)/.exec(s ?? ''); return r ? Number(r[1].replace(',', '.')) : 0 }
     const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
@@ -2962,8 +2982,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const coarse: { x: number; y: number; e: number }[] = [], visto = new Set<string>()
     for (const c of r.visual) { const k = Math.round(c.x) + ',' + Math.round(c.y); if (Math.hypot(c.x - Math.round(c.x), c.y - Math.round(c.y)) < r.passoVisual * 0.75 && !visto.has(k)) { visto.add(k); coarse.push(c) } }
     return { ...r, coarse, pontos: pontos.length, lineares: lineares.length, fontes: { pontos, lineares, poly } }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const calcRes = useMemo(() => (calcRoom ? calcularAmbiente(calcRoom, calcPar) : null), [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
   function rodarRad() {
     if (!calcRes || !calcRoom) return
     setRadBusy(true)
