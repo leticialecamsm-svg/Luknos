@@ -135,6 +135,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
     const paginas = Math.max(1, Math.ceil(amb.produtos.length / POR_PAGINA))
     for (let pg = 0; pg < paginas; pg++) {
+      await new Promise(r => setTimeout(r, 0)) // deixa a tela respirar entre páginas
       const page = doc.addPage([W, H]); nPag++
       // cabeçalho do sistema: logo à esquerda; selo dourado + título azul à direita; filete azul
       logoEm(page, logoAzul, M, 30, 30)

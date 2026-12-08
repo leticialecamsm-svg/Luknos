@@ -777,7 +777,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }).filter(a => a.produtos.length)
   }
+  const fotosCache = useRef(new Map<string, { bytes: Uint8Array; tipo: 'jpg' } | null>())
   async function fotoComoJpeg(url: string) {
+    if (fotosCache.current.has(url)) return fotosCache.current.get(url)!
+    const r = await fotoComoJpegSemCache(url); fotosCache.current.set(url, r); return r
+  }
+  async function fotoComoJpegSemCache(url: string) {
     try {
       const bmp = await createImageBitmap(await (await fetch(url)).blob())
       const k = Math.min(1, 520 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas')
@@ -788,6 +793,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     } catch { return null }
   }
   // ── apresentação salva no desenho: imagens vão pro Storage, o resto num JSON ──
+  const apresAssets = useRef<Promise<{ logoAzul: ArrayBuffer | null; logoBranca: ArrayBuffer | null; fontes: { regular: ArrayBuffer; medium: ArrayBuffer; semibold: ArrayBuffer } | null; fotoFinal: ArrayBuffer | null }> | null>(null) // logos, fontes e fundo: montados uma vez só
   const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
   async function abrirApresentacao() {
     setTool('select')
@@ -831,6 +837,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   async function montarApresentacao(a: ApresState, ambs: AmbienteApres[]): Promise<Uint8Array> {
     if (!modelRef.current) throw new Error('sem desenho')
     {
+      const { logoAzul, logoBranca, fontes, fotoFinal } = await (apresAssets.current ??= (async () => {
       // logos em SVG (azul e dourada / branca e dourada) viram PNG transparente
       const svgParaPng = async (url: string) => {
         try {
@@ -864,6 +871,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         } catch { return null }
       })()
       const [logoAzul, logoBranca] = await Promise.all([svgParaPng('/logo-full.svg'), svgParaPng('/logo-white.svg')])
+      return { logoAzul, logoBranca, fontes, fotoFinal }
+      })())
       const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
       plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
       let bytes: Uint8Array

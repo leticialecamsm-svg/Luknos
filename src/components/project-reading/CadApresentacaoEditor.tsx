@@ -26,6 +26,14 @@ interface Props {
 }
 
 const { W, H, PL, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
+/** Campo que só avisa o resto depois de um instante parado (ou ao sair), pra digitar sem travar. */
+function CampoAdiado({ valor, aoMudar, className, ms = 800 }: { valor: string; aoMudar: (v: string) => void; className?: string; ms?: number }) {
+  const [v, setV] = useState(valor)
+  const ultimo = useRef(valor), t = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => { if (valor !== ultimo.current) { ultimo.current = valor; setV(valor) } }, [valor])
+  const enviar = (x: string) => { if (t.current) clearTimeout(t.current); t.current = null; if (x !== ultimo.current) { ultimo.current = x; aoMudar(x) } }
+  return <input value={v} className={className} onChange={e => { setV(e.target.value); if (t.current) clearTimeout(t.current); const x = e.target.value; t.current = setTimeout(() => enviar(x), ms) }} onBlur={() => enviar(v)} onKeyDown={e => { if (e.key === 'Enter') enviar(v) }} />
+}
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
 export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, onClose, onBaixou }: Props) {
@@ -69,17 +77,18 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
         const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise
         const imgs: string[] = []
         for (let i = 1; i <= doc.numPages; i++) {
-          const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 2 })
+          await new Promise(r => setTimeout(r, 0))
+          const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 1.6 })
           const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
           await pg.render({ canvasContext: cv.getContext('2d')!, viewport: vp }).promise
-          imgs.push(cv.toDataURL('image/jpeg', 0.88))
+          imgs.push(cv.toDataURL('image/jpeg', 0.82))
         }
         if (minha !== ficha.current) return
         const ts = new Map<string, string>(); dados({ ...a, ocultos: [] }).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
         setTodos(Array.from(ts, ([key, nome]) => ({ key, nome })))
         bytesRef.current = bytes; setAmbs(lista); setMapa(mapaPaginas(lista)); setPaginas(imgs); setErro(null); setAtualizando(false)
       } catch (e) { if (minha === ficha.current) { setErro(`Não consegui montar: ${(e as Error).message}`); setAtualizando(false) } }
-    }, paginas.length ? 450 : 0)
+    }, paginas.length ? 900 : 0)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave])
@@ -172,7 +181,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
           <p className="text-sm font-bold text-navy">Apresentação</p>
           {(['titulo', 'cliente', 'endereco'] as const).map(k => (
             <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
-              <input value={apres[k]} onChange={e => setApres(p => ({ ...p, [k]: e.target.value }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
+              <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
           <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
           {(apres.ocultos?.length ?? 0) > 0 && (
@@ -207,7 +216,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                 {alvo.k === 'prod' && (
                   <div className="flex items-center gap-2 basis-full">
                     <label className="text-[11px] text-gray-500 flex items-center gap-1.5 flex-1 min-w-[12rem]">Título na apresentação
-                      <input value={apres.nomes?.[alvo.key] ?? alvo.nome} onChange={e => { const v = e.target.value; setApres(p => { const n = { ...p.nomes }; if (v.trim() && v !== alvo.nome) n[alvo.key] = v; else delete n[alvo.key]; return { ...p, nomes: n } }) }}
+                      <CampoAdiado key={alvo.key} valor={apres.nomes?.[alvo.key] ?? alvo.nome} aoMudar={v => { setApres(p => { const n = { ...p.nomes }; if (v.trim() && v !== alvo.nome) n[alvo.key] = v; else delete n[alvo.key]; return { ...p, nomes: n } }) }}
                         className="flex-1 text-xs border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
                     {apres.nomes?.[alvo.key] && <button onClick={() => setApres(p => { const n = { ...p.nomes }; delete n[alvo.key]; return { ...p, nomes: n } })} className="text-[11px] text-gray-500 hover:underline">Título original</button>}
                     <button onClick={() => { const k = alvo.key; setAlvo(null); setApres(p => ({ ...p, ocultos: [...(p.ocultos ?? []), k] })) }} className="text-xs font-medium border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50">Ocultar da apresentação</button>
