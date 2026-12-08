@@ -20,6 +20,8 @@ export interface AmbienteApres {
   imagem?: string | null
   /** Onde cada produto está na imagem escolhida (frações 0..1 da largura/altura). */
   marcasImagem?: { n: number; fx: number; fy: number }[]
+  /** Mostrar o gráfico de iluminação embaixo da planta (padrão: sim). */
+  luz?: boolean
 }
 
 export interface ApresentacaoInput {
@@ -32,7 +34,7 @@ export interface ApresentacaoInput {
   /** Fundo da página final (JPEG já com os degradês escuros), a foto do topo do site. */
   fotoFinal?: Uint8Array | ArrayBuffer | null
   fontes?: { regular: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array; semibold: ArrayBuffer | Uint8Array } | null
-  drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number) => void
+  drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, luz?: boolean) => void
   /** Baixa a foto e devolve JPEG/PNG (ou null se não deu). */
   foto: (url: string) => Promise<{ bytes: Uint8Array; tipo: 'jpg' | 'png' } | null>
 }
@@ -45,9 +47,13 @@ const POR_PAGINA = 5
 const M = 36 // margem
 const PL = { x: M, y: 104, w: 404, h: 432 } // planta
 const LX = PL.x + PL.w + 26, LW = W - M - LX // lista de produtos
+/** Quadros da coluna esquerda: planta (ou imagem) e, embaixo, o gráfico de iluminação (opcional). */
+const quadros = (comLuz: boolean) => comLuz
+  ? { planta: { x: M, y: 104, w: 404, h: 290 }, luz: { x: M, y: 410, w: 404, h: 126 } as { x: number; y: number; w: number; h: number } | null }
+  : { planta: PL, luz: null as { x: number; y: number; w: number; h: number } | null }
 const TOP = 140, LH = (PL.y + PL.h - TOP) / POR_PAGINA
 /** Medidas da página (pontos, y pra baixo): o editor usa pra pôr os controles em cima do PDF. */
-export const LAYOUT = { W, H, PL, LX, LW, TOP, LH, POR_PAGINA, fotoX: LX + 30, fotoTam: LH - 14, fotoDy: 7 }
+export const LAYOUT = { W, H, PL, quadros, LX, LW, TOP, LH, POR_PAGINA, fotoX: LX + 30, fotoTam: LH - 14, fotoDy: 7 }
 export interface PaginaMapa { tipo: 'capa' | 'amb' | 'fim'; amb?: number; chaves?: string[] }
 /** Ordem das páginas do PDF (a mesma de buildApresentacao). */
 export function mapaPaginas(ambs: AmbienteApres[]): PaginaMapa[] {
@@ -131,6 +137,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
   let nPag = 1
   for (const amb of p.ambientes) {
     const [x0, y0, x1, y1] = amb.caixa
+    const { planta: PL, luz: QL } = quadros(amb.luz !== false)
     const k = Math.min(PL.w / (x1 - x0), PL.h / (y1 - y0))
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
     const paginas = Math.max(1, Math.ceil(amb.produtos.length / POR_PAGINA))
@@ -174,6 +181,18 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 7.6)
         page.drawText(t, { x: bx - tw / 2, y: H - by - 2.7, size: 7.6, font: tipo.bold, color: BRANCO })
       }
+      }
+
+      // gráfico de iluminação (facho e lux de cada luminária), menor, embaixo da planta
+      if (QL) {
+        page.drawRectangle({ x: QL.x, y: H - QL.y - QL.h, width: QL.w, height: QL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
+        const k2 = Math.min(QL.w / (x1 - x0), QL.h / (y1 - y0)), lw = (x1 - x0) * k2, lh = (y1 - y0) * k2
+        const lx = QL.x + (QL.w - lw) / 2, ly = QL.y + (QL.h - lh) / 2
+        const pl = new PdfCanvas(doc, page, fonts, lx, ly, 0.28, p.info.cores)
+        pl.clipRect(lx, ly, lw, lh); pl.save()
+        p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k2 }, lw, lh, true)
+        pl.restore(); pl.endClip()
+        texto(page, 'ILUMINAÇÃO', QL.x + 7, QL.y + 7, 6, { color: GOLD, bold: 'medium', trilha: 1.4 })
       }
 
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento

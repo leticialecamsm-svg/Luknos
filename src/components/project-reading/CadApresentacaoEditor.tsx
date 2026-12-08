@@ -11,7 +11,7 @@ export interface Marca { n: number; fx: number; fy: number }
 export interface ApresState {
   titulo: string; cliente: string; endereco: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
-  ocultos?: string[]; nomes?: Record<string, string>
+  ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | null
 
@@ -25,7 +25,7 @@ interface Props {
   onBaixou: () => void
 }
 
-const { W, H, PL, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
+const { W, H, quadros, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
 /** Campo que só avisa o resto depois de um instante parado (ou ao sair), pra digitar sem travar. */
 function CampoAdiado({ valor, aoMudar, className, ms = 800 }: { valor: string; aoMudar: (v: string) => void; className?: string; ms?: number }) {
   const [v, setV] = useState(valor)
@@ -62,7 +62,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes])
+  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -153,7 +153,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
 
   // ── clique na planta/imagem do ambiente ──
   const cliqueQuadro = (e: React.MouseEvent<HTMLDivElement>, amb: AmbienteApres) => {
-    const url = apres.imgAmb?.[amb.nome]
+    const url = apres.imgAmb?.[amb.nome], PL = quadros(amb.luz !== false).planta
     if (marcandoN && url && alvo?.k === 'amb' && alvo.amb === amb.nome) {
       const d = dims.current.get(url); if (!d) return
       const r = e.currentTarget.getBoundingClientRect()
@@ -222,6 +222,12 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                     <button onClick={() => { const k = alvo.key; setAlvo(null); setApres(p => ({ ...p, ocultos: [...(p.ocultos ?? []), k] })) }} className="text-xs font-medium border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50">Ocultar da apresentação</button>
                   </div>
                 )}
+                {alvo.k === 'amb' && (
+                  <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
+                    <input type="checkbox" checked={!(apres.semLuz ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semLuz: on ? (p.semLuz ?? []).filter(x => x !== nome) : [...(p.semLuz ?? []), nome] })) }} />
+                    Gráfico de iluminação nesta página
+                  </label>
+                )}
                 {imgDoAlvo && <button onClick={voltar} className={btn}>{alvo.k === 'amb' ? 'Voltar pra planta' : 'Voltar pra foto do catálogo'}</button>}
                 {alvo.k === 'amb' && imgDoAlvo && ambAlvo && (
                   <div className="flex flex-wrap items-center gap-1.5 basis-full pt-1">
@@ -247,6 +253,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
             {paginas.length === 0 && !erro && <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Montando a apresentação…</p>}
             {paginas.map((src, i) => {
               const m = mapa[i], amb = m?.tipo === 'amb' && m.amb !== undefined ? ambs[m.amb] : undefined
+              const PL = quadros(amb?.luz !== false).planta
               const urlAmb = amb ? apres.imgAmb?.[amb.nome] : undefined
               const d = urlAmb ? dims.current.get(urlAmb) : undefined
               return (
