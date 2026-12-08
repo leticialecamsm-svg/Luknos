@@ -23,6 +23,8 @@ interface Props {
   salvar: (a: ApresState) => Promise<boolean>
   onClose: () => void
   onBaixou: () => void
+  /** Páginas já desenhadas (vale enquanto o desenho não muda); sobrevive ao fechar e abrir de novo. */
+  cachePaginas: Map<string, string>
 }
 
 const { W, H, quadros, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
@@ -36,7 +38,7 @@ function CampoAdiado({ valor, aoMudar, className, ms = 600 }: { valor: string; a
 }
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
-export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, onClose, onBaixou }: Props) {
+export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, onClose, onBaixou, cachePaginas }: Props) {
   const [paginas, setPaginas] = useState<string[]>([])
   const [mapa, setMapa] = useState<PaginaMapa[]>([])
   const [ambs, setAmbs] = useState<AmbienteApres[]>([])
@@ -49,7 +51,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const [tempos, setTempos] = useState<string>('')
   const [salvo, setSalvo] = useState<'ok' | 'salvando' | 'erro' | null>(null)
   const bytesRef = useRef<Uint8Array | null>(null)
-  const cachePag = useRef(new Map<string, string>()) // página desenhada, por assinatura do conteúdo
+  const cachePag = useRef(cachePaginas) // página desenhada, por assinatura do conteúdo
   const dims = useRef(new Map<string, { w: number; h: number }>())
   const [, tick] = useState(0)
   // imagens que vieram salvas ainda não têm as medidas: carrega pra poder marcar

@@ -817,6 +817,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── apresentação salva no desenho: imagens vão pro Storage, o resto num JSON ──
   const apresAssets = useRef<Promise<{ logoAzul: ArrayBuffer | null; logoBranca: ArrayBuffer | null; fontes: { regular: ArrayBuffer; medium: ArrayBuffer; semibold: ArrayBuffer } | null; fotoFinal: ArrayBuffer | null }> | null>(null) // logos, fontes e fundo: montados uma vez só
   const imgsPlano = useRef(new WeakMap<object, Map<string, { bytes: Uint8Array; tipo: 'jpg' } | null>>()) // plantas já desenhadas, por versão do desenho
+  const paginasApres = useRef(new WeakMap<object, Map<string, string>>()) // páginas da apresentação já desenhadas, por versão do desenho
   const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
   async function abrirApresentacao() {
     setTool('select')
@@ -3115,7 +3116,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && apres && (
-        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao}
+        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
           onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
