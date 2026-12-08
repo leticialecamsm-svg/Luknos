@@ -218,3 +218,49 @@ export async function saveCadThumb(id: string, dataUrl: string): Promise<{ error
   const { error } = await createAdminClient().from('cad_drawings').update({ thumb: dataUrl }).eq('id', id).or(meuOuComigo(userId))
   return error ? { error: error.message } : {}
 }
+
+// ── apresentação ao cliente salva no desenho ──
+export interface ApresConfig {
+  titulo: string; cliente: string; endereco: string
+  imgAmb: Record<string, string>; imgProd: Record<string, string> // caminhos no Storage
+  marcasImg: Record<string, { n: number; fx: number; fy: number }[]>
+  ocultos: string[]; nomes: Record<string, string>
+}
+
+export async function getCadApresentacao(id: string): Promise<{ config?: ApresConfig | null; urls?: Record<string, string>; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  const { data, error } = await admin.from('cad_drawings').select('apresentacao').eq('id', id).or(meuOuComigo(userId)).single()
+  if (error || !data) return { error: error?.message ?? 'Desenho não encontrado' }
+  const config = (data.apresentacao ?? null) as ApresConfig | null
+  if (!config) return { config: null, urls: {} }
+  const caminhos = Array.from(new Set([...Object.values(config.imgAmb ?? {}), ...Object.values(config.imgProd ?? {})]))
+  const urls: Record<string, string> = {}
+  if (caminhos.length) {
+    const { data: s } = await admin.storage.from(BUCKET).createSignedUrls(caminhos, 3600)
+    for (const x of s ?? []) if (x.path && x.signedUrl) urls[x.path] = x.signedUrl
+  }
+  return { config, urls }
+}
+
+export async function saveCadApresentacao(id: string, config: ApresConfig): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const { data, error } = await createAdminClient().from('cad_drawings').update({ apresentacao: config }).eq('id', id).or(meuOuComigo(userId)).select('id')
+  if (error) return { error: error.message }
+  return data?.length ? {} : { error: 'Desenho não encontrado' }
+}
+
+export async function uploadCadApresImagem(id: string, dataUrl: string): Promise<{ path?: string; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const m = /^data:image\/jpeg;base64,(.+)$/.exec(dataUrl)
+  if (!m) return { error: 'Imagem inválida' }
+  const admin = createAdminClient()
+  const { data } = await admin.from('cad_drawings').select('id').eq('id', id).or(meuOuComigo(userId)).single()
+  if (!data) return { error: 'Desenho não encontrado' }
+  const path = `${userId}/apres/${id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`
+  const { error } = await admin.storage.from(BUCKET).upload(path, Buffer.from(m[1], 'base64'), { contentType: 'image/jpeg' })
+  return error ? { error: error.message } : { path }
+}

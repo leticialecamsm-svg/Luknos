@@ -11,6 +11,7 @@ export interface Marca { n: number; fx: number; fy: number }
 export interface ApresState {
   titulo: string; cliente: string; endereco: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
+  ocultos?: string[]; nomes?: Record<string, string>
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | null
 
@@ -19,6 +20,7 @@ interface Props {
   setApres: (fn: (a: ApresState) => ApresState) => void
   dados: (a: ApresState) => AmbienteApres[]
   gerar: (a: ApresState, ambs: AmbienteApres[]) => Promise<Uint8Array>
+  salvar: (a: ApresState) => Promise<boolean>
   onClose: () => void
   onBaixou: () => void
 }
@@ -26,7 +28,7 @@ interface Props {
 const { W, H, PL, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
-export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, onBaixou }: Props) {
+export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, onClose, onBaixou }: Props) {
   const [paginas, setPaginas] = useState<string[]>([])
   const [mapa, setMapa] = useState<PaginaMapa[]>([])
   const [ambs, setAmbs] = useState<AmbienteApres[]>([])
@@ -35,21 +37,31 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, 
   const [alvo, setAlvo] = useState<Alvo>(null)
   const [marcandoN, setMarcandoN] = useState<number | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [todos, setTodos] = useState<{ key: string; nome: string }[]>([])
+  const [salvo, setSalvo] = useState<'ok' | 'salvando' | 'erro' | null>(null)
   const bytesRef = useRef<Uint8Array | null>(null)
   const dims = useRef(new Map<string, { w: number; h: number }>())
+  const [, tick] = useState(0)
+  // imagens que vieram salvas ainda não têm as medidas: carrega pra poder marcar
+  useEffect(() => {
+    for (const u of Object.values(apres.imgAmb ?? {})) {
+      if (dims.current.has(u)) continue
+      const im = new Image(); im.onload = () => { dims.current.set(u, { w: im.naturalWidth, h: im.naturalHeight }); tick(n => n + 1) }; im.src = u
+    }
+  }, [apres.imgAmb])
   const ficha = useRef(0)
   const apresRef = useRef(apres); apresRef.current = apres
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg])
+  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
     const t = setTimeout(async () => {
       try {
         const a = apresRef.current, lista = dados(a)
-        if (!lista.length) { setErro('Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.'); setAtualizando(false); return }
+        if (!lista.length && !(a.ocultos?.length)) { setErro('Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.'); setAtualizando(false); return }
         const bytes = await gerar(a, lista)
         if (minha !== ficha.current) return
         const pdfjs = await import('pdfjs-dist')
@@ -63,9 +75,21 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, 
           imgs.push(cv.toDataURL('image/jpeg', 0.88))
         }
         if (minha !== ficha.current) return
+        const ts = new Map<string, string>(); dados({ ...a, ocultos: [] }).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
+        setTodos(Array.from(ts, ([key, nome]) => ({ key, nome })))
         bytesRef.current = bytes; setAmbs(lista); setMapa(mapaPaginas(lista)); setPaginas(imgs); setErro(null); setAtualizando(false)
       } catch (e) { if (minha === ficha.current) { setErro(`Não consegui montar: ${(e as Error).message}`); setAtualizando(false) } }
     }, paginas.length ? 450 : 0)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave])
+
+  // ── salva sozinho, um instante depois de cada mudança (a primeira carga não conta) ──
+  const primeira = useRef(true)
+  useEffect(() => {
+    if (primeira.current) { primeira.current = false; return }
+    setSalvo('salvando')
+    const t = setTimeout(async () => { setSalvo((await salvar(apresRef.current)) ? 'ok' : 'erro') }, 1500)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave])
@@ -150,7 +174,19 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, 
             <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
               <input value={apres[k]} onChange={e => setApres(p => ({ ...p, [k]: e.target.value }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
-          <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está.</p>
+          <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
+          {(apres.ocultos?.length ?? 0) > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-semibold text-gray-700">Ocultos da apresentação</p>
+              {apres.ocultos!.map(k => (
+                <div key={k} className="flex items-center gap-1.5 text-[11px] text-gray-600">
+                  <span className="flex-1 truncate">{todos.find(t => t.key === k)?.nome ?? k}</span>
+                  <button onClick={() => setApres(p => ({ ...p, ocultos: (p.ocultos ?? []).filter(x => x !== k) }))} className="text-brand-600 hover:underline shrink-0">Mostrar</button>
+                </div>
+              ))}
+            </div>
+          )}
+          {salvo && <p className="text-[11px] text-gray-400">{salvo === 'salvando' ? 'Salvando…' : salvo === 'ok' ? 'Alterações salvas no desenho' : 'Não consegui salvar (as alterações continuam aqui)'}</p>}
           {atualizando && <p className="text-[11px] text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando…</p>}
           {erro && <p className="text-[11px] text-red-600">{erro}</p>}
           <div className="flex flex-col gap-2 pt-1">
@@ -168,6 +204,15 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, 
                 <span className="text-xs font-semibold text-gray-800 max-w-[18rem] truncate">{alvo.k === 'amb' ? `Imagem: ${alvo.amb}` : `Foto: ${alvo.nome}`}</span>
                 <button onClick={colarDoBotao} className={btn}>Colar imagem</button>
                 <button onClick={escolherArquivo} className={btn}>Escolher arquivo</button>
+                {alvo.k === 'prod' && (
+                  <div className="flex items-center gap-2 basis-full">
+                    <label className="text-[11px] text-gray-500 flex items-center gap-1.5 flex-1 min-w-[12rem]">Título na apresentação
+                      <input value={apres.nomes?.[alvo.key] ?? alvo.nome} onChange={e => { const v = e.target.value; setApres(p => { const n = { ...p.nomes }; if (v.trim() && v !== alvo.nome) n[alvo.key] = v; else delete n[alvo.key]; return { ...p, nomes: n } }) }}
+                        className="flex-1 text-xs border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
+                    {apres.nomes?.[alvo.key] && <button onClick={() => setApres(p => { const n = { ...p.nomes }; delete n[alvo.key]; return { ...p, nomes: n } })} className="text-[11px] text-gray-500 hover:underline">Título original</button>}
+                    <button onClick={() => { const k = alvo.key; setAlvo(null); setApres(p => ({ ...p, ocultos: [...(p.ocultos ?? []), k] })) }} className="text-xs font-medium border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50">Ocultar da apresentação</button>
+                  </div>
+                )}
                 {imgDoAlvo && <button onClick={voltar} className={btn}>{alvo.k === 'amb' ? 'Voltar pra planta' : 'Voltar pra foto do catálogo'}</button>}
                 {alvo.k === 'amb' && imgDoAlvo && ambAlvo && (
                   <div className="flex flex-wrap items-center gap-1.5 basis-full pt-1">
@@ -216,6 +261,13 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, onClose, 
                         return <div key={key} onClick={() => { setAlvo({ k: 'prod', key, nome: describe(p.item) }); setMarcandoN(null); setAviso(null) }} title="Trocar foto do produto"
                           className={`absolute cursor-pointer hover:ring-2 hover:ring-brand-400/70 ${sel ? 'ring-2 ring-brand-600' : ''}`}
                           style={{ left: pc(fotoX, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(fotoTam, W), height: pc(fotoTam, H) }} />
+                        })}
+                      {m.chaves.map((key, j) => {
+                        const p = amb.produtos.find(x => x.item.key === key); if (!p) return null
+                        const nx = fotoX + fotoTam + 6
+                        return <div key={'n' + key} onClick={() => { setAlvo({ k: 'prod', key, nome: describe(p.item) }); setMarcandoN(null); setAviso(null) }} title="Editar título / ocultar"
+                          className="absolute cursor-pointer hover:ring-2 hover:ring-brand-400/70 rounded"
+                          style={{ left: pc(nx, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(LAYOUT.LX + LAYOUT.LW - 60 - nx, W), height: pc(fotoTam, H) }} />
                       })}
                     </>
                   )}

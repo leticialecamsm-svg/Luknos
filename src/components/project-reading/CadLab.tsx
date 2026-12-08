@@ -49,7 +49,7 @@ import { CadGaleria } from './CadGaleria'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
-import { listCadFolders, saveCadThumb, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
+import { listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
@@ -759,21 +759,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     })
   }
   // ── apresentação ao cliente: uma página por ambiente, com planta numerada e fotos ──
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]> } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string> } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
     return e0.shapes.filter(isRoom).map(r => {
       const dentro = ocs.filter(o => pointInPoly(r.pts, o.x, o.y))
-      const chaves = lista.filter(i => dentro.some(o => o.key === i.key))
+      const chaves = lista.filter(i => dentro.some(o => o.key === i.key) && !a0?.ocultos?.includes(i.key))
       const num = new Map(chaves.map((i, k) => [i.key, k + 1]))
       const xs = r.pts.filter((_, i) => i % 2 === 0), ys = r.pts.filter((_, i) => i % 2 === 1)
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
         imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
-        produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0 })),
-        marcas: dentro.map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
+        produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
+        marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
     }).filter(a => a.produtos.length)
   }
@@ -786,6 +786,47 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.85))
       return b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
     } catch { return null }
+  }
+  // ── apresentação salva no desenho: imagens vão pro Storage, o resto num JSON ──
+  const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
+  async function abrirApresentacao() {
+    setTool('select')
+    const base: ApresState = { titulo: drawing?.name ?? 'Projeto', cliente: plot.proprietario, endereco: plot.endereco }
+    if (!drawing?.id) { setApres(base); return }
+    try {
+      const r = await getCadApresentacao(drawing.id)
+      if (!r.config) { setApres(base); return }
+      const cfg = r.config, urls = r.urls ?? {}
+      const baixa = async (path: string) => {
+        const u = urls[path]; if (!u) return null
+        try {
+          const blob = await (await fetch(u)).blob()
+          const d = await new Promise<string>((ok, no) => { const fr = new FileReader(); fr.onload = () => ok(fr.result as string); fr.onerror = () => no(fr.error); fr.readAsDataURL(blob) })
+          apresCaminhos.current.set(d, path); return d
+        } catch { return null }
+      }
+      const abre = async (m: Record<string, string> | undefined) => { const o: Record<string, string> = {}; await Promise.all(Object.entries(m ?? {}).map(async ([k, p]) => { const d = await baixa(p); if (d) o[k] = d })); return o }
+      const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
+      setApres({ titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {} })
+    } catch { setApres(base) }
+  }
+  async function salvarApresentacao(a: ApresState): Promise<boolean> {
+    const did = drawing?.id
+    if (!did) return false
+    try {
+      const sobe = async (m: Record<string, string> | undefined) => {
+        const o: Record<string, string> = {}
+        for (const [k, d] of Object.entries(m ?? {})) {
+          let p = apresCaminhos.current.get(d)
+          if (!p) { const r = await uploadCadApresImagem(did, d); if (r.error || !r.path) throw new Error(r.error); p = r.path; apresCaminhos.current.set(d, p) }
+          o[k] = p
+        }
+        return o
+      }
+      const [imgAmb, imgProd] = await Promise.all([sobe(a.imgAmb), sobe(a.imgProd)])
+      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {} })
+      return !r.error
+    } catch { return false }
   }
   async function montarApresentacao(a: ApresState, ambs: AmbienteApres[]): Promise<Uint8Array> {
     if (!modelRef.current) throw new Error('sem desenho')
@@ -3027,7 +3068,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && apres && (
-        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao}
+        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao}
           onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
@@ -3074,7 +3115,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="texto" icon={<TypeIcon className="w-3.5 h-3.5" />} label="Texto" k="T" />
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
-              <button onClick={() => { setTool('select'); setApres({ titulo: drawing?.name ?? 'Projeto', cliente: plot.proprietario, endereco: plot.endereco }) }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
+              <button onClick={() => { void abrirApresentacao() }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
               <button onClick={() => { setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
               <button onClick={() => fit(0)} title="Ajustar a planta na tela" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Ajustar</span></button>
               <span className="w-px h-5 bg-gray-200 mx-1" />

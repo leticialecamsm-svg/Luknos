@@ -13,7 +13,7 @@ export interface AmbienteApres {
   areaM2: number
   caixa: [number, number, number, number] // recorte da planta, em unidades do desenho
   /** Linhas da legenda presentes no ambiente (na ordem da numeração) e quantas peças de cada. */
-  produtos: { item: Item; qtd: number; metros: number }[]
+  produtos: { item: Item; qtd: number; metros: number; titulo?: string }[]
   /** Cada peça colocada no ambiente: número do produto e posição. */
   marcas: { n: number; x: number; y: number }[]
   /** Imagem escolhida no lugar do recorte da planta (data URL ou URL). */
@@ -182,7 +182,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       texto(page, 'QTD', LX + LW, 125, 6.8, { color: CINZA, bold: true, align: 'right', trilha: 1 })
       texto(page, 'PRODUTO', LX + 34, 125, 6.8, { color: CINZA, bold: true, trilha: 1 })
       for (let i = 0; i < fatia.length; i++) {
-        const { item, qtd, metros } = fatia[i], n = pg * POR_PAGINA + i + 1
+        const { item, qtd, metros, titulo } = fatia[i], n = pg * POR_PAGINA + i + 1
         const top = TOP + i * LH
         if (i > 0) linha(page, LX, top, LX + LW, top, 0.5)
         const cyN = top + LH / 2
@@ -197,7 +197,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         page.drawRectangle({ x: fx, y: H - top - 7 - fs, width: fs, height: fs, borderColor: corDoItem(n), borderWidth: 1.2, opacity: 0 })
         // textos
         const tx = fx + fs + 10, qw = 54, tw = LX + LW - qw - tx
-        const nome = quebrarLinhas(describe(item), s => tipo.bold.widthOfTextAtSize(s, 9.5), tw).slice(0, 3)
+        const nome = quebrarLinhas(titulo || describe(item), s => tipo.bold.widthOfTextAtSize(s, 9.5), tw).slice(0, 3)
         const det = [item.produto?.ref ? `Ref. ${item.produto.ref}` : '', item.mounting, item.power, item.light].filter(Boolean).join('  ·  ')
         const detL = det ? quebrarLinhas(det, s => tipo.normal.widthOfTextAtSize(s, 7.8), tw).slice(0, 2) : []
         let y = cyN - (nome.length * 11.5 + detL.length * 9.8) / 2
