@@ -27,7 +27,7 @@ interface Props {
 
 const { W, H, quadros, LX, TOP, LH, fotoX, fotoTam, fotoDy } = LAYOUT
 /** Campo que só avisa o resto depois de um instante parado (ou ao sair), pra digitar sem travar. */
-function CampoAdiado({ valor, aoMudar, className, ms = 800 }: { valor: string; aoMudar: (v: string) => void; className?: string; ms?: number }) {
+function CampoAdiado({ valor, aoMudar, className, ms = 600 }: { valor: string; aoMudar: (v: string) => void; className?: string; ms?: number }) {
   const [v, setV] = useState(valor)
   const ultimo = useRef(valor), t = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => { if (valor !== ultimo.current) { ultimo.current = valor; setV(valor) } }, [valor])
@@ -49,6 +49,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const [tempos, setTempos] = useState<string>('')
   const [salvo, setSalvo] = useState<'ok' | 'salvando' | 'erro' | null>(null)
   const bytesRef = useRef<Uint8Array | null>(null)
+  const cachePag = useRef(new Map<string, string>()) // página desenhada, por assinatura do conteúdo
   const dims = useRef(new Map<string, { w: number; h: number }>())
   const [, tick] = useState(0)
   // imagens que vieram salvas ainda não têm as medidas: carrega pra poder marcar
@@ -76,22 +77,36 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
         const pdfjs = await import('pdfjs-dist')
         pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
         const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise
-        const imgs: string[] = []
-        for (let i = 1; i <= doc.numPages; i++) {
+        // cada página tem uma "assinatura" do que ela mostra: só redesenha as que mudaram
+        const mp = mapaPaginas(lista), str = (x: unknown) => JSON.stringify(x, (_, y) => (typeof y === 'string' && y.length > 400 ? `#${y.length}:${y.slice(0, 30)}${y.slice(-30)}` : y))
+        const sigs = mp.map((m, i) => {
+          if (m.tipo === 'capa') return str(['capa', a.titulo, a.cliente, a.endereco, lista.length])
+          if (m.tipo === 'fim') return str(['fim', i])
+          const am = lista[m.amb!]
+          return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
+        })
+        const imgs: string[] = new Array(doc.numPages).fill('')
+        const cache = cachePag.current, aRender: number[] = []
+        sigs.forEach((s, i) => { const c = cache.get(s); if (c) imgs[i] = c; else aRender.push(i) })
+        setAmbs(lista); setMapa(mp); setPaginas(imgs.slice()); setErro(null)
+        for (const i of aRender) {
           await new Promise(r => setTimeout(r, 0))
-          const pg = await doc.getPage(i), vp = pg.getViewport({ scale: 1.6 })
+          if (minha !== ficha.current) return
+          const pg = await doc.getPage(i + 1), vp = pg.getViewport({ scale: 1.6 })
           const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height)
           await pg.render({ canvasContext: cv.getContext('2d')!, viewport: vp }).promise
-          imgs.push(cv.toDataURL('image/jpeg', 0.82))
+          const url = cv.toDataURL('image/jpeg', 0.82); cv.width = cv.height = 0
+          cache.set(sigs[i], url); imgs[i] = url; setPaginas(imgs.slice())
         }
+        void doc.destroy()
         if (minha !== ficha.current) return
         const ts = new Map<string, string>(); dados({ ...a, ocultos: [], semAvaliacao: true } as ApresState).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
         setTodos(Array.from(ts, ([key, nome]) => ({ key, nome })))
         const T3 = performance.now(), s1 = (n: number) => (n / 1000).toFixed(1).replace('.', ',')
         setTempos(`Montado em ${s1(T3 - T0)} s (dados ${s1(T1 - T0)} · PDF ${s1(T2 - T1)} · páginas ${s1(T3 - T2)})`)
-        bytesRef.current = bytes; setAmbs(lista); setMapa(mapaPaginas(lista)); setPaginas(imgs); setErro(null); setAtualizando(false)
+        bytesRef.current = bytes; setAtualizando(false)
       } catch (e) { if (minha === ficha.current) { setErro(`Não consegui montar: ${(e as Error).message}`); setAtualizando(false) } }
-    }, paginas.length ? 900 : 0)
+    }, paginas.length ? 250 : 0)
     return () => clearTimeout(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chave])
