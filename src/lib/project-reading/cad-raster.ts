@@ -12,7 +12,7 @@ export function ctxDePapel(real: CanvasRenderingContext2D, pxPorPt: number, line
   const aplicaFill = (f: typeof ink) => { real.fillStyle = cor(fillRaw, f) as string | CanvasGradient }
   const aplicaStroke = () => { real.strokeStyle = cor(strokeRaw, ink) as string }
   real.setTransform(pxPorPt, 0, 0, pxPorPt, 0, 0); real.lineCap = 'round'; real.lineJoin = 'round'
-  const grad = (g: CanvasGradient): CanvasGradient => ({ addColorStop: (t: number, c: string) => g.addColorStop(t, css(paper(parseColor(c), cores), alfaDe(c))) })
+  const grad = (g: CanvasGradient): CanvasGradient => { const orig = g.addColorStop.bind(g); g.addColorStop = (t: number, c: string) => orig(t, css(paper(parseColor(c), cores), alfaDe(c))); return g }
   const wrap: Record<string, unknown> = {
     setTransform: () => real.setTransform(pxPorPt, 0, 0, pxPorPt, 0, 0),
     setLineDash: (d: number[]) => real.setLineDash(d.map(v => v * lineScale * 1.4)),
@@ -22,8 +22,8 @@ export function ctxDePapel(real: CanvasRenderingContext2D, pxPorPt: number, line
     strokeRect: (x: number, y: number, w: number, h: number) => { aplicaStroke(); real.strokeRect(x, y, w, h) },
     fillText: (t: string, x: number, y: number) => { aplicaFill(ink); real.fillText(t, x, y) },
     strokeText: () => {}, // o halo de leitura da tela não vale no papel
-    createLinearGradient: (...a: [number, number, number, number]) => { const g = real.createLinearGradient(...a); const w = grad(g); return Object.assign(g, { addColorStop: w.addColorStop }) },
-    createRadialGradient: (...a: [number, number, number, number, number, number]) => { const g = real.createRadialGradient(...a); const w = grad(g); return Object.assign(g, { addColorStop: w.addColorStop }) },
+    createLinearGradient: (...a: [number, number, number, number]) => grad(real.createLinearGradient(...a)),
+    createRadialGradient: (...a: [number, number, number, number, number, number]) => grad(real.createRadialGradient(...a)),
   }
   return new Proxy(real, {
     get(t, p: string) {
