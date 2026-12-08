@@ -3,7 +3,7 @@
 // IES nem fluxo próprios; o que for digitado/enviado na especificação manda.
 
 import type { Luz } from './cad-luz'
-import { IES_VIGO_2W, IES_VIGO_4W, IES_PAINEL_24W, IES_DICROICA } from './cad-ies-fabricantes'
+import { IES_VIGO_2W, IES_VIGO_4W, IES_PAINEL_24W, IES_DICROICA, IES_REFLETOR } from './cad-ies-fabricantes'
 
 interface Regra { teste: (nome: string) => boolean; luz: Luz }
 const L = (ies: Luz['ies']): Luz => ({ qtd: 1, pd: 2.7, ies })
@@ -14,6 +14,7 @@ const REGRAS: Regra[] = [
   { teste: n => /vigo/i.test(n) && /(1\s*foco|2\s*w)/i.test(n), luz: L(IES_VIGO_2W) },
   { teste: n => /painel/i.test(n) && /24\s*w/i.test(n), luz: L(IES_PAINEL_24W) },
   { teste: n => /dicr[oó]i/i.test(n), luz: L(IES_DICROICA) },
+  { teste: n => /refletor/i.test(n), luz: L(IES_REFLETOR) },
 ]
 
 const qtdDoNome = (n: string) => (/qu[aá]druplo/i.test(n) ? 4 : /triplo/i.test(n) ? 3 : /duplo/i.test(n) ? 2 : 1)

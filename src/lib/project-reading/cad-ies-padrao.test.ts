@@ -29,3 +29,10 @@ describe('dicroica dupla e luz já preenchida', () => {
     expect(l?.qtd).toBe(2); expect(l?.pd).toBe(3); expect(l?.ies?.nome).toMatch(/MR16/)
   })
 })
+
+describe('refletor', () => {
+  it('bloco com "refletor" no nome recebe o IES genérico de 5000 lm', () => {
+    const l = luzPadrao('Refletor LED 30x20')
+    expect(l?.ies?.lm).toBe(5000); expect(l?.ies?.nome).toMatch(/Refletor/)
+  })
+})
