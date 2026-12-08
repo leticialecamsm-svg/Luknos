@@ -46,6 +46,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const [marcandoN, setMarcandoN] = useState<number | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
   const [todos, setTodos] = useState<{ key: string; nome: string }[]>([])
+  const [tempos, setTempos] = useState<string>('')
   const [salvo, setSalvo] = useState<'ok' | 'salvando' | 'erro' | null>(null)
   const bytesRef = useRef<Uint8Array | null>(null)
   const dims = useRef(new Map<string, { w: number; h: number }>())
@@ -68,9 +69,9 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
     setAtualizando(true)
     const t = setTimeout(async () => {
       try {
-        const a = apresRef.current, lista = dados(a)
+        const T0 = performance.now(), a = apresRef.current, lista = dados(a), T1 = performance.now()
         if (!lista.length && !(a.ocultos?.length)) { setErro('Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.'); setAtualizando(false); return }
-        const bytes = await gerar(a, lista)
+        const bytes = await gerar(a, lista), T2 = performance.now()
         if (minha !== ficha.current) return
         const pdfjs = await import('pdfjs-dist')
         pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
@@ -86,6 +87,8 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
         if (minha !== ficha.current) return
         const ts = new Map<string, string>(); dados({ ...a, ocultos: [], semAvaliacao: true } as ApresState).forEach(x => x.produtos.forEach(p => ts.set(p.item.key, describe(p.item))))
         setTodos(Array.from(ts, ([key, nome]) => ({ key, nome })))
+        const T3 = performance.now(), s1 = (n: number) => (n / 1000).toFixed(1).replace('.', ',')
+        setTempos(`Montado em ${s1(T3 - T0)} s (dados ${s1(T1 - T0)} · PDF ${s1(T2 - T1)} · páginas ${s1(T3 - T2)})`)
         bytesRef.current = bytes; setAmbs(lista); setMapa(mapaPaginas(lista)); setPaginas(imgs); setErro(null); setAtualizando(false)
       } catch (e) { if (minha === ficha.current) { setErro(`Não consegui montar: ${(e as Error).message}`); setAtualizando(false) } }
     }, paginas.length ? 900 : 0)
@@ -199,6 +202,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
               ))}
             </div>
           )}
+          {tempos && <p className="text-[10px] text-gray-400">{tempos}</p>}
           {salvo && <p className="text-[11px] text-gray-400">{salvo === 'salvando' ? 'Salvando…' : salvo === 'ok' ? 'Alterações salvas no desenho' : 'Não consegui salvar (as alterações continuam aqui)'}</p>}
           {atualizando && <p className="text-[11px] text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando…</p>}
           {erro && <p className="text-[11px] text-red-600">{erro}</p>}

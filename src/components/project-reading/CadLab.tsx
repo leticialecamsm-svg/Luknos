@@ -816,6 +816,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   // ── apresentação salva no desenho: imagens vão pro Storage, o resto num JSON ──
   const apresAssets = useRef<Promise<{ logoAzul: ArrayBuffer | null; logoBranca: ArrayBuffer | null; fontes: { regular: ArrayBuffer; medium: ArrayBuffer; semibold: ArrayBuffer } | null; fotoFinal: ArrayBuffer | null }> | null>(null) // logos, fontes e fundo: montados uma vez só
+  const imgsPlano = useRef(new WeakMap<object, Map<string, { bytes: Uint8Array; tipo: 'jpg' } | null>>()) // plantas já desenhadas, por versão do desenho
   const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
   async function abrirApresentacao() {
     setTool('select')
@@ -902,13 +903,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         bytes = await buildApresentacao({
           info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           imagemDoPlano: async (v, w, h, luz) => {
+            let mp = imgsPlano.current.get(edRef.current); if (!mp) { mp = new Map(); imgsPlano.current.set(edRef.current, mp) }
+            const ck = [v.cx, v.cy, v.scale, w, h, luz].join('|'); if (mp.has(ck)) return mp.get(ck)!
             const S = luz ? 3 : 3.5, cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(w * S)); cv.height = Math.max(1, Math.round(h * S))
             const real = cv.getContext('2d'); if (!real) return null
             real.fillStyle = '#fff'; real.fillRect(0, 0, cv.width, cv.height)
             plotOverride.current = { legenda: true, luz, rotulos: false, ambientes: true, cores: 'ajustadas' }
             comVista(v, () => paint({ ctx: ctxDePapel(real, S, 0.28, 'ajustadas'), w, h, giro: 0 }))
             const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.88)); cv.width = cv.height = 0
-            return b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
+            const res = b ? { bytes: new Uint8Array(await b.arrayBuffer()), tipo: 'jpg' as const } : null
+            mp.set(ck, res); return res
           },
           drawPlan: (ctx, v, w, h, luz) => { plotOverride.current = { legenda: true, luz: !!luz, rotulos: false, ambientes: true, cores: 'ajustadas' }; comVista(v, () => paint({ ctx, w, h, giro: 0 })) },
         })
