@@ -121,6 +121,9 @@ export function parseColor(c: string): RGB {
   const r = /^rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(c)
   return r ? [Number(r[1]) / 255, Number(r[2]) / 255, Number(r[3]) / 255] : [0, 0, 0]
 }
+/** Degradê da tela (createLinearGradient / createRadialGradient) guardado pra ser aproximado em faixas no PDF. */
+export interface PdfGrad { kind: 'l' | 'r'; a: [number, number, number, number]; stops: { t: number; c: RGB; a: number }[]; addColorStop(t: number, c: string): void }
+const alfaDe = (c: string) => { const m = /^rgba\(\s*\d+,\s*\d+,\s*\d+,\s*([\d.]+)/.exec(c); return m ? Number(m[1]) : 1 }
 const lumOf = ([r, g, b]: RGB) => 0.299 * r + 0.587 * g + 0.114 * b
 const escurecer = (c: RGB, ate: number): RGB => { const k = Math.min(1, ate / (lumOf(c) || 1)); return [c[0] * k, c[1] * k, c[2] * k] }
 /**
@@ -145,7 +148,7 @@ export function paper(c: RGB, modo: Cores = 'ajustadas'): RGB {
 type M = [number, number, number, number, number, number]
 
 export class PdfCanvas {
-  fillStyle = '#000000'; strokeStyle = '#000000'; lineWidth = 1; lineCap = 'round'; globalAlpha = 1
+  fillStyle: string | PdfGrad = '#000000'; strokeStyle = '#000000'; lineWidth = 1; lineCap = 'round'; globalAlpha = 1
   font = '10px sans-serif'; textAlign: string = 'start'; textBaseline: string = 'alphabetic'
   private m: M = [1, 0, 0, 1, 0, 0]
   private stack: any[] = []
@@ -178,6 +181,50 @@ export class PdfCanvas {
   moveTo(x: number, y: number) { this.path.push(moveTo(...this.pt(x, y))) }
   lineTo(x: number, y: number) { this.path.push(this.path.length ? lineTo(...this.pt(x, y)) : moveTo(...this.pt(x, y))) }
   closePath() { this.path.push(closePath()) }
+  createLinearGradient(x0: number, y0: number, x1: number, y1: number): PdfGrad { return this.novoGrad('l', [x0, y0, x1, y1]) }
+  createRadialGradient(x0: number, y0: number, _r0: number, _x1: number, _y1: number, r1: number): PdfGrad { return this.novoGrad('r', [x0, y0, 0, r1]) }
+  private novoGrad(kind: 'l' | 'r', a: [number, number, number, number]): PdfGrad {
+    const g: PdfGrad = { kind, a, stops: [], addColorStop(t, c) { g.stops.push({ t, c: parseColor(c), a: alfaDe(c) }); g.stops.sort((p, q) => p.t - q.t) } }
+    return g
+  }
+  private amostra(g: PdfGrad, t: number): { c: RGB; a: number } {
+    const st = g.stops; if (!st.length) return { c: [0, 0, 0], a: 0 }
+    if (t <= st[0].t) return { c: st[0].c, a: st[0].a }
+    for (let i = 1; i < st.length; i++) if (t <= st[i].t) {
+      const p = st[i - 1], q = st[i], k = q.t === p.t ? 0 : (t - p.t) / (q.t - p.t)
+      return { c: [p.c[0] + (q.c[0] - p.c[0]) * k, p.c[1] + (q.c[1] - p.c[1]) * k, p.c[2] + (q.c[2] - p.c[2]) * k], a: p.a + (q.a - p.a) * k }
+    }
+    const u = st[st.length - 1]; return { c: u.c, a: u.a }
+  }
+  /** Preenche o caminho atual com um degradê, em faixas (anéis no radial, tiras no linear). */
+  private fillGrad(g: PdfGrad) {
+    const N = 28, base = this.path, H = this.page.getHeight()
+    const pintar = (c: RGB, a: number, caminho: PDFOperator[], regra?: string) => {
+      if (a < 0.004) return
+      const [r, gg, b] = paper(c, this.cores)
+      this.push(pushGraphicsState(), this.alpha(a * this.globalAlpha), setFillingRgbColor(r, gg, b))
+      this.pushList(caminho); this.push(regra === 'evenodd' ? PDFOperator.of(Op.FillEvenOdd) : fill(), popGraphicsState())
+    }
+    if (g.kind === 'r') {
+      const [cx, cy, , R] = g.a
+      for (let i = 0; i < N; i++) {
+        const r0 = (R * i) / N, r1 = (R * (i + 1)) / N, { c, a } = this.amostra(g, (i + 0.5) / N)
+        this.path = []; this.arc(cx, cy, r1, 0, Math.PI * 2); if (r0 > 0) this.arc(cx, cy, r0, 0, Math.PI * 2)
+        const caminho = this.path; this.path = []; pintar(c, a, caminho, 'evenodd')
+      }
+    } else {
+      const [x0, y0, x1, y1] = g.a, dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L, E = 1e5
+      for (let i = 0; i < N; i++) {
+        const t0 = i / N, t1 = (i + 1) / N, { c, a } = this.amostra(g, (i + 0.5) / N)
+        const P = (t: number, s: number): [number, number] => this.pt(x0 + dx * t + nx * s, y0 + dy * t + ny * s)
+        const [p1, p2, p3, p4] = [P(t0 - (i === 0 ? 1e3 : 0), -E), P(t1 + (i === N - 1 ? 1e3 : 0), -E), P(t1 + (i === N - 1 ? 1e3 : 0), E), P(t0 - (i === 0 ? 1e3 : 0), E)]
+        this.push(pushGraphicsState(), moveTo(...p1), lineTo(...p2), lineTo(...p3), lineTo(...p4), closePath(), clip(), endPath())
+        this.path = base; pintar(c, a, base); this.path = base
+        this.push(popGraphicsState())
+      }
+    }
+    this.path = base; void H
+  }
   clip() { if (!this.path.length) return; this.push(pushGraphicsState()); this.pushList(this.path); this.push(clip(), endPath()); this.clipDepth++ }
   rect(x: number, y: number, w: number, h: number) { this.moveTo(x, y); this.lineTo(x + w, y); this.lineTo(x + w, y + h); this.lineTo(x, y + h); this.closePath() }
   arc(x: number, y: number, r: number, a0: number, a1: number) {
@@ -199,6 +246,7 @@ export class PdfCanvas {
   }
   fill(rule?: string) {
     if (!this.path.length) return
+    if (typeof this.fillStyle === 'object') { this.fillGrad(this.fillStyle); return }
     const [r, g, b] = paper(parseColor(this.fillStyle), this.cores)
     this.push(pushGraphicsState(), this.alpha(this.globalAlpha), setFillingRgbColor(r, g, b))
     this.pushList(this.path)
@@ -217,7 +265,7 @@ export class PdfCanvas {
     const dx = this.textAlign === 'center' ? -w / 2 : this.textAlign === 'right' ? -w : 0
     const dy = this.textBaseline === 'middle' ? size * 0.35 : this.textBaseline === 'top' ? size * 0.76 : this.textBaseline === 'bottom' ? -size * 0.2 : 0
     const [px, py] = this.pt(x + dx, y + dy)
-    const [r, g, b] = ink(parseColor(this.fillStyle), this.cores)
+    const [r, g, b] = ink(parseColor(this.fillStyle as string), this.cores)
     this.flush()
     this.page.drawText(text, { x: px, y: py, size, font, color: rgb(r, g, b), opacity: this.globalAlpha, rotate: degrees((-Math.atan2(this.m[1], this.m[0]) * 180) / Math.PI) })
   }
