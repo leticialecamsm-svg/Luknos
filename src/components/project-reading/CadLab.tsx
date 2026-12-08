@@ -780,7 +780,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return mp.get(r.id) ?? undefined
   }
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; semCard?: string[]; semAvaliacao?: boolean } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
@@ -792,7 +792,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') && !a0?.semCard?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
+        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !!a0?.mostrarCard && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
         marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -834,7 +834,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       const abre = async (m: Record<string, string> | undefined) => { const o: Record<string, string> = {}; await Promise.all(Object.entries(m ?? {}).map(async ([k, p]) => { const d = await baixa(p); if (d) o[k] = d })); return o }
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
-      setApres({ titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], semCard: cfg.semCard ?? [] })
+      setApres({ titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
     } catch { setApres(base) }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
@@ -851,7 +851,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         return o
       }
       const [imgAmb, imgProd] = await Promise.all([sobe(a.imgAmb), sobe(a.imgProd)])
-      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], semCard: a.semCard ?? [] })
+      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false })
       return !r.error
     } catch { return false }
   }

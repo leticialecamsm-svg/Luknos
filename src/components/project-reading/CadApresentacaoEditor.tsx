@@ -11,7 +11,7 @@ export interface Marca { n: number; fx: number; fy: number }
 export interface ApresState {
   titulo: string; cliente: string; endereco: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
-  ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; semCard?: string[]
+  ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | null
 
@@ -62,7 +62,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.semCard])
+  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -184,6 +184,10 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
               <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
           <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
+          <label className="flex items-start gap-2 text-[11px] text-gray-700 cursor-pointer rounded-lg border border-gray-200 p-2">
+            <input type="checkbox" className="mt-0.5" checked={!!apres.mostrarCard} onChange={e => { const on = e.target.checked; setApres(p => ({ ...p, mostrarCard: on })) }} />
+            <span><b>Card de veredito da iluminação</b> em todos os ambientes (lux médio, meta, uniformidade e se a luz está suficiente)</span>
+          </label>
           {(apres.ocultos?.length ?? 0) > 0 && (
             <div className="space-y-1">
               <p className="text-[11px] font-semibold text-gray-700">Ocultos da apresentação</p>
@@ -226,12 +230,6 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                   <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
                     <input type="checkbox" checked={!(apres.semLuz ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semLuz: on ? (p.semLuz ?? []).filter(x => x !== nome) : [...(p.semLuz ?? []), nome] })) }} />
                     Gráfico de iluminação nesta página
-                  </label>
-                )}
-                {alvo.k === 'amb' && !(apres.semLuz ?? []).includes(alvo.amb) && (
-                  <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={!(apres.semCard ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semCard: on ? (p.semCard ?? []).filter(x => x !== nome) : [...(p.semCard ?? []), nome] })) }} />
-                    Card com o veredito (lux, meta, uniformidade)
                   </label>
                 )}
                 {imgDoAlvo && <button onClick={voltar} className={btn}>{alvo.k === 'amb' ? 'Voltar pra planta' : 'Voltar pra foto do catálogo'}</button>}

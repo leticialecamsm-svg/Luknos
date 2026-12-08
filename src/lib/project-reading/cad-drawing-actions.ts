@@ -224,7 +224,7 @@ export interface ApresConfig {
   titulo: string; cliente: string; endereco: string
   imgAmb: Record<string, string>; imgProd: Record<string, string> // caminhos no Storage
   marcasImg: Record<string, { n: number; fx: number; fy: number }[]>
-  ocultos: string[]; nomes: Record<string, string>; semLuz?: string[]; semCard?: string[]
+  ocultos: string[]; nomes: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
 }
 
 export async function getCadApresentacao(id: string): Promise<{ config?: ApresConfig | null; urls?: Record<string, string>; error?: string }> {
