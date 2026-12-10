@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
 import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaExtra, type PaginaMapa } from '@/lib/project-reading/cad-apresentacao'
 import { CadPaginaLivre } from './CadPaginaLivre'
+import { Dica } from './Dica'
 import { describe } from '@/lib/project-reading/cad-legend'
 
 export interface Marca { n: number; fx: number; fy: number }
@@ -240,19 +241,22 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
       <div className="bg-white rounded-xl shadow-2xl w-[min(1400px,98vw)] h-[95vh] flex overflow-hidden" onKeyDown={e => e.stopPropagation()}>
         {/* lateral */}
         <div className="w-64 shrink-0 border-r border-gray-200 p-4 space-y-3 overflow-y-auto">
-          <p className="text-sm font-bold text-navy">Apresentação</p>
+          <p className="text-sm font-bold text-navy flex items-center gap-1.5">Apresentação
+            <Dica>É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</Dica></p>
           {(['titulo', 'cliente', 'endereco'] as const).map(k => (
             <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
               <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
           <label className="block text-[11px] text-gray-500">Data
             <CampoAdiado valor={apres.data ?? dataPadrao} aoMudar={v => setApres(p => ({ ...p, data: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
-          <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
           <button onClick={() => { setNovaAberta(v => !v); setAmbNova(n => n || nomesAmbs[0] || '') }} className="w-full text-xs font-semibold border border-brand-600 text-brand-600 rounded-lg py-2 hover:bg-brand-50">+ Nova página</button>
           {novaAberta && (
             <div className="rounded-lg border border-gray-200 p-2 space-y-2">
               <p className="text-[11px] font-semibold text-gray-700">Onde entra a página nova?</p>
-              <button onClick={() => criarPagina(null)} className={`${btn} w-full text-left`}>Página genérica <span className="block text-[10px] font-normal text-gray-500">Antes da página final, pra escrever o que quiser</span></button>
+              <div className="flex items-center gap-1.5">
+                <button onClick={() => criarPagina(null)} className={`${btn} flex-1 text-left`}>Página genérica</button>
+                <Dica>Entra antes da página final, pra escrever o que quiser.</Dica>
+              </div>
               {nomesAmbs.length > 0 && (
                 <div className="space-y-1">
                   <p className="text-[11px] text-gray-500">Ou dentro de um ambiente:</p>
@@ -268,7 +272,8 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           )}
           <label className="flex items-start gap-2 text-[11px] text-gray-700 cursor-pointer rounded-lg border border-gray-200 p-2">
             <input type="checkbox" className="mt-0.5" checked={!!apres.mostrarCard} onChange={e => { const on = e.target.checked; setApres(p => ({ ...p, mostrarCard: on })) }} />
-            <span><b>Card de veredito da iluminação</b> em todos os ambientes (lux médio, meta, uniformidade e se a luz está suficiente)</span>
+            <span className="flex-1"><b>Card de veredito da iluminação</b></span>
+            <Dica>Mostra em todos os ambientes o lux médio, a meta, a uniformidade e se a luz está suficiente.</Dica>
           </label>
           {(apres.ocultos?.length ?? 0) > 0 && (
             <div className="space-y-1">
@@ -294,8 +299,8 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
         {/* páginas */}
         <div className="flex-1 min-w-0 flex flex-col bg-gray-100">
           <div className="shrink-0 bg-white border-b border-gray-200 px-4 py-2 min-h-[3.25rem] flex flex-wrap items-center gap-2">
-            {!alvo && <p className="text-xs text-gray-500">Clique numa foto de produto ou na imagem de um ambiente pra trocar. Depois cole com Ctrl+V.</p>}
-            {alvo?.k === 'pag' && <p className="text-xs text-gray-500">Página livre selecionada: edite os textos direto nela, arraste as imagens e puxe o canto pra redimensionar.</p>}
+            {!alvo && <Dica>Clique numa foto de produto ou na imagem de um ambiente pra trocar. Depois cole com Ctrl+V.</Dica>}
+            {alvo?.k === 'pag' && <><span className="text-xs font-semibold text-gray-800">Página livre</span><Dica>Edite os textos direto na página, arraste as imagens e puxe o canto pra redimensionar. Ctrl+V cola uma imagem.</Dica></>}
             {alvo && alvo.k !== 'pag' && (
               <>
                 <span className="text-xs font-semibold text-gray-800 max-w-[18rem] truncate">{alvo.k === 'amb' ? `Imagem: ${alvo.amb}` : `Foto: ${alvo.nome}`}</span>
@@ -321,9 +326,9 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
                         <span className="max-w-[14rem] truncate">{describe(p.item)}</span><span className="text-gray-400">{q}/{p.qtd}</span>
                       </button>
                     })}
-                    {marcandoN && <span className="text-[11px] text-emerald-700">Clique na imagem pra marcar · clique numa marca pra remover</span>}
+                    <Dica>Escolha um produto e clique na imagem pra marcar onde ele está. Pra remover, clique na marca.</Dica>
                     {marcasAlvo.length > 0 && <button onClick={() => setApres(p => { const mi = { ...p.marcasImg }; delete mi[alvo.amb]; return { ...p, marcasImg: mi } })} className="text-[11px] text-gray-500 hover:underline">Limpar marcas</button>}
-                    {!marcasAlvo.length && !marcandoN && <span className="text-[11px] text-amber-600">Ainda sem marcas: escolha um produto e clique na imagem.</span>}
+                    {!marcasAlvo.length && !marcandoN && <span className="text-[11px] text-amber-600">Ainda sem marcas</span>}
                   </div>
                 )}
               </>

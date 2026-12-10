@@ -4,6 +4,7 @@
 // em pontos do PDF (842 × 595), então o que aparece aqui é o que sai no arquivo.
 import { useEffect, useRef, useState } from 'react'
 import { ENTRELINHA, LAYOUT, type Bloco, type PaginaExtra } from '@/lib/project-reading/cad-apresentacao'
+import { Dica } from './Dica'
 
 const { W, H } = LAYOUT
 const NAVY = '#0A1F3B', GOLD = '#CBA455'
@@ -96,7 +97,7 @@ export function CadPaginaLivre({ pagina, numero, mudar, excluir, selecionar, sel
         <span className="text-xs font-semibold text-gray-700">Página livre{pagina.amb ? ` · ${pagina.amb}` : ' · genérica'}</span>
         <button onClick={novoTexto} className={bt}>+ Texto</button>
         <button onClick={() => { selecionar(); adicionarImagem() }} className={bt}>+ Imagem</button>
-        <span className="text-[11px] text-gray-500">{selecionada ? 'Ctrl+V cola uma imagem nesta página' : 'Clique na página pra poder colar com Ctrl+V'}</span>
+        <Dica>Clique na página e use Ctrl+V pra colar uma imagem. Arraste pra mover e puxe o canto pra redimensionar.</Dica>
         <button onClick={() => { if (window.confirm('Excluir esta página da apresentação?')) excluir() }} className="ml-auto text-xs text-red-600 hover:underline">Excluir página</button>
       </div>
       <div ref={ref} onPointerDown={e => { selecionar(); if (e.target === e.currentTarget) setAtivo(null) }}
