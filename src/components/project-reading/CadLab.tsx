@@ -1503,12 +1503,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
   }
 
-  // os painéis foram redesenhados na biblioteca: o desenho aberto usa sempre a versão atual deles
+  // painéis e a luminária genérica foram redesenhados na biblioteca: o desenho aberto usa sempre a versão atual deles
   async function comBlocosAtuais(state: SavedState | null | undefined) {
     if (!state) return state
     try {
       const r = await listCadLibrary()
-      const paineis = (r.rows ?? []).filter(x => x.family?.startsWith('Painel'))
+      const paineis = (r.rows ?? []).filter(x => x.family?.startsWith('Painel') || x.name === 'Luminária Genérica')
       return atualizarBlocos(state, new Map(paineis.map(x => [x.name, normalizeLibBlock(x.data)])))
     } catch { return state }
   }
