@@ -33,4 +33,14 @@ describe('radiosidade', () => {
     expect(r.emDireta).toBeLessThan(1) // nada chega direto ao plano
     expect(r.m.em).toBeGreaterThan(5)
   })
+  it('contorno com paredes quase coladas não faz a luz explodir', () => {
+    // recorte de 2 cm no contorno (comum em planta traçada à mão)
+    const poly = [0, 0, 4, 0, 4, 4, 2.02, 4, 2.02, 5.5, 2, 5.5, 2, 4, 0, 4]
+    const r = resolver(poly, [f], [], { ...base, rt: 0.8, rp: 0.8, rpiso: 0.3 })
+    expect(r.m.em).toBeLessThan(500)
+    expect(r.m.emax).toBeLessThan(5000)
+    let absorvido = 0
+    r.patches.forEach((p, i) => { absorvido += (1 - p.rho) * r.E[i] * p.A })
+    expect(absorvido).toBeLessThan(1100) // não sai mais luz do que a luminária emite
+  })
 })

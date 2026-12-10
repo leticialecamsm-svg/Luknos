@@ -152,12 +152,17 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
       const ci = (a.nx * dx + a.ny * dy + a.nz * dz) / d, cj = -(b.nx * dx + b.ny * dy + b.nz * dz) / d
       if (ci <= 0 || cj <= 0) continue
       if (!visivel(obs, a.x, a.y, a.z, b.x, b.y, b.z, a.parede, b.parede)) continue
-      F[i * N + j] = (ci * cj * b.A) / (Math.PI * d2)
+      // o "+ A" (fórmula do disco) impede que dois trechos quase colados passem de 100%
+      F[i * N + j] = (ci * cj * b.A) / (Math.PI * d2 + b.A)
     }
+    // um trecho não pode "enxergar" mais que o hemisfério inteiro: senão cria luz do nada
+    let soma = 0
+    for (let j = 0; j < N; j++) soma += F[i * N + j]
+    if (soma > 1) for (let j = 0; j < N; j++) F[i * N + j] /= soma
   }
   const E = Float32Array.from(Edir)
   let iter = 0
-  for (; iter < 12; iter++) {
+  for (; iter < 30; iter++) {
     let dif = 0, tot = 0
     for (let i = 0; i < N; i++) {
       let acc = Edir[i]
@@ -173,16 +178,18 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
   const Eponto = (x: number, y: number, z: number, nx: number, ny: number, nz: number, ig = -1, soDireta = false) => {
     let e = direta(x, y, z, nx, ny, nz, ig)
     if (soDireta) return e
+    let refletida = 0, visto = 0
     for (let j = 0; j < N; j++) {
-      const b = patches[j]; if (!b.rho) continue
+      const b = patches[j]
       const dx = b.x - x, dy = b.y - y, dz = b.z - z, d2 = dx * dx + dy * dy + dz * dz, d = Math.sqrt(d2)
       if (d < 1e-4) continue
       const ci = (nx * dx + ny * dy + nz * dz) / d, cj = -(b.nx * dx + b.ny * dy + b.nz * dz) / d
       if (ci <= 0 || cj <= 0) continue
       if (!visivel(obs, x, y, z, b.x, b.y, b.z, ig, b.parede)) continue
-      e += (ci * cj * b.A * b.rho * E[j]) / (Math.PI * d2)
+      const ff = (ci * cj * b.A) / (Math.PI * d2 + b.A)
+      visto += ff; refletida += ff * b.rho * E[j]
     }
-    return e
+    return e + refletida / Math.max(1, visto)
   }
   const Eplano = (x: number, y: number, soDireta = false) => Eponto(x, y, plano, 0, 0, 1, -1, soDireta)
 
