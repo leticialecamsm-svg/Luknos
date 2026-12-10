@@ -3629,6 +3629,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">{ns.length} trechos de perfil/fita</p>
+                  <button onClick={() => openSpecs(ns.map(x => 's' + x.id))} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só destes {ns.length}</button>
                   {jaUnidos
                     ? <button onClick={() => separar(ns[0])} className="w-full text-xs font-medium border border-sky-600 text-sky-700 rounded-lg py-1.5">Separar</button>
                     : <button onClick={() => unir(sel)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Unir (uma fita e uma fonte pro total)</button>}
