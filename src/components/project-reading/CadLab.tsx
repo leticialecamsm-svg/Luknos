@@ -33,7 +33,7 @@ import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGri
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
-import { luzDoItem } from '@/lib/project-reading/cad-ies-padrao'
+import { luzDoItem, luzDoSpot } from '@/lib/project-reading/cad-ies-padrao'
 import { facho, lux, luxDirigido, intensidadeEm, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
 import { aimDoItem, alvo, distParede, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
 
@@ -1820,6 +1820,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const i0 = intensidadeEm(f.curva, 0) || 1
       const centro = a.naParede ? (Math.max(1, l.qtd || 1) * i0 * Math.sin(t)) / (a.percurso * a.percurso) : luxDirigido(l, aim, ax * a.dist, ay * a.dist, f.curva)
       ctx.save(); clipSala(x, y)
+      { // o cone: sai do spot e abre até a mancha de luz
+        const meia = a.percurso * Math.tan(t50)
+        const [ox, oy] = toScreen(x, y, w, h), [mx, my] = toScreen(cx, cy, w, h)
+        const [lx1, ly1] = toScreen(cx - (ay * meia) / u, cy + (ax * meia) / u, w, h), [lx2, ly2] = toScreen(cx + (ay * meia) / u, cy - (ax * meia) / u, w, h)
+        if (Math.hypot(mx - ox, my - oy) > 1) {
+          const forte = 0.15 + 0.4 * Math.min(1, centro / LUX_CHEIO)
+          const g = ctx.createLinearGradient(ox, oy, mx, my)
+          g.addColorStop(0, `rgba(250,204,21,${forte.toFixed(3)})`); g.addColorStop(1, `rgba(250,204,21,${(forte * 0.35).toFixed(3)})`)
+          ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(lx1, ly1); ctx.lineTo(lx2, ly2); ctx.closePath(); ctx.fill()
+          ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui * 0.7
+          ctx.beginPath(); ctx.moveTo(lx1, ly1); ctx.lineTo(ox, oy); ctx.lineTo(lx2, ly2); ctx.stroke()
+        }
+      }
       let antes = 0
       for (let k = 12; k >= 1; k--) { // camadas de fora pra dentro formam o degradê
         const alfa = 0.5 * Math.min(1, (centro * intensidadeEm(f.curva, ((t10 * 180) / Math.PI) * ((k - 0.5) / 12))) / i0 / LUX_CHEIO)
@@ -1928,9 +1941,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (printing ? plot.luz : verLuz) { // facho dos spots/lineares do trilho
       for (const s of ed.shapes) {
-        if ((s.kind !== 'trilho' && s.kind !== 'perfil') || !s.itens?.length || !s.specs) continue
+        if ((s.kind !== 'trilho' && s.kind !== 'perfil') || !s.itens?.length) continue
         for (const it of s.itens) {
-          const l = luzDoItem(s.specs[it.t]?.luz, s.specs[it.t]?.name); if (!l || !(l.ies || l.fluxo)) continue
+          const sp = s.specs?.[it.t], l = it.t === 'spot' ? luzDoSpot(sp?.luz, sp?.name) : luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
           const f = fachoDe(l); if (!(f.e0 > 0)) continue
           const q = pontoEm(s.pts, it.f)
           const [sx, sy] = toScreen(q.x, q.y, w, h)
@@ -2455,7 +2468,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const u = modelRef.current.unitToMeters, out: { id: number; k: number; x: number; y: number; sx: number; sy: number }[] = []
     for (const x of s.kind === 'perfil' ? perfisDoGrupo(shapes, s) : [s]) (x.itens ?? []).forEach((it, k) => {
       if (it.t !== 'spot') return
-      const q = pontoEm(x.pts, it.f), aim = aimDoItem(it, q)!, l = luzDoItem(x.specs?.spot?.luz, x.specs?.spot?.name)
+      const q = pontoEm(x.pts, it.f), aim = aimDoItem(it, q)!, l = luzDoSpot(x.specs?.spot?.luz, x.specs?.spot?.name)
       const sala = salaEm(shapes, q.x, q.y)
       const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.7) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim) * u : Infinity)
       const d = Math.max(0.3, a.dist) / u, r = (aim.azim * Math.PI) / 180
@@ -2589,7 +2602,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       g.moved = true
       setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => {
         if (i !== g.grip) return it
-        const u = modelRef.current!.unitToMeters, q = pontoEm(x.pts, it.f), l = luzDoItem(x.specs?.[it.t]?.luz, x.specs?.[it.t]?.name)
+        const u = modelRef.current!.unitToMeters, q = pontoEm(x.pts, it.f), l = luzDoSpot(x.specs?.[it.t]?.luz, x.specs?.[it.t]?.name)
         const pd = l?.pd ?? 2.7, sala = salaEm(g.base!.shapes, q.x, q.y)
         return { ...it, aim: mirarEm((wx - q.x) * u, (wy - q.y) * u, Math.max(0.1, pd - (l?.plano ?? 0)), pd, az => (sala ? distParede(sala, q.x, q.y, az) * u : Infinity)) }
       }) })) })
@@ -3118,7 +3131,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const s of ed.shapes) {
       if (s.kind === 'trilho' || s.kind === 'perfil') for (let k = 0; k < (s.itens ?? []).length; k++) {
         const it = s.itens![k]
-        const sp = s.specs?.[it.t], l = luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
+        const sp = s.specs?.[it.t], l = it.t === 'spot' ? luzDoSpot(sp?.luz, sp?.name) : luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
         const q = pontoEm(s.pts, it.f)
         if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k } })
       }
@@ -3736,7 +3749,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           </div>
                           {trilhoEsp === 'spot' && (
                             <div className="border-t border-gray-100 pt-2">
-                              <p className="text-[10px] text-gray-500 mb-1">Vale pra todos os spots {perfis.length > 1 ? 'deste conjunto' : 'deste perfil'}</p>
+                              <p className="text-[10px] text-gray-500 mb-1">Vale pra todos os spots {perfis.length > 1 ? 'deste conjunto' : 'deste perfil'}. Sem fluxo ou IES preenchido, o cálculo usa uma dicroica 7 W (525 lm).</p>
                               <CadSpecFields key={tapeSel.id + 'spot'} showPower value={spec ?? { name: 'Spot de perfil', mounting: 'Perfil', power: '', light: '', color: '' }}
                                 onChange={v => { const ids = new Set(perfisDoGrupo(edRef.current.shapes, tapeSel).map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, specs: { ...x.specs, spot: v } } : x)) }) }} />
                             </div>

@@ -39,3 +39,11 @@ export function luzDoItem(luz: Luz | undefined, ...nomes: (string | undefined)[]
   if (!p) return luz
   return luz ? { ...p, qtd: luz.qtd > 1 ? luz.qtd : p.qtd, pd: luz.pd || p.pd, plano: luz.plano } : p
 }
+
+/** Spot de trilho/perfil sem lâmpada definida entra com a dicroica padrão, pra o facho já aparecer. */
+export function luzDoSpot(luz: Luz | undefined, nome?: string): Luz {
+  const l = luzDoItem(luz, nome)
+  if (l && (l.ies || l.fluxo)) return l
+  const p = luzPadrao('dicroica')!
+  return { ...p, qtd: 1, pd: luz?.pd || p.pd, plano: luz?.plano }
+}

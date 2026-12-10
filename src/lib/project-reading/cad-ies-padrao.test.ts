@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { luzPadrao, luzDoItem } from './cad-ies-padrao'
+import { luzPadrao, luzDoItem, luzDoSpot } from './cad-ies-padrao'
 import { efetiva } from './cad-luz-linear'
 
 describe('IES padrão dos blocos', () => {
@@ -34,5 +34,16 @@ describe('refletor', () => {
   it('bloco com "refletor" no nome recebe o IES genérico de 5000 lm', () => {
     const l = luzPadrao('Refletor LED 30x20')
     expect(l?.ies?.lm).toBe(5000); expect(l?.ies?.nome).toMatch(/Refletor/)
+  })
+})
+
+describe('spot sem lâmpada', () => {
+  it('entra com a dicroica e mantém o pé-direito digitado', () => {
+    const l = luzDoSpot({ qtd: 1, pd: 3 }, 'Spot de perfil')
+    expect(l.ies?.nome).toMatch(/MR16/); expect(l.pd).toBe(3)
+    expect(luzDoSpot(undefined).ies?.nome).toMatch(/MR16/)
+  })
+  it('o fluxo digitado manda', () => {
+    expect(luzDoSpot({ qtd: 1, pd: 2.7, fluxo: 400, abertura: 36 } as never).ies).toBeUndefined()
   })
 })
