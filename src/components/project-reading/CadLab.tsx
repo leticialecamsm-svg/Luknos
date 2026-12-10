@@ -60,6 +60,11 @@ const vizinhosDe = (shapes: Shape[], pts: number[], metro?: number) => {
 }
 /** Linha escolhida pro comando offset. */
 type LinhaOffset = { pts: number[]; fechada: boolean; circulo?: boolean; stroke: string; dash?: boolean }
+/** Coordenadas de um traço do arquivo onde ele está agora (`xf` = o quanto o objeto dele foi movido/girado). */
+const tracoNoLugar = (m: CadModel, i: number, xf?: M6 | null): [number, number, number, number] => {
+  const a: [number, number] = [m.segs[i * 4], m.segs[i * 4 + 1]], b: [number, number] = [m.segs[i * 4 + 2], m.segs[i * 4 + 3]]
+  return xf ? [...ap6(xf, a[0], a[1]), ...ap6(xf, b[0], b[1])] : [...a, ...b]
+}
 const SPOT_FORMA = spotDesenho()
 const SPOT_PERFIL_FORMA = spotPerfilDesenho()
 const efeitos = new WeakMap<LuzLinear, ReturnType<typeof efeitoLinear>>()
@@ -692,7 +697,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const novas: Shape[] = []
     if (separar) for (const i of recorte) {
       const stroke = (m.segCol[i] ? m.palette[m.segCol[i]] : m.layers[m.segLayer[i]].color) || '#e5e7eb'
-      const [x1, y1, x2, y2] = [m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3]]
+      const [x1, y1, x2, y2] = tracoNoLugar(m, i, e0.ov[m.segObj[i]])
       const u = novas[novas.length - 1] // traços emendados viram uma linha só
       if (u && u.stroke === stroke && Math.hypot(u.pts[u.pts.length - 2] - x1, u.pts[u.pts.length - 1] - y1) < 1e-9) u.pts.push(x2, y2)
       else novas.push({ id: next++, kind: 'line', stroke, fill: null, pts: [x1, y1, x2, y2] })
@@ -2870,10 +2875,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       // linhas dentro da caixa que fazem parte de um bloco maior (que não foi selecionado)
       const pegos = new Set(keys), apagados = new Set(e0.cut), dentro: number[] = []
       for (let i = 0; i < model.segLayer.length; i++) {
-        const o = model.segObj[i]
-        const x1 = model.segs[i * 4], y1 = model.segs[i * 4 + 1], x2 = model.segs[i * 4 + 2], y2 = model.segs[i * 4 + 3]
+        const o = model.segObj[i], v = e0.ov[o]
+        if (v === null || !layerVis[model.segLayer[i]] || model.objs[o].kind === 'LIB' || pegos.has('o' + o) || apagados.has(i)) continue
+        const [x1, y1, x2, y2] = tracoNoLugar(model, i, v) // o objeto pode ter sido movido
         if (Math.min(x1, x2) < ax || Math.max(x1, x2) > bx || Math.min(y1, y2) < ay || Math.max(y1, y2) > by) continue
-        if (!layerVis[model.segLayer[i]] || o in e0.ov || model.objs[o].kind === 'LIB' || pegos.has('o' + o) || apagados.has(i)) continue
         dentro.push(i)
       }
       setRecorte(dentro.length && dentro.length <= 20000 ? dentro : null)
