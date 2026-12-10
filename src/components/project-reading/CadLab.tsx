@@ -36,7 +36,7 @@ import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { luzDoItem, luzDoSpot } from '@/lib/project-reading/cad-ies-padrao'
 import { facho, lux, luxDirigido, intensidadeEm, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
-import { vizinhos, mesmaDivisa } from '@/lib/project-reading/cad-integrado'
+import { vizinhos, mesmaDivisa, salaDaFita } from '@/lib/project-reading/cad-integrado'
 import { aimDoItem, alvo, distParede, paredesDaLinha, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
@@ -1932,11 +1932,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const P = (x: number, y: number, d: number) => toScreen(x + (nx * d) / u, y + (ny * d) / u, w, h)
           const [g0x, g0y] = P(ax, ay, a0), [g1x, g1y] = P(ax, ay, a1)
           if (Math.hypot(g1x - g0x, g1y - g0y) < 2) continue
-          // a luz não atravessa parede: recorta no ambiente do lado em que a fita ilumina,
-          // e o que passaria dela volta pra dentro (a parede rebate)
-          const mx = (ax + bx) / 2 + (nx * 0.15) / u, my = (ay + by) / 2 + (ny * 0.15) / u
-          let sala: number[] | null = null, areaSala = Infinity
-          for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, mx, my)) continue; const ar = polyArea(r.pts); if (ar < areaSala) { areaSala = ar; sala = r.pts } }
+          // a luz não atravessa parede: recorta no ambiente da fita, e o que passaria dele volta pra dentro (a parede rebate)
+          const sala = salaDaFita(ed.shapes.filter(isRoom).map(r => r.pts), (ax + bx) / 2, (ay + by) / 2, nx, ny, 1 / u)
           const paredes = sala ? paredesDaLinha(sala.map((v: number) => v * u), [ax * u, ay * u], [bx * u, by * u], ld, abertasDe(ed.shapes, sala)) : null
           const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
           for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, (paredes ? luxComParede(l, d, paredes.frente, paredes.tras, calcPar.rp) : luxLinear(l, d)) / LUX_CHEIO)).toFixed(3)})`) }
@@ -1960,7 +1957,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(ex, ey, R, 0, Math.PI * 2); ctx.fill(); ctx.restore()
           }
           ctx.restore()
-          if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, ef.xPico) }
+          // o número de lux fica do lado de dentro
+          const fora = sala && !pointInPoly(sala, (ax + bx) / 2 + (nx * ef.xPico) / u, (ay + by) / 2 + (ny * ef.xPico) / u)
+          if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, fora ? -ef.xPico : ef.xPico) }
         }
         if (maior > 0) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(ef.pico)} lx`, rot[0] + 4 * ui, rot[1] - 4 * ui) }
       }
@@ -3237,9 +3236,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
-          if (!dentroP(mxp, myp)) continue
+          const comp = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) || 1
+          const dona = salaDaFita(ed.shapes.filter(isRoom).map(r => r.pts), mxp, myp, (-(s.pts[i + 3] - s.pts[i + 1]) / comp) * (s.spec.luzLin.lado ?? 1), ((s.pts[i + 2] - s.pts[i]) / comp) * (s.spec.luzLin.lado ?? 1), 1 / u)
+          if (!dona || (dona !== calcRoom.pts && !viz.includes(dona))) continue
           const L = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) * u
-          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: efetiva(s.spec.luzLin, s.kind === 'perfil'), watts: (s.wm ?? 0) * L, vizinho: doVizinho(mxp, myp) })
+          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: efetiva(s.spec.luzLin, s.kind === 'perfil'), watts: (s.wm ?? 0) * L, vizinho: dona !== calcRoom.pts })
         }
       }
     }

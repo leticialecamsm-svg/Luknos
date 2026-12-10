@@ -64,3 +64,22 @@ export function mesmaDivisa(poly: number[], i: number, outro: number[], metro: n
   }
   return achadas
 }
+
+/** Ambiente que segura a luz de uma fita: o que contém a própria fita; se ela está em cima da
+ *  parede, o do lado que ela ilumina; se desse lado não há nada, o do outro lado.
+ *  (cx,cy) = meio da fita, (nx,ny) = direção unitária do lado iluminado, `metro` = unidades por metro. */
+export function salaDaFita(salas: number[][], cx: number, cy: number, nx: number, ny: number, metro: number): number[] | null {
+  const em = (d: number) => {
+    let achada: number[] | null = null, menor = Infinity
+    for (const p of salas) {
+      if (!dentro(p, cx + nx * d * metro, cy + ny * d * metro)) continue
+      let a = 0; for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; a += p[i] * p[j + 1] - p[j] * p[i + 1] }
+      if (Math.abs(a) < menor) { menor = Math.abs(a); achada = p }
+    }
+    return achada
+  }
+  const aqui = em(0)
+  // "claramente dentro": 3 cm pros dois lados ainda é o mesmo ambiente
+  if (aqui && em(0.03) === aqui && em(-0.03) === aqui) return aqui
+  return em(0.15) ?? em(-0.15) ?? aqui
+}

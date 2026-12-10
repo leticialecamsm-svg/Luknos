@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { vizinhos, passaPelaAbertura, mesmaDivisa } from './cad-integrado'
+import { vizinhos, passaPelaAbertura, mesmaDivisa, salaDaFita } from './cad-integrado'
 import { calcular, CALC_PADRAO, type FontePonto } from './cad-calculo'
 import { resolver } from './cad-radiosidade'
 
@@ -41,4 +41,21 @@ describe('divisa comum', () => {
     expect(mesmaDivisa(sala, 1, vizinha, 1)).toEqual([3])
     expect(mesmaDivisa(sala, 3, vizinha, 1)).toEqual([])
   })
+})
+
+describe('ambiente que segura a luz da fita', () => {
+  it('fita perto da parede não vaza pro lado de fora', () => {
+    // 7 cm abaixo da parede de cima, olhando pra cima (fora) e pra baixo (dentro)
+    expect(salaDaFita([sala], 2, 3.93, 0, 1, 1)).toBe(sala)
+    expect(salaDaFita([sala], 2, 3.93, 0, -1, 1)).toBe(sala)
+  })
+  it('fita em cima da parede, ou um pouco pra fora, também fica no ambiente', () => {
+    expect(salaDaFita([sala], 2, 4, 0, 1, 1)).toBe(sala)
+    expect(salaDaFita([sala], 2, 4.05, 0, 1, 1)).toBe(sala)
+  })
+  it('na divisa, cada lado ilumina o seu ambiente', () => {
+    expect(salaDaFita([sala, vizinha], 4.05, 2, 1, 0, 1)).toBe(vizinha)
+    expect(salaDaFita([sala, vizinha], 4.05, 2, -1, 0, 1)).toBe(sala)
+  })
+  it('sem ambiente por perto, não recorta', () => expect(salaDaFita([sala], 20, 20, 0, 1, 1)).toBeNull())
 })
