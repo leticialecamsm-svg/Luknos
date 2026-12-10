@@ -2458,6 +2458,48 @@ export async function getMyFollowups(): Promise<MyFollowup[]> {
   }))
 }
 
+export interface BellFollowup extends MyFollowup {
+  assignee_name: string
+  mine: boolean
+}
+
+// Follow-ups abertos do sino: o admin vê os de toda a equipe; os demais, só os próprios.
+export async function getBellFollowups(): Promise<{ items: BellFollowup[]; team: boolean } | null> {
+  const auth = await ensureStaff()
+  if ('error' in auth) return null
+  const admin = createAdminClient()
+  const team = auth.viewAsAdmin
+  let q = admin
+    .from('tasks')
+    .select('id, user_id, crm_conversation_id, due_date, description, crm_conversations(contact_name_cache, remote_jid, contacts(name), crm_instances(label))')
+    .not('crm_conversation_id', 'is', null)
+    .not('due_date', 'is', null)
+    .neq('status', 'done')
+    .order('due_date', { ascending: true })
+    .limit(200)
+  if (!team) q = q.eq('user_id', auth.userId)
+  const { data, error } = await q
+  if (error) { console.error('getBellFollowups', error.message); return null }
+  const rows = ((data ?? []) as any[]).filter((r) => r.crm_conversations)
+  // tasks.user_id aponta para auth.users: os nomes vêm à parte
+  const ids = Array.from(new Set(rows.map((r) => r.user_id)))
+  const { data: us } = ids.length ? await admin.from('users').select('id, name').in('id', ids) : { data: [] as any[] }
+  const names = new Map<string, string>((us ?? []).map((u: any) => [u.id, u.name]))
+  return {
+    team,
+    items: rows.map((r) => ({
+      id: r.id,
+      conversation_id: r.crm_conversation_id,
+      due_at: r.due_date,
+      note: r.description ?? null,
+      contact_name: r.crm_conversations.contacts?.name ?? r.crm_conversations.contact_name_cache ?? r.crm_conversations.remote_jid.split('@')[0],
+      instance_label: r.crm_conversations.crm_instances?.label ?? '—',
+      assignee_name: names.get(r.user_id) ?? 'Sem responsável',
+      mine: r.user_id === auth.userId,
+    })),
+  }
+}
+
 // ─── Aguardando resposta (contador do menu e sino) ──────────────────────────
 
 export interface AwaitingItem {

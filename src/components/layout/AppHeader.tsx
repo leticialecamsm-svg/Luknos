@@ -52,7 +52,7 @@ export function AppHeader({ user, roleLabel }: { user: User | null; roleLabel?: 
         <HelpCircle className="w-[18px] h-[18px]" />
       </button>
 
-      <ScheduleNotifier mode="header" />
+      <ScheduleNotifier />
 
       <div className="relative ml-1" ref={ref}>
         <button
