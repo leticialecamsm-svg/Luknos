@@ -19,6 +19,7 @@ import { LuzLinearFields } from './CadLuzLinearFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
+import { Dica } from './Dica'
 import { CadParedeModal } from './CadParedeModal'
 import { CadComparaModal, baixarRelatorio } from './CadComparaModal'
 import type { Alternativa } from '@/lib/project-reading/cad-compara'
@@ -33,10 +34,17 @@ import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { luzDoItem } from '@/lib/project-reading/cad-ies-padrao'
-import { facho, lux, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
+import { facho, lux, luxDirigido, intensidadeEm, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
+import { aimDoItem, alvo, distParede, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
+/** Contorno do menor ambiente que contém o ponto. */
+const salaEm = (shapes: Shape[], x: number, y: number) => {
+  let sala: number[] | null = null, area = Infinity
+  for (const r of shapes) { if (!isRoom(r) || !pointInPoly(r.pts, x, y)) continue; const a = polyArea(r.pts); if (a < area) { area = a; sala = r.pts } }
+  return sala
+}
 const SPOT_FORMA = spotDesenho()
 const SPOT_PERFIL_FORMA = spotPerfilDesenho()
 const efeitos = new WeakMap<LuzLinear, ReturnType<typeof efeitoLinear>>()
@@ -298,7 +306,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -1789,12 +1797,51 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!sala) return
       ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip()
     }
+    // facho inclinado: oval no chão, deslocado pra onde o spot aponta; se bater na parede, encosta nela
+    const fachoInclinado = (l: Luz, f: ReturnType<typeof facho>, aim: { incl: number; azim: number }, x: number, y: number) => {
+      const u = model.unitToMeters, h0 = Math.max(0.1, l.pd - (l.plano ?? 0))
+      const sala = salaEm(ed.shapes, x, y)
+      const a = alvo(aim, h0, sala ? distParede(sala, x, y, aim.azim) * u : Infinity)
+      const rad2 = (aim.azim * Math.PI) / 180, ax = Math.cos(rad2), ay = Math.sin(rad2)
+      const cx = x + (ax * a.dist) / u, cy = y + (ay * a.dist) / u
+      const t = (aim.incl * Math.PI) / 180
+      const t50 = Math.atan(f.r50 / h0), t10 = Math.min(1.3, Math.atan((f.r10 * 1.15) / h0))
+      const ovalEm = (ang: number) => {
+        const atraves = a.percurso * Math.tan(ang)
+        const aoLongo = a.naParede ? atraves * 0.45 : atraves / Math.max(0.4, Math.cos(t))
+        ctx.beginPath()
+        for (let i = 0; i <= 40; i++) {
+          const v = (i / 40) * Math.PI * 2, p = Math.cos(v) * aoLongo, q = Math.sin(v) * atraves
+          const [X, Y] = toScreen(cx + (ax * p - ay * q) / u, cy + (ay * p + ax * q) / u, w, h)
+          if (i) ctx.lineTo(X, Y); else ctx.moveTo(X, Y)
+        }
+        ctx.closePath()
+      }
+      const i0 = intensidadeEm(f.curva, 0) || 1
+      const centro = a.naParede ? (Math.max(1, l.qtd || 1) * i0 * Math.sin(t)) / (a.percurso * a.percurso) : luxDirigido(l, aim, ax * a.dist, ay * a.dist, f.curva)
+      ctx.save(); clipSala(x, y)
+      let antes = 0
+      for (let k = 12; k >= 1; k--) { // camadas de fora pra dentro formam o degradê
+        const alfa = 0.5 * Math.min(1, (centro * intensidadeEm(f.curva, ((t10 * 180) / Math.PI) * ((k - 0.5) / 12))) / i0 / LUX_CHEIO)
+        if (alfa <= antes) continue
+        ctx.fillStyle = `rgba(250,204,21,${(1 - (1 - alfa) / (1 - antes)).toFixed(3)})`; antes = alfa
+        ovalEm((t10 * k) / 12); ctx.fill()
+      }
+      ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui; ctx.setLineDash([4 * ui, 3 * ui])
+      ovalEm(t50); ctx.stroke()
+      const [sx, sy] = toScreen(x, y, w, h), [tx, ty] = toScreen(cx, cy, w, h)
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([])
+      ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.beginPath(); ctx.arc(tx, ty, 2 * ui, 0, Math.PI * 2); ctx.fill()
+      if (Math.hypot(tx - sx, ty - sy) > 18 * ui) { ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(centro)} lx${a.naParede ? ' na parede' : ''}`, tx + 5 * ui, ty - 5 * ui) }
+      ctx.restore()
+    }
     // facho de luz das luminárias (por baixo dos blocos)
     if (printing ? plot.luz : verLuz) {
       for (const c of ed.cp) {
         const l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name); if (!l || !(l.ies || l.fluxo) || !model.objs[c.src] || !layerVis[model.objs[c.src].layer]) continue
         const f = fachoDe(l); if (!(f.e0 > 0)) continue
         const cen = centroDoBloco(c.src, c.xf), [sx, sy] = toScreen(...cen, w, h)
+        if (c.spec?.aim && c.spec.aim.incl > 0) { fachoInclinado(l, f, c.spec.aim, cen[0], cen[1]); continue }
         const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
         if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
         ctx.save(); clipSala(cen[0], cen[1])
@@ -1887,6 +1934,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const f = fachoDe(l); if (!(f.e0 > 0)) continue
           const q = pontoEm(s.pts, it.f)
           const [sx, sy] = toScreen(q.x, q.y, w, h)
+          const aim = aimDoItem(it, q)
+          if (aim && aim.incl > 0) { fachoInclinado(l, f, aim, q.x, q.y); continue }
           const R = ((f.r10 * 1.15) / model.unitToMeters) * scale
           if (R < 2 || sx < -R || sy < -R || sx > w + R || sy > h + R) continue
           ctx.save(); clipSala(q.x, q.y)
@@ -2146,6 +2195,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.fillStyle = c.cor; ctx.fillRect(x + 10, y + 14, tw + 10, 17)
       ctx.fillStyle = '#fff'; ctx.fillText(c.nome, x + 15, y + 26)
     })
+    // miras dos spots selecionados: arraste a bolinha pra onde a luz deve ir
+    if (!printing && tool === 'select') for (const m of miras(ed.shapes, sel)) {
+      const [x, y] = toScreen(m.x, m.y, w, h), [x0, y0] = toScreen(m.sx, m.sy, w, h)
+      ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3])
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([])
+      ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke()
+    }
     // alças de redimensionar e medida da fita/perfil selecionado
     if (!printing && tool === 'select' && sel.length === 1) {
       const s = ed.shapes.find(x => 's' + x.id === sel[0])
@@ -2392,6 +2448,46 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return { p: s ? [s.x, s.y] : [wx, wy], snap: s }
   }
 
+  /** Posição da mira de cada spot do trilho/perfil selecionado (e dos perfis unidos a ele). */
+  function miras(shapes: Shape[], selecao: string[]) {
+    const s = selecao.length === 1 ? shapes.find(x => 's' + x.id === selecao[0]) : undefined
+    if (!s || (s.kind !== 'trilho' && s.kind !== 'perfil') || !modelRef.current) return []
+    const u = modelRef.current.unitToMeters, out: { id: number; k: number; x: number; y: number; sx: number; sy: number }[] = []
+    for (const x of s.kind === 'perfil' ? perfisDoGrupo(shapes, s) : [s]) (x.itens ?? []).forEach((it, k) => {
+      if (it.t !== 'spot') return
+      const q = pontoEm(x.pts, it.f), aim = aimDoItem(it, q)!, l = luzDoItem(x.specs?.spot?.luz, x.specs?.spot?.name)
+      const sala = salaEm(shapes, q.x, q.y)
+      const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.7) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim) * u : Infinity)
+      const d = Math.max(0.3, a.dist) / u, r = (aim.azim * Math.PI) / 180
+      out.push({ id: x.id, k, x: q.x + Math.cos(r) * d, y: q.y + Math.sin(r) * d, sx: q.x, sy: q.y })
+    })
+    return out
+  }
+  /** Muda a direção de todos os spots do trilho/perfil (e dos unidos). */
+  function mudarMiras(s: Shape, fn: (aim: { incl: number; azim: number }, lado: 1 | -1) => { aim?: { incl: number; azim: number }; lado: 1 | -1 }) {
+    const e0 = edRef.current, ids = new Set((s.kind === 'perfil' ? perfisDoGrupo(e0.shapes, s) : [s]).map(x => x.id))
+    commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, itens: (x.itens ?? []).map(it => (it.t === 'spot' ? { ...it, ...fn(aimDoItem(it, pontoEm(x.pts, it.f))!, it.lado ?? 1) } : it)) } : x)) })
+  }
+  const painelMira = (s: Shape) => {
+    const b = 'text-[11px] px-2 py-0.5 rounded border border-gray-200 bg-white hover:bg-gray-50'
+    return (
+      <div className="border-t border-sky-100 pt-2 space-y-1.5">
+        <p className="text-[11px] font-semibold text-gray-700 flex items-center gap-1">Direção do facho
+          <Dica>Com o trilho ou perfil selecionado, cada spot mostra uma bolinha: arraste ela pra onde a luz deve ir. Em cima da parede, ilumina a parede. Os botões daqui mudam todos os spots de uma vez.</Dica></p>
+        <div className="flex gap-1.5 flex-wrap items-center">
+          <button className={b} onClick={() => mudarMiras(s, (a, lado) => ({ aim: { ...a, azim: a.azim + 180 }, lado: lado === 1 ? -1 : 1 }))}>Inverter lado</button>
+          <button className={b} title="Girar 45° no sentido anti-horário" onClick={() => mudarMiras(s, (a, lado) => ({ aim: { ...a, azim: a.azim + 45 }, lado }))}>↺ 45°</button>
+          <button className={b} title="Girar 45° no sentido horário" onClick={() => mudarMiras(s, (a, lado) => ({ aim: { ...a, azim: a.azim - 45 }, lado }))}>↻ 45°</button>
+          <select value="" onChange={e => { const v = e.target.value; if (v === '') return; mudarMiras(s, (a, lado) => ({ aim: v === 'padrao' ? undefined : { ...a, incl: Number(v) }, lado })) }} className="text-[11px] border border-gray-200 rounded px-1 py-0.5 bg-white">
+            <option value="">Inclinação…</option>
+            <option value="0">Reto pra baixo</option>
+            {[15, 30, 45, 60].map(v => <option key={v} value={v}>{v}°</option>)}
+            <option value="padrao">Padrão ({INCL_PADRAO}°, pro lado do spot)</option>
+          </select>
+        </div>
+      </div>
+    )
+  }
   /** Ambiente cujo nome (texto com a área) está sob o ponto. */
   function nomeDeAmbienteEm(wx: number, wy: number): Shape | null {
     if (!verAmbientes) return null
@@ -2411,6 +2507,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (e.button === 0 && (tool === 'plotar' || tool === 'identificar')) { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
     if (e.button !== 0 || tool !== 'select') return
     const [wx, wy] = toWorld(px, py, w, h)
+    { // mira do spot (bolinha onde o facho bate): arrasta pra apontar
+      const tol = 9 / view.current.scale
+      const m = miras(edRef.current.shapes, selRef.current).find(m => Math.hypot(m.x - wx, m.y - wy) <= tol)
+      if (m) { gesture.current = { type: 'mira', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: m.id, grip: m.k, moved: false }; return }
+    }
     { // peça do trilho: arrasta correndo por dentro dele
       const tol = 8 / view.current.scale, u = modelRef.current!.unitToMeters
       for (const s of edRef.current.shapes) {
@@ -2483,6 +2584,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd(applyXf(g.base, g.keys, [1, 0, 0, 1, dx, dy]))
       return
     }
+    if (g?.type === 'mira' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => {
+        if (i !== g.grip) return it
+        const u = modelRef.current!.unitToMeters, q = pontoEm(x.pts, it.f), l = luzDoItem(x.specs?.[it.t]?.luz, x.specs?.[it.t]?.name)
+        const pd = l?.pd ?? 2.7, sala = salaEm(g.base!.shapes, q.x, q.y)
+        return { ...it, aim: mirarEm((wx - q.x) * u, (wy - q.y) * u, Math.max(0.1, pd - (l?.plano ?? 0)), pd, az => (sala ? distParede(sala, q.x, q.y, az) * u : Infinity)) }
+      }) })) })
+      return
+    }
     if (g?.type === 'trilhoItem' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
@@ -2538,7 +2650,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -3008,7 +3120,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const it = s.itens![k]
         const sp = s.specs?.[it.t], l = luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
         const q = pontoEm(s.pts, it.f)
-        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: it.aim, ref: { tipo: 'trilho', id: s.id, k } })
+        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k } })
       }
       if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
@@ -3046,7 +3158,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       cp: e0.cp.map(c => { const a = alvos.find(x => x.ref.tipo === 'cp' && x.ref.id === c.id); return a && c.spec ? { ...c, spec: { ...c.spec, aim: a.aim ?? undefined } } : c }),
       shapes: e0.shapes.map(s => {
         const as = alvos.filter(x => x.ref.tipo === 'trilho' && x.ref.id === s.id); if (!as.length || !s.itens) return s
-        return { ...s, itens: s.itens.map((it, k) => { const a = as.find(x => x.ref.tipo === 'trilho' && x.ref.k === k); return a ? { ...it, aim: a.aim ?? undefined } : it }) }
+        return { ...s, itens: s.itens.map((it, k) => { const a = as.find(x => x.ref.tipo === 'trilho' && x.ref.k === k); return a ? { ...it, aim: a.aim ?? (it.t === 'spot' ? { incl: 0, azim: 0 } : undefined) } : it }) }
       }),
     })
     setAviso('Inclinação aplicada. Clique em "Recalcular com radiosidade" pra ver o efeito.')
@@ -3552,6 +3664,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <button onClick={() => patchTrilho(t.id, cur => cur.slice(0, -1))} className="text-[11px] px-2 py-0.5 rounded border border-gray-200 hover:bg-gray-50">Tirar o último</button>
                       <button onClick={() => patchTrilho(t.id, () => [])} className="text-[11px] px-2 py-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50">Tirar todos</button>
                     </div>
+                    {its.some(i => i.t === 'spot') && painelMira(t)}
                   </>)}
                   <div className="flex gap-1.5 flex-wrap items-center text-[11px]">
                     <span className="text-gray-500">Especificar:</span>
@@ -3628,6 +3741,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                                 onChange={v => { const ids = new Set(perfisDoGrupo(edRef.current.shapes, tapeSel).map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, specs: { ...x.specs, spot: v } } : x)) }) }} />
                             </div>
                           )}
+                          {painelMira(tapeSel)}
                           <p className="text-[10px] text-gray-400">No desenho: arraste o spot ao longo do perfil{perfis.length > 1 ? ' — ele passa pelos perfis unidos' : ''}. Puxe pro outro lado pra virar.</p>
                         </>)}
                       </div>

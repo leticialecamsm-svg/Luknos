@@ -77,6 +77,15 @@ export function lux(l: Luz, rho: number, c = curvaDe(l)): number {
   return (Math.max(1, l.qtd || 1) * intensidade(c, (g * 180) / Math.PI) * cs * cs * cs) / (h * h)
 }
 
+/** Lux no ponto (dx,dy) metros do pé de uma luminária inclinada (incl a partir da vertical, azim na planta). */
+export function luxDirigido(l: Luz, aim: { incl: number; azim: number }, dx: number, dy: number, c = curvaDe(l)): number {
+  const h = Math.max(0.1, l.pd - (l.plano ?? 0)), t = (aim.incl * Math.PI) / 180, az = (aim.azim * Math.PI) / 180
+  const d2 = dx * dx + dy * dy + h * h, d = Math.sqrt(d2)
+  const cs = (dx * Math.sin(t) * Math.cos(az) + dy * Math.sin(t) * Math.sin(az) + h * Math.cos(t)) / d
+  const g = (Math.acos(Math.max(-1, Math.min(1, cs))) * 180) / Math.PI
+  return (Math.max(1, l.qtd || 1) * intensidadeEm(c, g) * (h / d)) / d2
+}
+
 /** Lux no centro e raios (m) onde cai pra 50% e 10% do centro. */
 export function facho(l: Luz) {
   const c = curvaDe(l), e0 = lux(l, 0, c)

@@ -7,7 +7,7 @@
 //  - métricas Em, Emin, Emax, U0, g2, W/m² e eficácia, e o diagnóstico contra a meta.
 // Tudo em METROS. Não entra: sombra de móveis, luz natural, radiosidade (fase 2).
 
-import { lux as luxPonto, curvaDe, type Luz } from './cad-luz'
+import { lux as luxPonto, luxDirigido, curvaDe, type Luz } from './cad-luz'
 import { luxLinear, type LuzLinear } from './cad-luz-linear'
 
 export interface CalcAmb {
@@ -84,7 +84,7 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
 
   const E = (x: number, y: number) => {
     let e = 0
-    for (const p of ps) e += luxPonto(p.luz, Math.hypot(x - p.x, y - p.y), curvas.get(p.luz))
+    for (const p of ps) e += p.aim && p.aim.incl > 0 ? luxDirigido(p.luz, p.aim, x - p.x, y - p.y, curvas.get(p.luz)) : luxPonto(p.luz, Math.hypot(x - p.x, y - p.y), curvas.get(p.luz))
     for (const f of ls) {
       const s = distSegmento(x, y, f.a, f.b)
       e += luxLinear(f.l, s.d * s.lado) * (s.fora ? 0.5 : 1)
