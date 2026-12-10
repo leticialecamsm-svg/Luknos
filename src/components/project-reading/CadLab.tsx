@@ -29,6 +29,7 @@ import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type 
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
+import { cotarPerfis, tirarCotasDosPerfis, todosCotados } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -3314,6 +3315,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <button onClick={() => { void abrirApresentacao() }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
               <button onClick={() => { setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
+              {(() => {
+                const temPerfil = ed.shapes.some(x => x.kind === 'perfil')
+                const ligado = !!model && todosCotados(ed, model.unitToMeters)
+                return (
+                  <button role="switch" aria-checked={ligado} disabled={!temPerfil}
+                    title={ligado ? 'Tirar todas as cotas dos perfis' : 'Cotar todos os perfis que ainda não têm cota'}
+                    onClick={() => {
+                      const m = modelRef.current; if (!m) return
+                      const e0 = edRef.current
+                      if (todosCotados(e0, m.unitToMeters)) { const e1 = tirarCotasDosPerfis(e0, m.unitToMeters); commit(e1); setSel([]); setAviso(`${e0.dims.length - e1.dims.length} cota(s) de perfil retirada(s).`) }
+                      else { const r = cotarPerfis(e0, m.unitToMeters); commit(r.ed); setAviso(`${r.novas} perfil(is) cotado(s).`) }
+                    }}
+                    className="flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+                    <span className={cn('relative inline-block w-7 h-4 rounded-full transition-colors', ligado ? 'bg-brand-600' : 'bg-gray-300')}>
+                      <span className={cn('absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all', ligado ? 'left-3.5' : 'left-0.5')} />
+                    </span>
+                    Cotar perfis
+                  </button>
+                )
+              })()}
               <button onClick={() => fit(0)} title="Ajustar a planta na tela" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Ajustar</span></button>
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <AB onClick={undo} icon={<Undo2 className="w-3.5 h-3.5" />} label="Desfazer" disabled={!past.current.length} />
