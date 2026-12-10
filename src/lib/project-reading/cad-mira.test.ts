@@ -3,6 +3,21 @@ import { aimDoItem, alvo, distParede, mirarEm } from './cad-mira'
 import { calcular, CALC_PADRAO } from './cad-calculo'
 
 const sala = [0, 0, 4, 0, 4, 4, 0, 4]
+describe('parede devolve a luz da fita', () => {
+  const l = { aplic: 'sanca' as const, lmm: 800, pd: 2.7, lado: 1 as const }
+  const c = { ...CALC_PADRAO, borda: 0, rt: 0, rpiso: 0 }
+  // sanca a 0,6 m da parede de baixo, virada pra ela (lado -1) numa sala 4x4
+  const linha = (lado: 1 | -1) => [{ a: [0.01, 0.6] as [number, number], b: [3.99, 0.6] as [number, number], l: { ...l, lado }, watts: 40 }]
+  it('com parede clara fica mais luz dentro do que com parede preta', () => {
+    const preta = calcular(sala, [], linha(-1), { ...c, rp: 0 }).m.em
+    const clara = calcular(sala, [], linha(-1), { ...c, rp: 0.8 }).m.em
+    expect(clara).toBeGreaterThan(preta * 1.1)
+  })
+  it('o lado da fita vale no cálculo: virada pro meio da sala ilumina mais que virada pra parede', () => {
+    expect(calcular(sala, [], linha(1), { ...c, rp: 0 }).m.em).toBeGreaterThan(calcular(sala, [], linha(-1), { ...c, rp: 0 }).m.em)
+  })
+})
+
 describe('mira do spot', () => {
   it('sem ajuste, aponta pro lado desenhado; invertendo o lado, pro oposto', () => {
     expect(aimDoItem({ t: 'spot', f: 0 }, { ux: 1, uy: 0 })!.azim).toBeCloseTo(90)

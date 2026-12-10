@@ -8,7 +8,8 @@
 // Tudo em METROS. Não entra: sombra de móveis, luz natural, radiosidade (fase 2).
 
 import { lux as luxPonto, luxDirigido, curvaDe, type Luz } from './cad-luz'
-import { luxLinear, type LuzLinear } from './cad-luz-linear'
+import { luxComParede, type LuzLinear } from './cad-luz-linear'
+import { paredesDaLinha } from './cad-mira'
 
 export interface CalcAmb {
   meta: number // lux
@@ -72,7 +73,7 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
   const curvas = new Map<Luz, number[]>()
   const ps = pontos.map(p => ({ ...p, luz: { ...p.luz, pd: c.pd, plano: c.plano } }))
   for (const p of ps) curvas.set(p.luz, curvaDe(p.luz))
-  const ls = lineares.map(f => ({ ...f, l: { ...f.l, pd: c.pd, plano: c.plano } }))
+  const ls = lineares.map(f => ({ ...f, l: { ...f.l, pd: c.pd, plano: c.plano }, paredes: paredesDaLinha(poly, f.a, f.b, f.l.lado ?? 1) }))
 
   // fluxo que chega às superfícies (indiretas já contam a perda no teto/parede)
   const lm = (l: Luz) => Math.max(1, l.qtd || 1) * (l.ies ? l.ies.lm : l.fluxo || 0)
@@ -87,7 +88,8 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
     for (const p of ps) e += p.aim && p.aim.incl > 0 ? luxDirigido(p.luz, p.aim, x - p.x, y - p.y, curvas.get(p.luz)) : luxPonto(p.luz, Math.hypot(x - p.x, y - p.y), curvas.get(p.luz))
     for (const f of ls) {
       const s = distSegmento(x, y, f.a, f.b)
-      e += luxLinear(f.l, s.d * s.lado) * (s.fora ? 0.5 : 1)
+      // x positivo = lado pra onde a fita ilumina
+      e += luxComParede(f.l, s.d * s.lado * (f.l.lado ?? 1), f.paredes.frente, f.paredes.tras, c.rp) * (s.fora ? 0.5 : 1)
     }
     return (e + eInd) * c.fm
   }

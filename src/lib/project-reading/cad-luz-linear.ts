@@ -76,6 +76,18 @@ export function luxLinear(l: LuzLinear, x: number): number {
   }
 }
 
+/**
+ * Igual a luxLinear, mas com as paredes: a luz que passaria de uma parede volta pra dentro
+ * (espelhada), perdendo o que a parede absorve. `frente`/`tras` = distância da linha até a
+ * parede do lado do ambiente e do lado oposto; `rho` = refletância da parede.
+ */
+export function luxComParede(l: LuzLinear, x: number, frente: number, tras: number, rho: number): number {
+  let e = luxLinear(l, x)
+  if (x >= 0 && x <= frente && isFinite(frente)) e += rho * luxLinear(l, 2 * frente - x)
+  if (x <= 0 && -x <= tras && isFinite(tras)) e += rho * luxLinear(l, -2 * tras - x)
+  return e
+}
+
 /** Resumo pro desenho: pico, onde fica, e até onde vai (10% do pico). */
 export function efeitoLinear(l: LuzLinear): { pico: number; xPico: number; ate: number; desde: number } {
   let pico = 0, xPico = 0

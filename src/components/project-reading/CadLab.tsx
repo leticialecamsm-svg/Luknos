@@ -25,7 +25,7 @@ import { CadComparaModal, baixarRelatorio } from './CadComparaModal'
 import type { Alternativa } from '@/lib/project-reading/cad-compara'
 import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidade'
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
-import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
+import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao, luxComParede } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
@@ -36,7 +36,7 @@ import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { luzDoItem, luzDoSpot } from '@/lib/project-reading/cad-ies-padrao'
 import { facho, lux, luxDirigido, intensidadeEm, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
-import { aimDoItem, alvo, distParede, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
+import { aimDoItem, alvo, distParede, paredesDaLinha, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
@@ -1910,12 +1910,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const P = (x: number, y: number, d: number) => toScreen(x + (nx * d) / u, y + (ny * d) / u, w, h)
           const [g0x, g0y] = P(ax, ay, a0), [g1x, g1y] = P(ax, ay, a1)
           if (Math.hypot(g1x - g0x, g1y - g0y) < 2) continue
-          const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
-          for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, luxLinear(l, d) / LUX_CHEIO)).toFixed(3)})`) }
-          // a luz não atravessa parede: recorta no ambiente do lado em que a fita ilumina
+          // a luz não atravessa parede: recorta no ambiente do lado em que a fita ilumina,
+          // e o que passaria dela volta pra dentro (a parede rebate)
           const mx = (ax + bx) / 2 + (nx * 0.15) / u, my = (ay + by) / 2 + (ny * 0.15) / u
           let sala: number[] | null = null, areaSala = Infinity
           for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, mx, my)) continue; const ar = polyArea(r.pts); if (ar < areaSala) { areaSala = ar; sala = r.pts } }
+          const paredes = sala ? paredesDaLinha(sala.map((v: number) => v * u), [ax * u, ay * u], [bx * u, by * u], ld) : null
+          const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
+          for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, (paredes ? luxComParede(l, d, paredes.frente, paredes.tras, calcPar.rp) : luxLinear(l, d)) / LUX_CHEIO)).toFixed(3)})`) }
           ctx.save()
           if (sala) { ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip() }
           ctx.fillStyle = g; ctx.beginPath()
