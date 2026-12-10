@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { perfilPoly, setLength, gripsOf, dragGrip, dimensionarFonte, nearestOnTape, polyLength } from './cad-tape'
+import { perfilPoly, setLength, gripsOf, dragGrip, dimensionarFonte, nearestOnTape, nearestNoGrupo, polyLength } from './cad-tape'
 import { normalizeLibBlock, type LibBlock } from './cad'
 import type { Shape } from './cad-state'
 
@@ -42,5 +42,14 @@ describe('normalizeLibBlock', () => {
   it('não mexe em bloco correto', () => {
     const ok: LibBlock = { ...base, unitToMeters: 1, segs: [-0.1, 0, 0.1, 0], bbox: [-0.1, 0, 0.1, 0] }
     expect(normalizeLibBlock(ok)).toBe(ok)
+  })
+})
+
+describe('ligação da fonte no conjunto', () => {
+  it('vai pro trecho unido mais perto', () => {
+    const base = { stroke: '#000', fill: null, kind: 'perfil' as const, w: 0.03, uniao: 1 }
+    const a = { ...base, id: 1, pts: [0, 0, 4, 0] }, b = { ...base, id: 2, pts: [0, 0, 0, -4] }
+    expect(nearestNoGrupo([a, b], a, 0.5, -3)).toEqual([0, -3])
+    expect(nearestNoGrupo([a, b], a, 3, -0.5)).toEqual([3, 0])
   })
 })

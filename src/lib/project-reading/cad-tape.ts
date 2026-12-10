@@ -118,3 +118,13 @@ export function emenda(a: Shape, b: Shape): [number, number, number, number] {
   for (const p of pa) for (const q of pb) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < bd) { bd = d; best = [p[0], p[1], q[0], q[1]] } }
   return best
 }
+
+/** Ponto de ligação da fonte: o mais próximo entre todos os trechos unidos. */
+export function nearestNoGrupo(shapes: Shape[], s: Shape, x: number, y: number): [number, number] {
+  let best = nearestOnTape(s, x, y)
+  for (const t of grupoDe(shapes, s)) {
+    const p = nearestOnTape(t, x, y)
+    if (Math.hypot(p[0] - x, p[1] - y) < Math.hypot(best[0] - x, best[1] - y)) best = p
+  }
+  return best
+}
