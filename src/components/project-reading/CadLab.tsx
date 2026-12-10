@@ -4240,7 +4240,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 }
 
 // Miniatura de um bloco da biblioteca (fundo escuro, igual ao desenho)
-function BlockThumb({ b, size = 48 }: { b: LibBlock; size?: number }) {
+function BlockThumb({ b, size = 48, tint }: { b: LibBlock; size?: number; tint?: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const cv = ref.current; if (!cv) return
@@ -4256,17 +4256,20 @@ function BlockThumb({ b, size = 48 }: { b: LibBlock; size?: number }) {
     for (const f of b.fills) {
       ctx.beginPath()
       for (const r of f.rings) { for (let i = 0; i < r.length; i += 2) { const [x, y] = P(r[i], r[i + 1]); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) } ctx.closePath() }
-      ctx.globalAlpha = f.a; ctx.fillStyle = cor(b.cols[f.c] ?? '#e5e7eb'); ctx.fill('evenodd'); ctx.globalAlpha = 1
+      // mesma regra da planta: a cor escolhida pinta o corpo; o preenchimento opaco da "luz" fica original
+      let fc = cor(b.cols[f.c] ?? '#e5e7eb')
+      if (tint && (f.a < 1 || b.segC.some(c => cor(b.cols[c] ?? '#e5e7eb') === fc))) fc = tint
+      ctx.globalAlpha = f.a; ctx.fillStyle = fc; ctx.fill('evenodd'); ctx.globalAlpha = 1
     }
     const by = new Map<number, number[]>()
     for (let i = 0; i < b.segC.length; i++) { const a = by.get(b.segC[i]); if (a) a.push(i); else by.set(b.segC[i], [i]) }
     ctx.lineWidth = 1
     by.forEach((idx, c) => {
-      ctx.strokeStyle = cor(b.cols[c] ?? '#e5e7eb'); ctx.beginPath()
+      ctx.strokeStyle = tint || cor(b.cols[c] ?? '#e5e7eb'); ctx.beginPath()
       for (const i of idx) { const [a, bb] = P(b.segs[i * 4], b.segs[i * 4 + 1]), [c2, d] = P(b.segs[i * 4 + 2], b.segs[i * 4 + 3]); ctx.moveTo(a, bb); ctx.lineTo(c2, d) }
       ctx.stroke()
     })
-  }, [b, size])
+  }, [b, size, tint])
   return <canvas ref={ref} style={{ width: size, height: size }} className="rounded border border-gray-700" />
 }
 
@@ -4305,6 +4308,6 @@ function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
     }
     if (it.kind === 'bloco') { ctx.strokeStyle = it.color || '#e5e7eb'; ctx.beginPath(); ctx.arc(m, m, 7, 0, Math.PI * 2); ctx.stroke() }
   }, [it, lib])
-  if (lib) return <span className="shrink-0"><BlockThumb b={lib} size={30} /></span>
+  if (lib) return <span className="shrink-0"><BlockThumb b={lib} size={30} tint={it.color || undefined} /></span>
   return <canvas ref={ref} style={{ width: 30, height: 30 }} className="shrink-0 rounded border border-gray-700" />
 }
