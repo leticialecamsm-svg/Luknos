@@ -222,6 +222,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [calcId, setCalcId] = useState<number | null>(null)
   const [areaSel, setAreaSel] = useState<number | null>(null) // aba aberta no cálculo (null = Geral)
   const [abrirId, setAbrirId] = useState<number | null>(null) // ambiente em que se está marcando as paredes integradas
+  const [recorte, setRecorte] = useState<number[] | null>(null) // traços do arquivo inteiros dentro da última caixa
+  const recorteRef = useRef(recorte); recorteRef.current = recorte
   const [offsetTxt, setOffsetTxt] = useState('0,15') // distância do offset, em metros
   const [offsetAlvo, setOffsetAlvo] = useState<LinhaOffset | null>(null)
   const [mapaLux, setMapaLux] = useState(true)
@@ -244,7 +246,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [wmPadrao, setWmPadrao] = useState('9.6')
   const [voltPadrao, setVoltPadrao] = useState(12)
   const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number }>(null)
-  const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean }>(null)
+  const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean; fita?: { wm: string; volt: number } }>(null)
   const lastSpec = useRef(new Map<string, Spec>())
   const [placeScale, setPlaceScale] = useState('1') // multiplicador do tamanho ao colocar bloco
   const [scaleBy, setScaleBy] = useState('2') // fator do botão Escalar
@@ -682,6 +684,25 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setTool('select'); setSel(novos)
     setAviso(`Distribuídas ${plano.centros.length}: ${fmtM(plano.passo * u2m)} entre elas, ${fmtM((plano.passo * u2m) / 2)} nas pontas.`)
   }
+  // ── Pedaço de um bloco: apaga ou vira linhas soltas ───────────────────────
+  function usarRecorte(separar: boolean) {
+    const m = modelRef.current; if (!m || !recorte) return
+    const e0 = edRef.current
+    let next = e0.next
+    const novas: Shape[] = []
+    if (separar) for (const i of recorte) {
+      const stroke = (m.segCol[i] ? m.palette[m.segCol[i]] : m.layers[m.segLayer[i]].color) || '#e5e7eb'
+      const [x1, y1, x2, y2] = [m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3]]
+      const u = novas[novas.length - 1] // traços emendados viram uma linha só
+      if (u && u.stroke === stroke && Math.hypot(u.pts[u.pts.length - 2] - x1, u.pts[u.pts.length - 1] - y1) < 1e-9) u.pts.push(x2, y2)
+      else novas.push({ id: next++, kind: 'line', stroke, fill: null, pts: [x1, y1, x2, y2] })
+    }
+    commit({ ...e0, cut: [...(e0.cut ?? []), ...recorte], shapes: [...e0.shapes, ...novas], next })
+    setSel(separar ? [...selRef.current, ...novas.map(s => 's' + s.id)] : selRef.current)
+    setRecorte(null)
+  }
+  useEffect(() => { setRecorte(null) }, [tool, model])
+
   // ── Offset (paralela) ─────────────────────────────────────────────────────
   function offset(wx: number, wy: number) {
     const m = modelRef.current; if (!m) return
@@ -1231,8 +1252,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(applyXf(edRef.current, selRef.current, h ? [-1, 0, 0, 1, 2 * cx, 0] : [1, 0, 0, -1, 0, 2 * cy]))
   }
   function actDelete() {
-    if (!selRef.current.length) return
-    commit(deleteKeys(edRef.current, selRef.current)); setSel([])
+    const cortes = recorteRef.current ?? []
+    if (!selRef.current.length && !cortes.length) return
+    const e1 = deleteKeys(edRef.current, selRef.current)
+    commit(cortes.length ? { ...e1, cut: [...(e1.cut ?? []), ...cortes] } : e1); setSel([]); setRecorte(null)
   }
   function actCopy() { if (selRef.current.length) clip.current = { ed: edRef.current, keys: [...selRef.current] } }
   function actPaste(at?: [number, number]) {
@@ -1372,8 +1395,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const [x0, y0, x1, y1] = o.bbox
     if (lx < x0 - tl || lx > x1 + tl || ly < y0 - tl || ly > y1 + tl) return null
     let best = Infinity
+    const apagados = new Set(edRef.current.cut)
     for (let i = o.s0; i < o.s1; i++) {
-      if (!layerVis[model.segLayer[i]]) continue
+      if (!layerVis[model.segLayer[i]] || apagados.has(i)) continue
       const d = distSeg(lx, ly, model.segs[i * 4], model.segs[i * 4 + 1], model.segs[i * 4 + 2], model.segs[i * 4 + 3])
       if (d < best) best = d
     }
@@ -1426,7 +1450,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const poly = textPoly(s)
         d = inRings([Float64Array.from(poly)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, poly[i], poly[i + 1], poly[(i + 2) % 8], poly[(i + 3) % 8])))
         if (s.kind === 'arrow') d = Math.min(d, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]))
-      } else if (s.kind === 'line') d = distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3])
+      } else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
       else {
         for (let i = 0; i < 8; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[(i + 2) % 8], s.pts[(i + 3) % 8]))
@@ -2628,6 +2652,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return null
   }
   function onDown(e: React.MouseEvent) {
+    setRecorte(null)
     const { px, py, w, h } = pos(e)
     if (e.button === 1 || (e.button === 0 && tool === 'pan')) { gesture.current = { type: 'pan', x: px, y: py, cx: view.current.cx, cy: view.current.cy }; return }
     if (e.button === 0 && tool === 'perfil' && !draft.length) { arrasto.current = { px, py, p: mirar(...toWorld(px, py, w, h), e.shiftKey).p }; return }
@@ -2842,6 +2867,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       for (let i = 0; i < model.objs.length; i++) if (layerVis[model.objs[i].layer] && model.objs[i].kind !== 'LIB') test('o' + i)
       e0.cp.forEach(c => test('c' + c.id)); e0.shapes.forEach(s => { if (!(crossing && isRoom(s))) test('s' + s.id) }); e0.dims.forEach(d => test('d' + d.id))
       setSel(prev => (e?.shiftKey ? Array.from(new Set([...prev, ...keys])) : keys))
+      // linhas dentro da caixa que fazem parte de um bloco maior (que não foi selecionado)
+      const pegos = new Set(keys), apagados = new Set(e0.cut), dentro: number[] = []
+      for (let i = 0; i < model.segLayer.length; i++) {
+        const o = model.segObj[i]
+        const x1 = model.segs[i * 4], y1 = model.segs[i * 4 + 1], x2 = model.segs[i * 4 + 2], y2 = model.segs[i * 4 + 3]
+        if (Math.min(x1, x2) < ax || Math.max(x1, x2) > bx || Math.min(y1, y2) < ay || Math.max(y1, y2) > by) continue
+        if (!layerVis[model.segLayer[i]] || o in e0.ov || model.objs[o].kind === 'LIB' || pegos.has('o' + o) || apagados.has(i)) continue
+        dentro.push(i)
+      }
+      setRecorte(dentro.length && dentro.length <= 20000 ? dentro : null)
     }
     setBox(null)
   }
@@ -3068,7 +3103,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     let form: Spec
     if (first[0] === 'c') { const c = e0.cp.find(c => c.id === id)!; form = { ...(c.spec ?? guessSpec(modelRef.current!.objs[c.src].name)) } }
     else form = { ...specOfShape(e0.shapes.find(x => x.id === id)!) }
-    setSpecModal({ keys, title: keys.length > 1 ? `${keys.length} itens` : form.name, form, showPower: keys.some(k => k[0] === 'c') })
+    const fitas = keys.map(k => (k[0] === 's' ? e0.shapes.find(x => x.id === Number(k.slice(1))) : undefined))
+    const fita = fitas.every(x => x && isTape(x)) ? { wm: fitas[0]!.wm ? String(fitas[0]!.wm).replace('.', ',') : '', volt: fitas[0]!.volt ?? voltPadrao } : undefined
+    setSpecModal({ keys, title: keys.length > 1 ? `${keys.length} itens` : form.name, form, showPower: keys.some(k => k[0] === 'c'), fita })
   }
   function confirmSpec() {
     const sm = specModal; if (!sm) return
@@ -3081,11 +3118,29 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return
     }
     const set = new Set(sm.keys), e0 = edRef.current
-    commit({
-      ...e0,
-      cp: e0.cp.map(c => (set.has('c' + c.id) ? { ...c, spec: { ...form, power: form.power } } : c)),
-      shapes: e0.shapes.map(x => (set.has('s' + x.id) ? { ...x, spec: form, stroke: form.color || x.stroke } : x)),
-    })
+    let shapes = e0.shapes.map(x => (set.has('s' + x.id) ? { ...x, spec: form, stroke: form.color || x.stroke } : x))
+    let next = e0.next
+    if (sm.fita) {
+      const wm = num(sm.fita.wm), volt = sm.fita.volt
+      const marcadas = shapes.filter(x => set.has('s' + x.id) && isTape(x))
+      // quem está unido a uma das marcadas é a mesma fita: muda junto
+      const ids = new Set(marcadas.flatMap(x => grupoDe(shapes, x).map(g => g.id)))
+      const mudou = marcadas.some(x => (wm > 0 && wm !== x.wm) || volt !== (x.volt ?? voltPadrao))
+      shapes = shapes.map(x => (ids.has(x.id) ? { ...x, wm: wm > 0 ? wm : x.wm, volt } : x))
+      // as fontes ligadas são redimensionadas pro novo consumo
+      if (mudou) for (const cab of Array.from(new Set(marcadas.map(cabecaDe)))) {
+        const tape = shapes.find(x => x.id === cab), antigas = shapes.filter(x => x.kind === 'fonte' && x.link === cab)
+        if (!tape || !antigas.length || !tape.wm) continue
+        const r = dimensionarFonte(metrosDoGrupo(shapes, tape, u2m), tape.wm)
+        shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === cab))
+        const base = { watts: r.potencia, volt, text: `Fonte ${r.potencia}W ${volt}V`, link: cab }
+        for (let i = 0; i < r.quantidade; i++) {
+          const velha = antigas[i], m0 = antigas[0]
+          shapes.push(velha ? { ...velha, ...base } : { ...m0, ...base, id: next++, pts: [m0.pts[0] + i * (m0.w ?? 0) * 1.2, m0.pts[1]] })
+        }
+      }
+    }
+    commit({ ...e0, next, cp: e0.cp.map(c => (set.has('c' + c.id) ? { ...c, spec: { ...form, power: form.power } } : c)), shapes })
   }
 
   // ── Famílias e estados ───────────────────────────────────────────────────
@@ -3233,7 +3288,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
       if (mod) return
       if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho')) { ev.preventDefault(); finishRef.current(); return }
-      if (k === 'escape') { limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
+      if (k === 'escape') { setRecorte(null); limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
@@ -3585,6 +3640,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                 )
               })()}
+              {recorte && (
+                <div data-nozoom className="absolute left-1/2 -translate-x-1/2 bottom-3 z-20 flex items-center gap-2 bg-white border border-gray-200 rounded-xl shadow-lg px-3 py-2 text-xs text-gray-700 whitespace-nowrap" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+                  Dentro da caixa:
+                  <button onClick={() => usarRecorte(false)} className="font-medium border border-red-200 text-red-600 rounded-lg px-2.5 py-1 hover:bg-red-50">Apagar</button>
+                  <button onClick={() => usarRecorte(true)} className="font-medium bg-brand-600 text-white rounded-lg px-2.5 py-1">Separar pra mover</button>
+                  <button onClick={() => setRecorte(null)} className="text-gray-400 hover:text-gray-600">✕</button>
+                </div>
+              )}
               {hover && <div className="absolute left-2 bottom-2 text-[11px] bg-white/90 border border-gray-200 rounded px-2 py-0.5 text-green-700 font-medium">snap: {hover.kind}</div>}
               {tool !== 'select' && tool !== 'pan' && (
                 <div className="absolute left-2 top-2 text-[11px] bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-amber-700">
@@ -3770,6 +3833,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       )}
                       <CadSpecFields value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
                         tapeField={!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} />
+                      {specModal.fita && (
+                        <div className="flex gap-2">
+                          <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
+                            <input value={specModal.fita.wm} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, wm: e.target.value } })} onKeyDown={e => e.stopPropagation()} placeholder="ex. 15" className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white" /></label>
+                          <label className="w-28 text-[11px] text-gray-500">Tensão
+                            <select value={specModal.fita.volt} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, volt: Number(e.target.value) } })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white"><option value={12}>12 V</option><option value={24}>24 V</option></select></label>
+                        </div>
+                      )}
                       {!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita'))) && (
                         <LuzLinearFields perfil={specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
                       )}
