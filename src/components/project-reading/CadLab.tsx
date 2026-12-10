@@ -204,6 +204,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [libModal, setLibModal] = useState(false)
   const [trocar, setTrocar] = useState<{ keys: string[]; titulo: string } | null>(null)
   const [trocarBusca, setTrocarBusca] = useState('')
+  const [escolherModelo, setEscolherModelo] = useState<string[] | null>(null) // chaves selecionadas pra receber um modelo já usado no desenho
   const [calcId, setCalcId] = useState<number | null>(null)
   const [mapaLux, setMapaLux] = useState(true)
   const [radRes, setRadRes] = useState<null | { id: number; r: Radiosidade; ms: number }>(null)
@@ -3002,6 +3003,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setStateMenu(false)
   }
   /** Troca todos os blocos do item por outro da biblioteca, mantendo posição (centro), giro e ambientes. */
+  /** Passa os selecionados pro modelo de um item que já está no desenho (mesmo bloco/perfil e especificação). */
+  function aplicarModelo(item: Item) {
+    const keys = escolherModelo, m = modelRef.current; if (!keys || !m) return
+    const e0 = edRef.current, alvo = new Set(keys), origem = item.keys[0], id = Number(origem.slice(1))
+    if (origem[0] === 'c') {
+      const src = e0.cp.find(c => c.id === id); if (!src) return
+      const sNovo = Math.hypot(src.xf[0], src.xf[1])
+      const [bx0, by0, bx1, by1] = m.objs[src.src].bbox, bcx = (bx0 + bx1) / 2, bcy = (by0 + by1) / 2
+      commit({ ...e0, cp: e0.cp.map(c => {
+        if (!alvo.has('c' + c.id)) return c
+        const [cx, cy] = centroDoBloco(c.src, c.xf)
+        const ang = Math.atan2(c.xf[1], c.xf[0]), co = Math.cos(ang) * sNovo, si = Math.sin(ang) * sNovo
+        const xf: M6 = [co, si, -si, co, cx - (co * bcx - si * bcy), cy - (si * bcx + co * bcy)]
+        return { ...c, src: src.src, xf, spec: src.spec ? { ...src.spec, rooms: c.spec?.rooms, aim: c.spec?.aim } : undefined }
+      }) })
+    } else {
+      const src = e0.shapes.find(x => x.id === id); if (!src) return
+      commit({ ...e0, shapes: e0.shapes.map(x => (!alvo.has('s' + x.id) ? x : {
+        ...x, spec: src.spec ? { ...src.spec, rooms: x.spec?.rooms } : undefined, stroke: src.stroke, wm: src.wm, volt: src.volt,
+        tapeColor: x.kind === 'perfil' ? src.tapeColor ?? x.tapeColor : x.tapeColor, w: x.kind === 'perfil' && src.kind === 'perfil' ? src.w : x.w,
+      })) })
+    }
+    setEscolherModelo(null)
+    setAviso(`${keys.length} item(ns) passaram pra "${describe(item)}".`)
+  }
   function substituirItem(row: CadLibRow) {
     const m = modelRef.current; if (!trocar || !m) return
     const ids = new Set(trocar.keys.filter(k => k[0] === 'c').map(k => Number(k.slice(1))))
@@ -3650,7 +3676,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">{um ? '1 luminária selecionada' : `${keys.length} luminárias selecionadas`}</p>
-                  <button onClick={() => openSpecs(keys)} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só {quais}</button>
+                  <button onClick={() => setEscolherModelo(keys)} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só {quais}</button>
                   <button onClick={() => { setTrocarBusca(''); setTrocar({ keys, titulo: um ? 'luminária selecionada' : 'luminárias selecionadas' }) }} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">⇄ Trocar bloco só {quais}</button>
                   {um && <p className="text-[10px] text-gray-400">Shift+clique pra selecionar mais de uma.</p>}
                 </section>
@@ -3663,7 +3689,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">{ns.length} trechos de perfil/fita</p>
-                  <button onClick={() => openSpecs(ns.map(x => 's' + x.id))} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só destes {ns.length}</button>
+                  <button onClick={() => setEscolherModelo(ns.map(x => 's' + x.id))} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só destes {ns.length}</button>
                   {jaUnidos
                     ? <button onClick={() => separar(ns[0])} className="w-full text-xs font-medium border border-sky-600 text-sky-700 rounded-lg py-1.5">Separar</button>
                     : <button onClick={() => unir(sel)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Unir (uma fita e uma fonte pro total)</button>}
@@ -3801,6 +3827,42 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )
             })()}
 
+            {escolherModelo && model && (() => {
+              const keys = escolherModelo, blocos = keys[0][0] === 'c'
+              const tipos = new Set<string>(blocos ? ['bloco'] : ed.shapes.filter(x => keys.includes('s' + x.id)).map(x => x.kind))
+              const usados = items.filter(i => tipos.has(i.kind))
+              return (
+                <div data-nozoom className="fixed inset-0 z-[70] p-6 flex items-center justify-center bg-black/40" onClick={() => setEscolherModelo(null)}>
+                  <div className="w-full max-w-md max-h-full flex flex-col bg-white rounded-xl shadow-2xl p-4" onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setEscolherModelo(null) }}>
+                    <div className="flex items-center gap-3 mb-1">
+                      <p className="text-sm font-bold text-navy">Mudar {keys.length} selecionado(s) para…</p>
+                      <button onClick={() => setEscolherModelo(null)} className="ml-auto text-xs text-gray-500">cancelar</button>
+                    </div>
+                    <p className="text-[11px] text-gray-500 mb-2">Já usados neste desenho:</p>
+                    <div className="overflow-y-auto divide-y divide-gray-100 border border-gray-100 rounded-lg">
+                      {usados.map(i => {
+                        const atual = keys.every(k => i.keys.includes(k))
+                        return (
+                          <button key={i.key} disabled={atual} onClick={() => aplicarModelo(i)} className="w-full flex items-center gap-2 px-2 py-1.5 text-left hover:bg-brand-50 disabled:opacity-50 disabled:hover:bg-transparent">
+                            <ItemThumb it={i} lib={i.kind === 'bloco' ? libDefs.current.get(i.block ?? '') : undefined} />
+                            <span className="flex-1 min-w-0">
+                              <span className="block text-xs font-medium text-gray-800 truncate">{describe(i)}</span>
+                              <span className="block text-[10px] text-gray-400 truncate">{[i.mounting, i.power, i.light].filter(Boolean).join(' · ')}</span>
+                            </span>
+                            <span className="text-[10px] text-gray-400 shrink-0">{atual ? 'atual' : qtyLabel(i)}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    <p className="text-[11px] text-gray-500 mt-3 mb-1">Ou um novo:</p>
+                    <div className="space-y-1.5">
+                      <button onClick={() => { setEscolherModelo(null); openSpecs(keys) }} className="w-full text-xs font-semibold bg-brand-600 text-white rounded-lg py-2">+ Novo modelo (preencher especificação)</button>
+                      {blocos && <button onClick={() => { setEscolherModelo(null); setTrocarBusca(''); setTrocar({ keys, titulo: 'selecionada(s)' }) }} className="w-full text-xs font-semibold border border-brand-500 text-brand-700 rounded-lg py-2">+ Outro bloco da biblioteca</button>}
+                    </div>
+                  </div>
+                </div>
+              )
+            })()}
             {trocar && (
               <div data-nozoom className="fixed inset-0 z-[70] p-6 flex items-center justify-center bg-black/40" onClick={() => setTrocar(null)}>
                 <div className="w-full max-w-4xl max-h-full flex flex-col bg-white rounded-xl shadow-2xl p-4" onClick={e => e.stopPropagation()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setTrocar(null) }}>
