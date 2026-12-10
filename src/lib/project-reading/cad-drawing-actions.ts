@@ -223,6 +223,7 @@ export async function saveCadThumb(id: string, dataUrl: string): Promise<{ error
 // ── apresentação ao cliente salva no desenho ──
 export interface ApresConfig {
   titulo: string; cliente: string; endereco: string
+  data?: string
   imgAmb: Record<string, string>; imgProd: Record<string, string> // caminhos no Storage
   marcasImg: Record<string, { n: number; fx: number; fy: number }[]>
   ocultos: string[]; nomes: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean

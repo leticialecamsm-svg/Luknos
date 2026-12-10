@@ -11,6 +11,8 @@ import { describe } from '@/lib/project-reading/cad-legend'
 export interface Marca { n: number; fx: number; fy: number }
 export interface ApresState {
   titulo: string; cliente: string; endereco: string
+  /** Data da capa; sem valor, usa a do desenho. */
+  data?: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
   ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
   /** Ambientes em que o gráfico de iluminação vai numa página só dele. */
@@ -23,6 +25,7 @@ const LAYOUTS: [Layout, string][] = [['junto', 'Planta + iluminação'], ['plant
 const layoutDe = (a: ApresState, amb: string): Layout => (a.luzSep?.includes(amb) ? 'separada' : a.semLuz?.includes(amb) ? 'planta' : 'junto')
 
 interface Props {
+  dataPadrao: string
   apres: ApresState
   setApres: (fn: (a: ApresState) => ApresState) => void
   dados: (a: ApresState) => AmbienteApres[]
@@ -45,7 +48,7 @@ function CampoAdiado({ valor, aoMudar, className, ms = 600 }: { valor: string; a
 }
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
-export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, onClose, onBaixou, cachePaginas }: Props) {
+export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gerar, salvar, onClose, onBaixou, cachePaginas }: Props) {
   const [paginas, setPaginas] = useState<string[]>([])
   const [mapa, setMapa] = useState<PaginaMapa[]>([])
   const [ambs, setAmbs] = useState<AmbienteApres[]>([])
@@ -91,7 +94,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
+  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -107,7 +110,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
         // cada página tem uma "assinatura" do que ela mostra: só redesenha as que mudaram
         const mp = mapaPaginas(lista, a.paginas), str = (x: unknown) => JSON.stringify(x, (_, y) => (typeof y === 'string' && y.length > 400 ? `#${y.length}:${y.slice(0, 30)}${y.slice(-30)}` : y))
         const sigs = mp.map((m, i) => {
-          if (m.tipo === 'capa') return str(['capa', a.titulo, a.cliente, a.endereco, lista.length])
+          if (m.tipo === 'capa') return str(['capa', a.titulo, a.cliente, a.endereco, a.data, lista.length])
           if (m.tipo === 'fim') return str(['fim', i])
           if (m.tipo === 'extra') return `extra:${m.id}` // desenhada na própria tela, não vem do PDF
           if (m.tipo === 'luz') { const am = lista[m.amb!]; return str(['luz', i, am.nome, am.areaM2, am.avaliacao]) }
@@ -242,6 +245,8 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
             <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
               <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
+          <label className="block text-[11px] text-gray-500">Data
+            <CampoAdiado valor={apres.data ?? dataPadrao} aoMudar={v => setApres(p => ({ ...p, data: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
           <button onClick={() => { setNovaAberta(v => !v); setAmbNova(n => n || nomesAmbs[0] || '') }} className="w-full text-xs font-semibold border border-brand-600 text-brand-600 rounded-lg py-2 hover:bg-brand-50">+ Nova página</button>
           {novaAberta && (

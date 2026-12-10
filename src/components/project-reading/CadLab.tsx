@@ -841,7 +841,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
       // imagem que não baixar continua com o caminho salvo, pra não se perder no próximo salvamento
       const paginas = await Promise.all((cfg.paginas ?? []).map(async p => ({ ...p, blocos: await Promise.all(p.blocos.map(async b => (b.tipo === 'imagem' ? { ...b, img: (await baixa(b.img)) ?? b.img } : b))) })))
-      setApres({ paginas, luzSep: cfg.luzSep ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
+      setApres({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
     } catch { setApres(base) }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
@@ -865,7 +865,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (const b of pg.blocos) blocos.push(b.tipo === 'imagem' ? { ...b, img: (await sobe({ i: b.img })).i } : b)
         paginas.push({ ...pg, blocos })
       }
-      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], paginas })
+      const r = await saveCadApresentacao(did, { data: a.data, titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], paginas })
       return !r.error
     } catch { return false }
   }
@@ -913,7 +913,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
-          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, extras: a.paginas, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
+          info: { ...plotRef.current, data: a.data ?? plotRef.current.data, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, extras: a.paginas, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           imagemDoPlano: async (v, w, h, luz) => {
             let mp = imgsPlano.current.get(edRef.current); if (!mp) { mp = new Map(); imgsPlano.current.set(edRef.current, mp) }
             const ck = [v.cx, v.cy, v.scale, w, h, luz].join('|'); if (mp.has(ck)) return mp.get(ck)!
@@ -3127,7 +3127,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && apres && (
-        <CadApresentacaoEditor apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
+        <CadApresentacaoEditor dataPadrao={plot.data} apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
           onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
