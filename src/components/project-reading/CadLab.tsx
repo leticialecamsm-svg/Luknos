@@ -36,6 +36,7 @@ import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
 import { cruzamento, trechoAparar, type Seg4 } from '@/lib/project-reading/cad-trim'
 import { luzDoItem, luzDoSpot } from '@/lib/project-reading/cad-ies-padrao'
 import { facho, lux, luxDirigido, intensidadeEm, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
+import { vizinhos, mesmaDivisa } from '@/lib/project-reading/cad-integrado'
 import { aimDoItem, alvo, distParede, paredesDaLinha, mirarEm, INCL_PADRAO } from '@/lib/project-reading/cad-mira'
 
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
@@ -45,6 +46,16 @@ const salaEm = (shapes: Shape[], x: number, y: number) => {
   let sala: number[] | null = null, area = Infinity
   for (const r of shapes) { if (!isRoom(r) || !pointInPoly(r.pts, x, y)) continue; const a = polyArea(r.pts); if (a < area) { area = a; sala = r.pts } }
   return sala
+}
+/** Paredes integradas do ambiente que tem este contorno. */
+const abertasDe = (shapes: Shape[], pts: number[]) => shapes.find(r => r.pts === pts)?.abertas
+/** Contornos dos ambientes do outro lado das paredes integradas. */
+const vizinhosDe = (shapes: Shape[], pts: number[], metro?: number) => {
+  const abertas = abertasDe(shapes, pts); if (!abertas?.length) return []
+  const outras = shapes.filter(r => isRoom(r) && r.pts !== pts).map(r => r.pts)
+  const xs = pts.filter((_, i) => i % 2 === 0)
+  // sem a escala do desenho, estima: um cômodo tem poucos metros de largura
+  return vizinhos(pts, abertas, outras, metro ?? (Math.max(...xs) - Math.min(...xs)) / 4).map(i => outras[i])
 }
 const SPOT_FORMA = spotDesenho()
 const SPOT_PERFIL_FORMA = spotPerfilDesenho()
@@ -64,7 +75,7 @@ import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
@@ -206,6 +217,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [trocarBusca, setTrocarBusca] = useState('')
   const [escolherModelo, setEscolherModelo] = useState<string[] | null>(null) // chaves selecionadas pra receber um modelo já usado no desenho
   const [calcId, setCalcId] = useState<number | null>(null)
+  const [areaSel, setAreaSel] = useState<number | null>(null) // aba aberta no cálculo (null = Geral)
+  const [abrirId, setAbrirId] = useState<number | null>(null) // ambiente em que se está marcando as paredes integradas
   const [mapaLux, setMapaLux] = useState(true)
   const [radRes, setRadRes] = useState<null | { id: number; r: Radiosidade; ms: number }>(null)
   const [radBusy, setRadBusy] = useState(false)
@@ -402,7 +415,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (s.kind === 'circle') { const [x, y] = ap6(T, s.pts[0], s.pts[1]); return { ...s, pts: [x, y, s.pts[2]] } }
     const out: number[] = []
     for (let i = 0; i < s.pts.length; i += 2) out.push(...ap6(T, s.pts[i], s.pts[i + 1]))
-    return { ...s, pts: out, rotulo: s.rotulo ? ap6(T, ...s.rotulo) : undefined, rot: s.kind === 'text' ? (s.rot ?? 0) + Math.atan2(T[1], T[0]) : s.rot }
+    const areas = s.areas?.map(a => { const q: number[] = []; for (let i = 0; i < a.pts.length; i += 2) q.push(...ap6(T, a.pts[i], a.pts[i + 1])); return { ...a, pts: q } })
+    return { ...s, areas, pts: out, rotulo: s.rotulo ? ap6(T, ...s.rotulo) : undefined, rot: s.kind === 'text' ? (s.rot ?? 0) + Math.atan2(T[1], T[0]) : s.rot }
   }
   const xfDim = (d: Dim, T: M6): Dim => {
     const [ax, ay] = ap6(T, d.ax, d.ay), [bx, by] = ap6(T, d.bx, d.by)
@@ -1794,16 +1808,24 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     // a luz não atravessa parede: recorta no ambiente (o menor) que contém o ponto; sem ambiente marcado, não recorta
     const clipSala = (x: number, y: number) => {
-      let sala: number[] | null = null, ar0 = Infinity
-      for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, x, y)) continue; const ar = polyArea(r.pts); if (ar < ar0) { ar0 = ar; sala = r.pts } }
-      if (!sala) return
-      ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip()
+      const sala = salaEm(ed.shapes, x, y)
+      if (sala) recortar(sala)
+    }
+    function recortar(sala: number[]) {
+      ctx.beginPath()
+      for (const p of [sala, ...vizinhosDe(ed.shapes, sala)]) {
+        let giro = 0; for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; giro += p[k] * p[j + 1] - p[j] * p[k + 1] }
+        const n = p.length / 2
+        for (let i = 0; i < n; i++) { const k = (giro < 0 ? n - 1 - i : i) * 2, [X, Y] = toScreen(p[k], p[k + 1], w, h); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } // mesmo sentido, pra somar as áreas
+        ctx.closePath()
+      }
+      ctx.clip()
     }
     // facho inclinado: oval no chão, deslocado pra onde o spot aponta; se bater na parede, encosta nela
     const fachoInclinado = (l: Luz, f: ReturnType<typeof facho>, aim: { incl: number; azim: number }, x: number, y: number) => {
       const u = model.unitToMeters, h0 = Math.max(0.1, l.pd - (l.plano ?? 0))
       const sala = salaEm(ed.shapes, x, y)
-      const a = alvo(aim, h0, sala ? distParede(sala, x, y, aim.azim) * u : Infinity)
+      const a = alvo(aim, h0, sala ? distParede(sala, x, y, aim.azim, abertasDe(ed.shapes, sala)) * u : Infinity)
       const rad2 = (aim.azim * Math.PI) / 180, ax = Math.cos(rad2), ay = Math.sin(rad2)
       const cx = x + (ax * a.dist) / u, cy = y + (ay * a.dist) / u
       const t = (aim.incl * Math.PI) / 180
@@ -1915,11 +1937,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const mx = (ax + bx) / 2 + (nx * 0.15) / u, my = (ay + by) / 2 + (ny * 0.15) / u
           let sala: number[] | null = null, areaSala = Infinity
           for (const r of ed.shapes) { if (!isRoom(r) || !pointInPoly(r.pts, mx, my)) continue; const ar = polyArea(r.pts); if (ar < areaSala) { areaSala = ar; sala = r.pts } }
-          const paredes = sala ? paredesDaLinha(sala.map((v: number) => v * u), [ax * u, ay * u], [bx * u, by * u], ld) : null
+          const paredes = sala ? paredesDaLinha(sala.map((v: number) => v * u), [ax * u, ay * u], [bx * u, by * u], ld, abertasDe(ed.shapes, sala)) : null
           const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y)
           for (let k = 0; k <= 24; k++) { const d = a0 + ((a1 - a0) * k) / 24; g.addColorStop(k / 24, `rgba(250,204,21,${(0.5 * Math.min(1, (paredes ? luxComParede(l, d, paredes.frente, paredes.tras, calcPar.rp) : luxLinear(l, d)) / LUX_CHEIO)).toFixed(3)})`) }
           ctx.save()
-          if (sala) { ctx.beginPath(); for (let k = 0; k + 1 < sala.length; k += 2) { const [X, Y] = toScreen(sala[k], sala[k + 1], w, h); k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y) } ctx.closePath(); ctx.clip() }
+          if (sala) recortar(sala)
           ctx.fillStyle = g; ctx.beginPath()
           ;[P(ax, ay, a0), P(bx, by, a0), P(bx, by, a1), P(ax, ay, a1)].forEach(([X, Y], k) => (k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y)))
           ctx.closePath(); ctx.fill()
@@ -2039,6 +2061,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.closePath()
           ctx.globalAlpha = on ? 0.22 : 0.1; ctx.fillStyle = s.stroke; ctx.fill(); ctx.globalAlpha = 1
           ctx.strokeStyle = on ? SEL : s.stroke; ctx.lineWidth = on ? 2 : 1; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([])
+          const marcando = tool === 'abrir' && abrirId === s.id
+          for (let i = 0; i < s.pts.length / 2; i++) {
+            const aberta = s.abertas?.includes(i); if (!aberta && !marcando) continue
+            const j = (i * 2 + 2) % s.pts.length, [x0, y0] = toScreen(s.pts[i * 2], s.pts[i * 2 + 1], w, h), [x1, y1] = toScreen(s.pts[j], s.pts[j + 1], w, h)
+            ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1)
+            ctx.strokeStyle = BG; ctx.lineWidth = marcando ? 7 : 4; ctx.stroke()
+            ctx.strokeStyle = aberta ? '#38bdf8' : '#f59e0b'; ctx.lineWidth = marcando ? 5 : 2.5; ctx.setLineDash(aberta ? [3, 7] : []); ctx.stroke(); ctx.setLineDash([])
+          }
         }
         ctx.textAlign = 'center'
         ctx.save(); ctx.translate(tx, ty)
@@ -2211,6 +2241,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.font = 'bold 11px sans-serif'; const tw = ctx.measureText(c.nome).width
       ctx.fillStyle = c.cor; ctx.fillRect(x + 10, y + 14, tw + 10, 17)
       ctx.fillStyle = '#fff'; ctx.fillText(c.nome, x + 15, y + 26)
+    })
+    // áreas medidas do ambiente que está em cálculo
+    if (!printing && calcRoom?.areas?.length) calcRoom.areas.forEach((a, i) => {
+      const on = a.id === areaSel
+      ctx.beginPath()
+      for (let k = 0; k < a.pts.length; k += 2) { const [x, y] = toScreen(a.pts[k], a.pts[k + 1], w, h); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y) }
+      ctx.closePath()
+      ctx.fillStyle = on ? 'rgba(56,189,248,0.18)' : 'rgba(56,189,248,0.07)'; ctx.fill()
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = on ? 2 : 1; ctx.setLineDash(on ? [] : [4, 3]); ctx.stroke(); ctx.setLineDash([])
+      const [tx, ty] = toScreen(a.pts[0], a.pts[1], w, h), m = areasRes[i]
+      const t = `${a.nome}${m ? ` · ${Math.round(m.em)} lx` : ''}`
+      ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'start'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(t, tx + 4, ty - 5); ctx.fillStyle = '#7dd3fc'; ctx.fillText(t, tx + 4, ty - 5)
     })
     // miras dos spots selecionados: arraste a bolinha pra onde a luz deve ir
     if (!printing && tool === 'select') for (const m of miras(ed.shapes, sel)) {
@@ -2474,7 +2516,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (it.t !== 'spot') return
       const q = pontoEm(x.pts, it.f), aim = aimDoItem(it, q)!, l = luzDoSpot(x.specs?.spot?.luz, x.specs?.spot?.name)
       const sala = salaEm(shapes, q.x, q.y)
-      const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.7) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim) * u : Infinity)
+      const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.7) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim, abertasDe(ed.shapes, sala)) * u : Infinity)
       const d = Math.max(0.3, a.dist) / u, r = (aim.azim * Math.PI) / 180
       out.push({ id: x.id, k, x: q.x + Math.cos(r) * d, y: q.y + Math.sin(r) * d, sx: q.x, sy: q.y })
     })
@@ -2521,7 +2563,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { px, py, w, h } = pos(e)
     if (e.button === 1 || (e.button === 0 && tool === 'pan')) { gesture.current = { type: 'pan', x: px, y: py, cx: view.current.cx, cy: view.current.cy }; return }
     if (e.button === 0 && tool === 'perfil' && !draft.length) { arrasto.current = { px, py, p: mirar(...toWorld(px, py, w, h), e.shiftKey).p }; return }
-    if (e.button === 0 && (tool === 'plotar' || tool === 'identificar')) { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
+    if (e.button === 0 && tool === 'abrir') { // clicar numa parede liga/desliga "integrada"
+      const [x, y] = toWorld(px, py, w, h), s = edRef.current.shapes.find(r => r.id === abrirId)
+      if (!s) { setTool('select'); return }
+      let melhor = -1, dist = 14 / view.current.scale
+      for (let i = 0; i < s.pts.length / 2; i++) {
+        const j = (i * 2 + 2) % s.pts.length, ax = s.pts[i * 2], ay = s.pts[i * 2 + 1], dx = s.pts[j] - ax, dy = s.pts[j + 1] - ay, d2 = dx * dx + dy * dy
+        const t = d2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / d2)) : 0, d = Math.hypot(ax + dx * t - x, ay + dy * t - y)
+        if (d < dist) { dist = d; melhor = i }
+      }
+      if (melhor >= 0 && model) { // vale pros dois lados: a mesma divisa abre (ou fecha) no vizinho
+        const abrir = !s.abertas?.includes(melhor), e0 = edRef.current
+        const mudar = (r: Shape, ks: number[]) => ({ ...r, abertas: abrir ? Array.from(new Set([...(r.abertas ?? []), ...ks])) : (r.abertas ?? []).filter(k => !ks.includes(k)) })
+        commit({ ...e0, shapes: e0.shapes.map(r => (r.id === s.id ? mudar(r, [melhor]) : isRoom(r) ? (k => (k.length ? mudar(r, k) : r))(mesmaDivisa(s.pts, melhor, r.pts, 1 / model.unitToMeters)) : r)) })
+      }
+      return
+    }
+    if (e.button === 0 && (tool === 'plotar' || tool === 'identificar' || tool === 'areacalc')) { gesture.current = { type: 'box', x: px, y: py, cx: 0, cy: 0, bx: px, by: py }; return }
     if (e.button !== 0 || tool !== 'select') return
     const [wx, wy] = toWorld(px, py, w, h)
     { // mira do spot (bolinha onde o facho bate): arrasta pra apontar
@@ -2608,7 +2666,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (i !== g.grip) return it
         const u = modelRef.current!.unitToMeters, q = pontoEm(x.pts, it.f), l = luzDoSpot(x.specs?.[it.t]?.luz, x.specs?.[it.t]?.name)
         const pd = l?.pd ?? 2.7, sala = salaEm(g.base!.shapes, q.x, q.y)
-        return { ...it, aim: mirarEm((wx - q.x) * u, (wy - q.y) * u, Math.max(0.1, pd - (l?.plano ?? 0)), pd, az => (sala ? distParede(sala, q.x, q.y, az) * u : Infinity)) }
+        return { ...it, aim: mirarEm((wx - q.x) * u, (wy - q.y) * u, Math.max(0.1, pd - (l?.plano ?? 0)), pd, az => (sala ? distParede(sala, q.x, q.y, az, abertasDe(g.base!.shapes, sala)) * u : Infinity)) }
       }) })) })
       return
     }
@@ -2671,6 +2729,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
+    if (g.type === 'box' && tool === 'areacalc') {
+      setBox(null)
+      if (!box || !wrapRef.current || !calcRoom || Math.abs(box.x1 - box.x0) < 6 || Math.abs(box.y1 - box.y0) < 6) return
+      const cw = wrapRef.current.clientWidth, ch = wrapRef.current.clientHeight
+      const pts = ([[box.x0, box.y0], [box.x1, box.y0], [box.x1, box.y1], [box.x0, box.y1]] as const).flatMap(([x, y]) => toWorld(x, y, cw, ch))
+      const id = Date.now(), n = (calcRoom.areas?.length ?? 0) + 1
+      patchShape(calcRoom.id, r => ({ ...r, areas: [...(r.areas ?? []), { id, nome: n === 1 ? 'Bancada' : `Área ${n}`, pts, meta: 300, plano: 0.9 }] }))
+      setAreaSel(id); setTool('select')
+      return
+    }
     if (g.type === 'box' && tool === 'identificar') {
       setBox(null)
       if (!box || !wrapRef.current || Math.abs(box.x1 - box.x0) < 4 || Math.abs(box.y1 - box.y0) < 4) return
@@ -2736,7 +2804,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setDraft(tool === 'linha' ? [p] : []) // a linha continua do último ponto; Esc / botão direito termina
   }
   function onClick(e: React.MouseEvent) {
-    if (tool === 'select' || tool === 'pan' || tool === 'plotar' || tool === 'identificar') return
+    if (tool === 'select' || tool === 'pan' || tool === 'plotar' || tool === 'identificar' || tool === 'areacalc' || tool === 'abrir') return
     if (textEditRef.current) return // o campo de texto está aberto (o blur confirma)
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
@@ -3147,7 +3215,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const u = model.unitToMeters, poly = calcRoom.pts.map(v => v * u)
     const par = (s?: string) => { const r = /(\d+(?:[.,]\d+)?)/.exec(s ?? ''); return r ? Number(r[1].replace(',', '.')) : 0 }
     const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
-    const dentroP = (x: number, y: number) => pointInPoly(calcRoom.pts, x, y)
+    const viz = vizinhosDe(ed.shapes, calcRoom.pts, 1 / u) // ambientes integrados: a luz deles entra aqui
+    const doVizinho = (x: number, y: number) => !pointInPoly(calcRoom.pts, x, y)
+    const dentroP = (x: number, y: number) => pointInPoly(calcRoom.pts, x, y) || viz.some(p => pointInPoly(p, x, y))
     for (const c of ed.cp) {
       const o = model.objs[c.src]
       if (!o || o.kind !== 'LIB') continue
@@ -3155,29 +3225,29 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const cx = m6[0] * mx + m6[2] * my + m6[4], cy = m6[1] * mx + m6[3] * my + m6[5]
       if (!dentroP(cx, cy)) continue
       const l = luzDoItem(c.spec?.luz, model.objs[c.src]?.name, c.spec?.name)
-      if (l && (l.ies || l.fluxo)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id } })
+      if (l && (l.ies || l.fluxo)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id }, vizinho: doVizinho(cx, cy) })
     }
     for (const s of ed.shapes) {
       if (s.kind === 'trilho' || s.kind === 'perfil') for (let k = 0; k < (s.itens ?? []).length; k++) {
         const it = s.itens![k]
         const sp = s.specs?.[it.t], l = it.t === 'spot' ? luzDoSpot(sp?.luz, sp?.name) : luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
         const q = pontoEm(s.pts, it.f)
-        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k } })
+        if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k }, vizinho: doVizinho(q.x, q.y) })
       }
       if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
           if (!dentroP(mxp, myp)) continue
           const L = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) * u
-          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: efetiva(s.spec.luzLin, s.kind === 'perfil'), watts: (s.wm ?? 0) * L })
+          lineares.push({ a: [s.pts[i] * u, s.pts[i + 1] * u], b: [s.pts[i + 2] * u, s.pts[i + 3] * u], l: efetiva(s.spec.luzLin, s.kind === 'perfil'), watts: (s.wm ?? 0) * L, vizinho: doVizinho(mxp, myp) })
         }
       }
     }
-    const r = calcular(poly, pontos, lineares, calcPar, comMapa)
+    const r = calcular(poly, pontos, lineares, calcPar, comMapa, { abertas: calcRoom.abertas })
     // valores pontuais a cada 1 m
     const coarse: { x: number; y: number; e: number }[] = [], visto = new Set<string>()
     for (const c of r.visual) { const k = Math.round(c.x) + ',' + Math.round(c.y); if (Math.hypot(c.x - Math.round(c.x), c.y - Math.round(c.y)) < r.passoVisual * 0.75 && !visto.has(k)) { visto.add(k); coarse.push(c) } }
-    return { ...r, coarse, pontos: pontos.length, lineares: lineares.length, fontes: { pontos, lineares, poly } }
+    return { ...r, coarse, pontos: pontos.filter(p => !p.vizinho).length, lineares: lineares.filter(f => !f.vizinho).length, fontes: { pontos, lineares, poly } }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const calcRes = useMemo(() => (calcRoom ? calcularAmbiente(calcRoom, calcPar) : null), [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
@@ -3187,7 +3257,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setTimeout(() => {
       try {
         const t = Date.now()
-        const r = resolver(calcRes.fontes.poly, calcRes.fontes.pontos, calcRes.fontes.lineares, calcPar)
+        const r = resolver(calcRes.fontes.poly, calcRes.fontes.pontos, calcRes.fontes.lineares, calcPar, { abertas: calcRoom.abertas })
         setRadRes({ id: calcRoom.id, r, ms: Date.now() - t }); setMapaLux(true)
       } catch (err) { setAviso('Não consegui calcular a radiosidade: ' + (err instanceof Error ? err.message : 'erro')) }
       setRadBusy(false)
@@ -3219,6 +3289,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const altsDaSala = calcRoom ? alts.filter(a => a.roomId === calcRoom.id) : []
   const rad = radRes && calcRoom && radRes.id === calcRoom.id ? radRes.r : null
+  // resultado de cada área marcada (usa a radiosidade quando ela foi calculada)
+  const areasRes = useMemo(() => (calcRoom && calcRes && model ? (calcRoom.areas ?? []).map(a => {
+    const medir = a.pts.map(v => v * model.unitToMeters), par = { ...calcPar, plano: a.plano, meta: a.meta }
+    const m = calcular(calcRes.fontes.poly, calcRes.fontes.pontos, calcRes.fontes.lineares, par, false, { abertas: calcRoom.abertas, medir }).m
+    if (!rad) return m
+    const xs = medir.filter((_, i) => i % 2 === 0), ys = medir.filter((_, i) => i % 2 === 1), vals: number[] = []
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+      const x = Math.min(...xs) + ((i + 0.5) / 6) * (Math.max(...xs) - Math.min(...xs)), y = Math.min(...ys) + ((j + 0.5) / 6) * (Math.max(...ys) - Math.min(...ys))
+      if (pointInPoly(medir, x, y)) vals.push(rad.ponto(x, y, a.plano, 0, 0, 1))
+    }
+    if (!vals.length) return m
+    const em = vals.reduce((s, v) => s + v, 0) / vals.length, emin = Math.min(...vals), emax = Math.max(...vals)
+    return { ...m, em, emin, emax, u0: em ? emin / em : 0 }
+  }) : []), [calcRes, rad]) // eslint-disable-line react-hooks/exhaustive-deps
   // em qual ambiente está cada item (pra listar o conteúdo de cada um)
   const roomOfKey = new Map<string, string>()
   if (model && rooms.length) for (const it of items) for (const k of it.keys) {
@@ -3440,6 +3524,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'centro' && (centroA ? 'Centerline: clique na SEGUNDA linha' : 'Centerline: clique na PRIMEIRA linha')}
                   {tool === 'distribuir' && (dist.escolhendo ? 'Clique na luminária modelo' : ['Distribuir luz: clique na 1ª extremidade da parede', 'Clique na 2ª extremidade da parede (Shift solta o reto)', 'Clique no LADO onde as luminárias devem ficar', 'Confira os valores na caixa à direita'][dist.pts.length])}
                   {tool === 'plotar' && 'Arraste um retângulo em volta da área que vai pro PDF (Esc cancela)'}
+                  {tool === 'areacalc' && 'Arraste um retângulo sobre a área que você quer medir, ex.: a bancada (Esc cancela)'}
+                  {tool === 'abrir' && 'Clique nas paredes integradas (azul pontilhado = aberta; clique de novo pra fechar). Esc termina.'}
                   {tool === 'ambiente' && (ambClique.current && !draft.length ? 'Clique dentro de um cômodo: o contorno sai pelas paredes (Esc termina)' : draft.length < 3 ? 'Ambiente: clique nos cantos (sai reto; Shift solta)' : 'Continue nos cantos — clique no 1º ponto, Enter ou duplo clique pra fechar')}
                   {tool === 'texto' && 'Clique onde o texto começa e digite (Enter confirma). Duplo clique num texto edita.'}
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
@@ -4086,6 +4172,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 </label>
               )
               const f1 = (n: number, d = 0) => n.toFixed(d).replace('.', ',')
+              const areaAtual = calcRoom.areas?.find(a => a.id === areaSel) ?? null
               return (
                 <section className="border border-amber-300 bg-amber-50/40 rounded-xl p-3 space-y-2">
                   <div className="flex items-center gap-2">
@@ -4093,6 +4180,45 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <label className="flex items-center gap-1 text-[10px] text-gray-600"><input type="checkbox" checked={mapaLux} onChange={e => setMapaLux(e.target.checked)} /> mapa</label>
                     <button onClick={() => setCalcId(null)} className="text-[11px] text-gray-500 underline">fechar</button>
                   </div>
+                  <div className="flex flex-wrap items-center gap-1 border-b border-amber-200 pb-1.5">
+                    {[{ id: null as number | null, nome: 'Geral' }, ...(calcRoom.areas ?? [])].map(a => (
+                      <button key={a.id ?? 'geral'} onClick={() => setAreaSel(a.id)} className={cn('text-[11px] rounded-lg px-2.5 py-1 border', (areaAtual?.id ?? null) === a.id ? 'bg-amber-600 border-amber-600 text-white font-semibold' : 'bg-white border-gray-200 text-gray-700 hover:bg-gray-50')}>{a.nome}</button>
+                    ))}
+                    <button onClick={() => { setTool('areacalc'); setAviso(null) }} title="Medir uma área específica" className="text-sm leading-none rounded-lg px-2 py-1 border border-dashed border-amber-500 text-amber-700 bg-white hover:bg-amber-50">+</button>
+                    <Dica>Clique no + e arraste um retângulo sobre a bancada, a mesa ou o espelho. Cada área vira uma aba com a sua meta e a sua altura, e fica salva no ambiente.</Dica>
+                  </div>
+                  {areaAtual && (() => {
+                    const i = (calcRoom.areas ?? []).findIndex(a => a.id === areaAtual.id), m = areasRes[i]
+                    const mudar = (d: Partial<typeof areaAtual>) => patchShape(calcRoom.id, x => ({ ...x, areas: (x.areas ?? []).map(a => (a.id === areaAtual.id ? { ...a, ...d } : a)) }))
+                    const campo = (rot: string, valor: string, un: string, gravar: (v: string) => void) => (
+                      <label key={`${areaAtual.id}:${rot}:${valor}`} className="flex flex-col text-[10px] text-gray-500">{rot}
+                        <span className="flex items-center gap-1"><input defaultValue={valor} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onBlur={e => { if (e.target.value !== valor) gravar(e.target.value) }} className="w-full text-xs border border-gray-200 rounded px-1.5 py-0.5 bg-white text-gray-800" />{un && <span>{un}</span>}</span>
+                      </label>
+                    )
+                    const nivel = !m ? null : m.em < areaAtual.meta * 0.9 ? 'falta' : m.em > areaAtual.meta * 1.5 ? 'sobra' : 'ok'
+                    return (
+                      <div className="space-y-2">
+                        {campo('Nome da área', areaAtual.nome, '', v => { if (v.trim()) mudar({ nome: v.trim() }) })}
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {campo('Meta', String(areaAtual.meta), 'lx', v => { const n = num(v, NaN); if (n > 0) mudar({ meta: n }) })}
+                          {campo('Altura onde mede', String(areaAtual.plano).replace('.', ','), 'm', v => { const n = num(v, NaN); if (n >= 0) mudar({ plano: n }) })}
+                        </div>
+                        {m && (<>
+                          <div className="grid grid-cols-2 gap-1 text-center">
+                            {([['Média na área', f1(m.em) + ' lx'], ['Uniformidade (U0)', f1(m.u0, 2)], ['Mínimo', f1(m.emin) + ' lx'], ['Máximo', f1(m.emax) + ' lx']] as const).map(([k, v]) => (
+                              <div key={k} className="bg-white border border-gray-200 rounded-lg py-1"><p className="text-[9px] text-gray-400">{k}</p><p className="text-xs font-bold text-gray-800">{v}</p></div>
+                            ))}
+                          </div>
+                          <p className={cn('text-[11px] rounded px-2 py-1', nivel === 'falta' ? 'bg-red-50 text-red-700' : nivel === 'sobra' ? 'bg-amber-100 text-amber-900' : 'bg-green-50 text-green-700')}>
+                            {nivel === 'falta' ? `Falta luz aqui: chegam ${Math.round(m.em)} lx e a meta é ${areaAtual.meta} lx.` : nivel === 'sobra' ? `Sobra luz aqui: chegam ${Math.round(m.em)} lx para uma meta de ${areaAtual.meta} lx.` : `Luz adequada: chegam ${Math.round(m.em)} lx (meta ${areaAtual.meta} lx).`}
+                          </p>
+                        </>)}
+                        <button onClick={() => { patchShape(calcRoom.id, x => ({ ...x, areas: (x.areas ?? []).filter(a => a.id !== areaAtual.id) })); setAreaSel(null) }} className="text-[11px] text-red-600 hover:underline">Excluir esta área</button>
+                      </div>
+                    )
+                  })()}
+                  {!areaAtual && (<>
+                  <button onClick={() => { setAbrirId(calcRoom.id); setTool('abrir') }} className="w-full text-[11px] font-medium border border-sky-300 text-sky-800 bg-white rounded-lg py-1 hover:bg-sky-50">Paredes integradas{calcRoom.abertas?.length ? ` (${calcRoom.abertas.length})` : ''}</button>
                   <div className="grid grid-cols-3 gap-1.5">
                     {camp('Meta', 'meta', 'lx')}{camp('U0 mínimo', 'u0', '')}{camp('Manutenção', 'fm', '')}
                     {camp('Pé-direito', 'pd', 'm')}{camp('Plano útil', 'plano', 'm')}{camp('Borda fora', 'borda', 'm')}
@@ -4150,6 +4276,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <div className="flex items-center gap-1 text-[9px] text-gray-500"><span className="w-3 h-3 rounded-sm" style={{ background: corFalsa(pr.meta * 0.25, pr.meta) }} /> abaixo de 50% da meta <span className="w-3 h-3 rounded-sm ml-1" style={{ background: corFalsa(pr.meta, pr.meta) }} /> na faixa <span className="w-3 h-3 rounded-sm ml-1" style={{ background: corFalsa(pr.meta * 2.5, pr.meta) }} /> acima de 150%</div>
                   </>)}
                   <p className="text-[10px] text-gray-400">Luz direta pelo IES/fluxo + refletida média, vezes a manutenção. Sem móveis, luz natural nem reflexão entre superfícies (aproximada). Ferramenta de decisão; o laudo final continua no DIALux.</p>
+                  </>)}
                 </section>
               )
             })()}
@@ -4178,6 +4305,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         <span className="text-[10px] text-gray-400 whitespace-nowrap">{(polyArea(r.pts) * model.unitToMeters ** 2).toFixed(2).replace('.', ',')} m²</span>
                         <button onClick={() => { setCalcId(calcId === r.id ? null : r.id); setMapaLux(true) }} className={cn('text-[10px] underline', calcId === r.id ? 'text-amber-700 font-semibold' : 'text-brand-600')}>calcular luz</button>
                         <button onClick={() => renameRoom(r)} className="text-[10px] text-brand-600 underline">editar</button>
+                        <button onClick={() => { setAbrirId(r.id); setTool('abrir'); setSel(['s' + r.id]) }} title="Marcar paredes integradas com outro ambiente" className={cn('text-[10px] underline', tool === 'abrir' && abrirId === r.id ? 'text-sky-700 font-semibold' : 'text-brand-600')}>integrar</button>
                         <button onClick={() => { commit(deleteKeys(ed, ['s' + r.id])); setSel([]) }} title="Apagar ambiente" className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
                       </div>
                       {dentro.map(({ i, n }) => <p key={i.key} className="text-[10px] text-gray-500 pl-4.5 ml-3 truncate">{n} × {describe(i)}</p>)}

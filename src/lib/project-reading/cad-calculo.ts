@@ -10,6 +10,7 @@
 import { lux as luxPonto, luxDirigido, curvaDe, type Luz } from './cad-luz'
 import { luxComParede, type LuzLinear } from './cad-luz-linear'
 import { paredesDaLinha } from './cad-mira'
+import { comprimentoAberto, passaPelaAbertura } from './cad-integrado'
 
 export interface CalcAmb {
   meta: number // lux
@@ -30,8 +31,10 @@ export const REFLETANCIAS: [string, number][] = [
 
 /** Aponte da luminária: inclinação a partir do eixo vertical (0 = pra baixo) e direção na planta (graus, 0 = +x, 90 = +y). */
 export interface Aim { incl: number; azim: number }
-export interface FontePonto { x: number; y: number; luz: Luz; watts: number; aim?: Aim; ref?: { tipo: 'cp'; id: number } | { tipo: 'trilho'; id: number; k: number } }
-export interface FonteLinear { a: [number, number]; b: [number, number]; l: LuzLinear; watts: number }
+export interface FontePonto { x: number; y: number; luz: Luz; watts: number; /** está no ambiente vizinho (integrado): ilumina aqui, mas não conta como peça deste */ vizinho?: boolean; aim?: Aim; ref?: { tipo: 'cp'; id: number } | { tipo: 'trilho'; id: number; k: number } }
+export interface FonteLinear { a: [number, number]; b: [number, number]; l: LuzLinear; watts: number; vizinho?: boolean }
+/** abertas: paredes integradas com o vizinho. medir: calcula só dentro desta área (m), em vez do ambiente todo. */
+export interface Extra { abertas?: number[]; medir?: number[] }
 export interface Celula { x: number; y: number; e: number }
 export interface Metricas { em: number; emin: number; emax: number; u0: number; g2: number; pontos: number; area: number; watts: number; wm2: number; eficacia: number; fluxo: number; pecas: number; pMin: [number, number]; pMax: [number, number] }
 
@@ -66,27 +69,30 @@ function distSegmento(x: number, y: number, a: [number, number], b: [number, num
 
 export interface Resultado { visual: Celula[]; passoVisual: number; m: Metricas; eInd: number }
 
-export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb, comMapa = true): Resultado {
-  const area = areaPoligono(poly)
+export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb, comMapa = true, extra: Extra = {}): Resultado {
+  const area = areaPoligono(poly), abertas = extra.abertas ?? []
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (let i = 0; i < poly.length; i += 2) { x0 = Math.min(x0, poly[i]); x1 = Math.max(x1, poly[i]); y0 = Math.min(y0, poly[i + 1]); y1 = Math.max(y1, poly[i + 1]) }
   const curvas = new Map<Luz, number[]>()
   const ps = pontos.map(p => ({ ...p, luz: { ...p.luz, pd: c.pd, plano: c.plano } }))
   for (const p of ps) curvas.set(p.luz, curvaDe(p.luz))
-  const ls = lineares.map(f => ({ ...f, l: { ...f.l, pd: c.pd, plano: c.plano }, paredes: paredesDaLinha(poly, f.a, f.b, f.l.lado ?? 1) }))
+  const ls = lineares.map(f => ({ ...f, l: { ...f.l, pd: c.pd, plano: c.plano }, paredes: paredesDaLinha(poly, f.a, f.b, f.l.lado ?? 1, abertas) }))
+  const meus = ps.filter(p => !p.vizinho), minhas = ls.filter(f => !f.vizinho)
 
   // fluxo que chega às superfícies (indiretas já contam a perda no teto/parede)
   const lm = (l: Luz) => Math.max(1, l.qtd || 1) * (l.ies ? l.ies.lm : l.fluxo || 0)
-  let fluxo = ps.reduce((s, p) => s + lm(p.luz), 0)
-  for (const f of ls) if (f.l.aplic === 'teto' || f.l.aplic === 'marc-baixo') fluxo += f.l.lmm * Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1])
+  let fluxo = meus.reduce((s, p) => s + lm(p.luz), 0)
+  for (const f of minhas) if (f.l.aplic === 'teto' || f.l.aplic === 'marc-baixo') fluxo += f.l.lmm * Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1])
   const per = perimetro(poly), Aparede = per * c.pd, At = 2 * area + Aparede
-  const rm = At > 0 ? (area * c.rt + area * c.rpiso + Aparede * c.rp) / At : 0
+  // parede aberta não devolve luz
+  const rm = At > 0 ? (area * c.rt + area * c.rpiso + (per - comprimentoAberto(poly, abertas)) * c.pd * c.rp) / At : 0
   const eInd = At > 0 && rm < 1 ? (fluxo * rm) / (At * (1 - rm)) : 0
 
   const E = (x: number, y: number) => {
     let e = 0
-    for (const p of ps) e += p.aim && p.aim.incl > 0 ? luxDirigido(p.luz, p.aim, x - p.x, y - p.y, curvas.get(p.luz)) : luxPonto(p.luz, Math.hypot(x - p.x, y - p.y), curvas.get(p.luz))
+    for (const p of ps) if (!p.vizinho || passaPelaAbertura(poly, abertas, p.x, p.y, x, y)) e += p.aim && p.aim.incl > 0 ? luxDirigido(p.luz, p.aim, x - p.x, y - p.y, curvas.get(p.luz)) : luxPonto(p.luz, Math.hypot(x - p.x, y - p.y), curvas.get(p.luz))
     for (const f of ls) {
+      if (f.vizinho && !passaPelaAbertura(poly, abertas, (f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2, x, y)) continue
       const s = distSegmento(x, y, f.a, f.b)
       // x positivo = lado pra onde a fita ilumina
       e += luxComParede(f.l, s.d * s.lado * (f.l.lado ?? 1), f.paredes.frente, f.paredes.tras, c.rp) * (s.fora ? 0.5 : 1)
@@ -95,18 +101,23 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
   }
 
   // grade oficial → métricas (sem a faixa de borda)
-  const dmax = Math.max(x1 - x0, y1 - y0), p = passoOficial(dmax)
+  const medir = extra.medir
+  if (medir) { // só a área marcada: a grade passa a ser a dela
+    x0 = y0 = Infinity; x1 = y1 = -Infinity
+    for (let i = 0; i < medir.length; i += 2) { x0 = Math.min(x0, medir[i]); x1 = Math.max(x1, medir[i]); y0 = Math.min(y0, medir[i + 1]); y1 = Math.max(y1, medir[i + 1]) }
+  }
+  const dmax = Math.max(x1 - x0, y1 - y0), p = medir ? Math.max(0.05, Math.min(x1 - x0, y1 - y0) / 6, dmax / 40) : passoOficial(dmax)
   const vals: { x: number; y: number; e: number }[] = []
   for (let y = y0 + p / 2; y < y1; y += p) for (let x = x0 + p / 2; x < x1; x += p)
-    if (dentro(poly, x, y) && distBorda(poly, x, y) >= c.borda) vals.push({ x, y, e: E(x, y) })
+    if (medir ? dentro(medir, x, y) : dentro(poly, x, y) && distBorda(poly, x, y) >= c.borda) vals.push({ x, y, e: E(x, y) })
   if (!vals.length) { const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2; vals.push({ x: cx, y: cy, e: E(cx, cy) }) }
   let soma = 0, mn = vals[0], mx = vals[0]
   for (const v of vals) { soma += v.e; if (v.e < mn.e) mn = v; if (v.e > mx.e) mx = v }
   const em = soma / vals.length
-  const watts = ps.reduce((s, q) => s + q.watts, 0) + ls.reduce((s, f) => s + f.watts, 0)
+  const watts = meus.reduce((s, q) => s + q.watts, 0) + minhas.reduce((s, f) => s + f.watts, 0)
   const m: Metricas = {
-    em, emin: mn.e, emax: mx.e, u0: em ? mn.e / em : 0, g2: mx.e ? mn.e / mx.e : 0, pontos: vals.length, area, watts,
-    wm2: area ? watts / area : 0, eficacia: watts ? (em * area) / watts : 0, fluxo, pecas: ps.length + ls.length, pMin: [mn.x, mn.y], pMax: [mx.x, mx.y],
+    em, emin: mn.e, emax: mx.e, u0: em ? mn.e / em : 0, g2: mx.e ? mn.e / mx.e : 0, pontos: vals.length, area: medir ? areaPoligono(medir) : area, watts,
+    wm2: area ? watts / area : 0, eficacia: watts ? (em * area) / watts : 0, fluxo, pecas: meus.length + minhas.length, pMin: [mn.x, mn.y], pMax: [mx.x, mx.y],
   }
 
   // mapa visual (grade fina, inclui a borda): pesado, só quando alguém vai ver o mapa
@@ -121,7 +132,8 @@ export function calcular(poly: number[], pontos: FontePonto[], lineares: FonteLi
 /** Texto de diagnóstico: o que está errado e o que fazer (como no guia). */
 export function diagnostico(m: Metricas, c: CalcAmb): { nivel: 'ok' | 'aviso' | 'erro'; texto: string }[] {
   const out: { nivel: 'ok' | 'aviso' | 'erro'; texto: string }[] = []
-  if (!m.pecas) return [{ nivel: 'aviso', texto: 'Nenhuma luminária com fluxo ou IES dentro deste ambiente. Preencha o facho de luz dos blocos e das fitas.' }]
+  if (!m.pecas && !(m.em > 0.5)) return [{ nivel: 'aviso', texto: 'Nenhuma luminária com fluxo ou IES dentro deste ambiente. Preencha o facho de luz dos blocos e das fitas.' }]
+  if (!m.pecas) return [{ nivel: m.em >= c.meta * 0.9 ? 'ok' : 'aviso', texto: `Luz emprestada: este ambiente não tem luminária própria. Os ${Math.round(m.em)} lx vêm do ambiente integrado (meta ${c.meta} lx).` }]
   const r = c.meta / Math.max(m.em, 1e-6)
   if (m.em < c.meta * 0.9) {
     const extra = Math.max(1, Math.ceil((r - 1) * m.pecas))

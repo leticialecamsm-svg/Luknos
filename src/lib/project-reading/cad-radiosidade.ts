@@ -44,17 +44,19 @@ const visivel = (obs: Obst[], ax: number, ay: number, az: number, bx: number, by
   return true
 }
 
-export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb, opts: { maxPatches?: number } = {}): Radiosidade {
+export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteLinear[], c: CalcAmb, opts: { maxPatches?: number; abertas?: number[] } = {}): Radiosidade {
   // contorno anti-horário (normais das paredes pra dentro)
   let poly = poly0
   let sg = 0; for (let i = 0; i < poly.length; i += 2) { const j = (i + 2) % poly.length; sg += poly[i] * poly[j + 1] - poly[j] * poly[i + 1] }
   if (sg < 0) { poly = []; for (let i = poly0.length - 2; i >= 0; i -= 2) poly.push(poly0[i], poly0[i + 1]) }
   const nE = poly.length / 2, pd = c.pd
+  // paredes integradas (se o contorno foi invertido, o número da parede muda junto)
+  const abertas = new Set((opts.abertas ?? []).map(i => (sg < 0 ? (2 * nE - 2 - i) % nE : i)))
   const area = areaPoligono(poly)
 
   // obstáculos: paredes (cheias) e abas das sancas
   const obs: Obst[] = []
-  for (let i = 0; i < nE; i++) { const j = (i + 1) % nE; obs.push({ ax: poly[i * 2], ay: poly[i * 2 + 1], bx: poly[j * 2], by: poly[j * 2 + 1], z0: -1, z1: pd + 1, id: i }) }
+  for (let i = 0; i < nE; i++) { if (abertas.has(i)) continue; const j = (i + 1) % nE; obs.push({ ax: poly[i * 2], ay: poly[i * 2 + 1], bx: poly[j * 2], by: poly[j * 2 + 1], z0: -1, z1: pd + 1, id: i }) }
 
   // emissores
   const em: Emissor[] = []
@@ -114,7 +116,7 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
       const nu = Math.max(1, Math.round(L / s)), nv = Math.max(1, Math.round(pd / s)), ex = (bx - ax) / L, ey = (by - ay) / L, nxw = -ey, nyw = ex
       for (let a = 0; a < nu; a++) for (let b = 0; b < nv; b++) {
         const t = (a + 0.5) / nu
-        patches.push({ x: ax + (bx - ax) * t + nxw * 0.002, y: ay + (by - ay) * t + nyw * 0.002, z: ((b + 0.5) / nv) * pd, nx: nxw, ny: nyw, nz: 0, A: (L / nu) * (pd / nv), rho: c.rp, tipo: 'parede', parede: i })
+        patches.push({ x: ax + (bx - ax) * t + nxw * 0.002, y: ay + (by - ay) * t + nyw * 0.002, z: ((b + 0.5) / nv) * pd, nx: nxw, ny: nyw, nz: 0, A: (L / nu) * (pd / nv), rho: abertas.has(i) ? 0 : c.rp, tipo: 'parede', parede: i })
       }
     }
     if (patches.length <= maxP || s > 2) break
@@ -201,10 +203,11 @@ export function resolver(poly0: number[], pontos: FontePonto[], lineares: FonteL
   let soma = 0, somaD = 0, mn = vals[0], mx = vals[0]
   for (const v of vals) { soma += v.e; somaD += v.ed; if (v.e < mn.e) mn = v; if (v.e > mx.e) mx = v }
   const emv = soma / vals.length
-  const watts = pontos.reduce((a, q) => a + q.watts, 0) + lineares.reduce((a, f) => a + f.watts, 0)
-  let fluxo = pontos.reduce((a, q) => a + Math.max(1, q.luz.qtd || 1) * (q.luz.ies ? q.luz.ies.lm : q.luz.fluxo || 0), 0)
-  for (const f of lineares) fluxo += f.l.lmm * Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1])
-  const m: Metricas = { em: emv, emin: mn.e, emax: mx.e, u0: emv ? mn.e / emv : 0, g2: mx.e ? mn.e / mx.e : 0, pontos: vals.length, area, watts, wm2: area ? watts / area : 0, eficacia: watts ? (emv * area) / watts : 0, fluxo, pecas: pontos.length + lineares.length, pMin: [mn.x, mn.y], pMax: [mx.x, mx.y] }
+  const meus = pontos.filter(q => !q.vizinho), minhas = lineares.filter(f => !f.vizinho)
+  const watts = meus.reduce((a, q) => a + q.watts, 0) + minhas.reduce((a, f) => a + f.watts, 0)
+  let fluxo = meus.reduce((a, q) => a + Math.max(1, q.luz.qtd || 1) * (q.luz.ies ? q.luz.ies.lm : q.luz.fluxo || 0), 0)
+  for (const f of minhas) fluxo += f.l.lmm * Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1])
+  const m: Metricas = { em: emv, emin: mn.e, emax: mx.e, u0: emv ? mn.e / emv : 0, g2: mx.e ? mn.e / mx.e : 0, pontos: vals.length, area, watts, wm2: area ? watts / area : 0, eficacia: watts ? (emv * area) / watts : 0, fluxo, pecas: meus.length + minhas.length, pMin: [mn.x, mn.y], pMax: [mx.x, mx.y] }
 
   // mapa fino no plano útil
   let pv = 0.2; while (((x1 - x0) / pv) * ((y1 - y0) / pv) > 3500) pv *= 1.25

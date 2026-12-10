@@ -15,10 +15,11 @@ export function aimDoItem(it: TrilhoItem, dir: { ux: number; uy: number }): Aim 
 }
 
 /** Distância de (x,y) até a parede do ambiente seguindo a direção azim (Infinity se não houver). */
-export function distParede(poly: number[], x: number, y: number, azim: number): number {
+export function distParede(poly: number[], x: number, y: number, azim: number, abertas: number[] = []): number {
   const dx = Math.cos((azim * Math.PI) / 180), dy = Math.sin((azim * Math.PI) / 180)
   let m = Infinity
   for (let i = 0; i + 1 < poly.length; i += 2) {
+    if (abertas.includes(i / 2)) continue // parede integrada: não existe
     const j = (i + 2) % poly.length, ex = poly[j] - poly[i], ey = poly[j + 1] - poly[i + 1], den = dx * ey - dy * ex
     if (Math.abs(den) < 1e-12) continue
     const qx = poly[i] - x, qy = poly[i + 1] - y, t = (qx * ey - qy * ex) / den, s = (qx * dy - qy * dx) / den
@@ -28,12 +29,12 @@ export function distParede(poly: number[], x: number, y: number, azim: number): 
 }
 
 /** Distância do meio do trecho a→b até a parede, do lado iluminado (`lado`) e do oposto. */
-export function paredesDaLinha(poly: number[], a: [number, number], b: [number, number], lado: 1 | -1) {
+export function paredesDaLinha(poly: number[], a: [number, number], b: [number, number], lado: 1 | -1, abertas: number[] = []) {
   const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1
   const nx = (-dy / L) * lado, ny = (dx / L) * lado, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2
   const az = (Math.atan2(ny, nx) * 180) / Math.PI
   // recua um nada pra medir certo também quando a fita está em cima da parede
-  const ate = (s: 1 | -1) => distParede(poly, mx - s * nx * 0.01, my - s * ny * 0.01, s > 0 ? az : az + 180) - 0.01
+  const ate = (s: 1 | -1) => distParede(poly, mx - s * nx * 0.01, my - s * ny * 0.01, s > 0 ? az : az + 180, abertas) - 0.01
   return { frente: Math.max(0, ate(1)), tras: Math.max(0, ate(-1)) }
 }
 

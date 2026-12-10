@@ -13,6 +13,7 @@ export type M6 = [number, number, number, number, number, number]
 /** Especificação de um item do projeto (vai pra contagem e legenda). */
 export interface ProdutoLigado { source: string; ref: string; nome: string; foto: string | null; modelo?: string | null }
 export interface Spec { produto?: ProdutoLigado /* produto do catálogo (foto na apresentação) */; name: string; mounting: string; power: string; light: string; color: string; rooms?: string /* ambientes digitados; vazio = automático */; tapeModel?: string /* perfil: modelo da fita */; luz?: Luz /* facho: lâmpadas, fluxo/IES, pé-direito */; aim?: Aim /* luminária inclinada: ângulo e direção */; luzLin?: LuzLinear /* fita/perfil: efeito de luz (teto, marcenaria, sanca) */ }
+export interface AreaMedida { id: number; nome: string; pts: number[]; meta: number; plano: number /* altura onde a luz é medida, m */ }
 export interface Shape {
   spec?: Spec
   dash?: boolean // linha de eixo (traço-ponto)
@@ -31,6 +32,8 @@ export interface Shape {
   calc?: CalcAmb // ambiente: parâmetros do cálculo luminotécnico (meta, pé-direito, refletâncias...)
   itens?: TrilhoItem[] // trilho: spots/lineares que correm nele
   rotulo?: [number, number] // ambiente: onde o nome foi arrastado (padrão: no centro)
+  areas?: AreaMedida[] // ambiente: áreas internas medidas à parte (bancada, mesa...)
+  abertas?: number[] // ambiente: paredes integradas com o vizinho (parede i = ponto i → i+1)
 }
 export interface Dim { id: number; ax: number; ay: number; bx: number; by: number; off: number }
 export interface Cp { id: number; src: number; xf: M6; attrs?: Record<string, string>; spec?: Spec }
