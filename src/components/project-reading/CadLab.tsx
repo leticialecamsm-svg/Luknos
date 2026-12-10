@@ -3622,6 +3622,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </section>
             )}
 
+            {model && (() => { // luminárias selecionadas: mudar especificação ou trocar o bloco só delas
+              const keys = ed.cp.filter(c => sel.includes('c' + c.id) && model.objs[c.src]?.kind === 'LIB').map(c => 'c' + c.id)
+              if (!keys.length) return null
+              const um = keys.length === 1, quais = um ? 'desta' : `destas ${keys.length}`
+              return (
+                <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-sky-800 uppercase">{um ? '1 luminária selecionada' : `${keys.length} luminárias selecionadas`}</p>
+                  <button onClick={() => openSpecs(keys)} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">Mudar modelo só {quais}</button>
+                  <button onClick={() => { setTrocarBusca(''); setTrocar({ keys, titulo: um ? 'luminária selecionada' : 'luminárias selecionadas' }) }} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">⇄ Trocar bloco só {quais}</button>
+                  {um && <p className="text-[10px] text-gray-400">Shift+clique pra selecionar mais de uma.</p>}
+                </section>
+              )
+            })()}
             {(() => {
               const ns = ed.shapes.filter(x => sel.includes('s' + x.id) && isTape(x))
               if (ns.length < 2) return null
