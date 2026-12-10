@@ -4,7 +4,7 @@
 // blocos da biblioteca pelo nome, porque a posição na lista muda de uma
 // tela pra outra.
 import type { CadModel, LibBlock } from './cad'
-import type { Edits, Shape, Dim, Cp, M6, Spec, ItemModelo } from './cad-state'
+import { cortesParaSalvar, cortesDeVolta, type Edits, type Shape, type Dim, type Cp, type M6, type Spec, type ItemModelo, type Corte } from './cad-state'
 
 type CpFio = { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }
 export interface Pacote {
@@ -15,6 +15,7 @@ export interface Pacote {
   ov?: [string, M6 | null | 0][] // 0 = voltou ao original
   next: number
   modelos?: ItemModelo[]
+  cut?: Corte[] // lista completa dos traços apagados
   libs?: LibBlock[]
   grande?: boolean // mudança grande demais pra mandar: quem recebe recarrega
 }
@@ -46,12 +47,13 @@ export function diferenca(model: CadModel, a: Edits, b: Edits, de: string, libDe
     if (ov.length) p.ov = ov
   }
   if (a.modelos !== b.modelos) p.modelos = b.modelos ?? []
-  if (!p.shapes && !p.dims && !p.cp && !p.ov && !p.modelos && a.next === b.next) return null
+  if (a.cut !== b.cut) p.cut = cortesParaSalvar(model, b.cut)
+  if (!p.shapes && !p.dims && !p.cp && !p.ov && !p.modelos && !p.cut && a.next === b.next) return null
   return p
 }
 
 /** Aplica o que chegou. `obj` devolve o índice de um bloco da biblioteca (acrescentando se preciso). */
-export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj: (lib: string) => number | undefined): Edits {
+export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj: (lib: string) => number | undefined, model?: CadModel): Edits {
   const junta = <T extends { id: number }>(a: T[], d?: { up: T[]; del: number[] }) => {
     if (!d) return a
     const del = new Set(d.del), up = new Map(d.up.map(x => [x.id, x]))
@@ -74,5 +76,5 @@ export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj
     ov = { ...e.ov }
     for (const [h, xf] of p.ov) { const i = porHandle.get(h); if (i === undefined) continue; if (xf === 0) delete ov[i]; else ov[i] = xf }
   }
-  return { ...e, cp, ov, shapes: junta(e.shapes, p.shapes), dims: junta(e.dims, p.dims), next: Math.max(e.next, p.next), modelos: p.modelos ?? e.modelos }
+  return { ...e, cp, ov, shapes: junta(e.shapes, p.shapes), dims: junta(e.dims, p.dims), next: Math.max(e.next, p.next), modelos: p.modelos ?? e.modelos, cut: p.cut && model ? cortesDeVolta(model, p.cut, porHandle) : e.cut }
 }

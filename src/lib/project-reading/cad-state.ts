@@ -43,8 +43,17 @@ export interface ItemModelo {
   lib?: LibBlock; lin?: [number, number, number, number] // bloco: definição e giro/escala relativos ao tamanho real
   stroke?: string; tapeColor?: string; wm?: number; volt?: number; espessura?: number /* perfil, em metros */
 }
-export interface Edits { ov: Record<number, M6 | null>; cp: Cp[]; shapes: Shape[]; dims: Dim[]; next: number; modelos?: ItemModelo[] }
+export interface Edits { ov: Record<number, M6 | null>; cp: Cp[]; shapes: Shape[]; dims: Dim[]; next: number; modelos?: ItemModelo[]; /** traços do arquivo apagados um a um (índice do traço) */ cut?: number[] }
 export const EMPTY_EDITS: Edits = { ov: {}, cp: [], shapes: [], dims: [], next: 1 }
+
+/** Traço do arquivo: "handle" do objeto e posição do traço dentro dele. */
+export type Corte = [string, number]
+export const cortesParaSalvar = (model: CadModel, cut: number[] = []): Corte[] => cut.map(i => { const o = model.objs[model.segObj[i]]; return [o.h, i - o.s0] })
+export function cortesDeVolta(model: CadModel, cortes: Corte[], porHandle: Map<string, number>): number[] {
+  const out: number[] = []
+  for (const [h, k] of cortes) { const i = porHandle.get(h); if (i === undefined) continue; const o = model.objs[i]; if (o.s0 + k < o.s1) out.push(o.s0 + k) }
+  return out
+}
 
 export interface SavedState {
   v: 1
@@ -55,6 +64,7 @@ export interface SavedState {
   dims: Dim[]
   next: number
   modelos?: ItemModelo[] // itens trazidos de outros desenhos
+  cut?: Corte[] // traços apagados um a um
   libs: LibBlock[] // definições usadas, guardadas junto pra não depender da biblioteca
   hidden: string[] // camadas desligadas
   plot?: PlotInfo // dados do carimbo e área da última plotagem
@@ -108,7 +118,7 @@ export function serializeState(model: CadModel, ed: Edits, layerVis: boolean[], 
     v: 1,
     ov: [],
     ovg: agruparOv(model, ed.ov),
-    cp, shapes: ed.shapes, dims: ed.dims, next: ed.next, modelos: ed.modelos,
+    cp, shapes: ed.shapes, dims: ed.dims, next: ed.next, modelos: ed.modelos, cut: ed.cut?.length ? cortesParaSalvar(model, ed.cut) : undefined,
     libs: Array.from(used).map(n => libDefs.get(n)).filter((b): b is LibBlock => !!b),
     hidden: model.layers.filter((_, i) => !layerVis[i]).map(l => l.name),
     plot,
@@ -146,7 +156,7 @@ export function restoreState(base: CadModel, saved: SavedState) {
     const src = 'lib' in c.ref ? libObj.get(c.ref.lib) : byHandle.get(c.ref.h)
     if (src === undefined) lost++; else cp.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
   }
-  let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos }
+  let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos, cut: saved.cut ? cortesDeVolta(base, saved.cut, byHandle) : undefined }
   // trabalho salvo antes da correção de unidade: ajusta o tamanho do que foi colocado
   const antes = base.declaredUnitToMeters
   if (saved.unit === undefined && antes !== undefined && antes !== unit) edits = refitSizes(model, edits, libDefs, antes)
