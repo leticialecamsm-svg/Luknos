@@ -1,6 +1,7 @@
 'use client'
 
 import { createPortal } from 'react-dom'
+import { useSearchParams } from 'next/navigation'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition } from 'react'
 
 import { getAvatarColor } from '@/lib/crm-ui'
@@ -477,13 +478,26 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
   // Esc fecha a conversa (como no WhatsApp Web) — antes fecha o painel de dados, se estiver aberto.
   // Guarda a conversa aberta na URL (sem recarregar): se a página for
   // atualizada por qualquer motivo, volta para a mesma conversa.
+  // O estado vai como null para o Next ficar sabendo da troca: repassando window.history.state
+  // ele ignora, e o link para a conversa anterior deixaria de fazer efeito.
   useEffect(() => {
     try {
       const url = new URL(window.location.href)
+      if ((url.searchParams.get('c') ?? null) === selectedId) return
       if (selectedId) url.searchParams.set('c', selectedId); else url.searchParams.delete('c')
-      window.history.replaceState(window.history.state, '', url.toString())
+      window.history.replaceState(null, '', url.toString())
     } catch { /* ignora */ }
   }, [selectedId])
+
+  // Link para uma conversa clicado já nesta tela (sino, aviso de mensagem, follow-ups): a página
+  // não é recriada, só o endereço muda — então a conversa aberta acompanha o endereço.
+  const urlConvId = useSearchParams().get('c')
+  useEffect(() => {
+    if (!urlConvId) return
+    // valor atrasado de uma troca que já ficou para trás: ignora
+    if (new URL(window.location.href).searchParams.get('c') !== urlConvId) return
+    setSelectedId(urlConvId)
+  }, [urlConvId])
 
   // Com janela, menu ou lista de sugestões abertos, o Esc é deles.
   useEffect(() => {
