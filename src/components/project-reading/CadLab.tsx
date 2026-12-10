@@ -26,7 +26,8 @@ import { resolver, type Radiosidade } from '@/lib/project-reading/cad-radiosidad
 import { calcular, diagnostico, corFalsa, CALC_PADRAO, REFLETANCIAS, type CalcAmb, type FontePonto, type FonteLinear } from '@/lib/project-reading/cad-calculo'
 import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
-import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
+import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
+import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestOnTape, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -37,6 +38,7 @@ import { facho, lux, lerIes, type Luz } from '@/lib/project-reading/cad-luz'
 // lux que já pinta o amarelo "cheio": abaixo disso a mancha fica mais fraca
 const LUX_CHEIO = 400
 const SPOT_FORMA = spotDesenho()
+const SPOT_PERFIL_FORMA = spotPerfilDesenho()
 const efeitos = new WeakMap<LuzLinear, ReturnType<typeof efeitoLinear>>()
 const efeitoDe = (l: LuzLinear) => { let f = efeitos.get(l); if (!f) { f = efeitoLinear(l); efeitos.set(l, f) } return f }
 const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
@@ -1879,9 +1881,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (printing ? plot.luz : verLuz) { // facho dos spots/lineares do trilho
       for (const s of ed.shapes) {
-        if (s.kind !== 'trilho' || !s.itens?.length || !s.specs) continue
+        if ((s.kind !== 'trilho' && s.kind !== 'perfil') || !s.itens?.length || !s.specs) continue
         for (const it of s.itens) {
-          const l = s.specs[it.t]?.luz; if (!l || !(l.ies || l.fluxo)) continue
+          const l = luzDoItem(s.specs[it.t]?.luz, s.specs[it.t]?.name); if (!l || !(l.ies || l.fluxo)) continue
           const f = fachoDe(l); if (!(f.e0 > 0)) continue
           const q = pontoEm(s.pts, it.f)
           const [sx, sy] = toScreen(q.x, q.y, w, h)
@@ -2070,6 +2072,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = pt(i); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
         ctx.strokeStyle = on && s.kind === 'fita' ? SEL : s.kind === 'perfil' ? s.tapeColor ?? '#f43f5e' : s.stroke
         ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.stroke(); ctx.setLineDash([])
+        for (const it of (s.kind === 'perfil' && s.itens) || []) { // spots encaixados no perfil
+          const u = model.unitToMeters, q = pontoEm(s.pts, it.f), ld = it.lado ?? 1, nx = -q.uy * ld, ny = q.ux * ld
+          ctx.strokeStyle = on ? SEL : printing ? '#111827' : '#5eead4'; ctx.lineWidth = 1.2
+          for (const pl of SPOT_PERFIL_FORMA) {
+            ctx.beginPath()
+            for (let i = 0; i < pl.length; i += 2) { const [sx, sy] = toScreen(q.x + (q.ux * pl[i] + nx * pl[i + 1]) / u, q.y + (q.uy * pl[i] + ny * pl[i + 1]) / u, w, h); if (i === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy) }
+            ctx.stroke()
+          }
+        }
         // emenda: a fita segue até o próximo trecho unido
         if (s.uniao !== undefined) {
           const g = grupoDe(ed.shapes, s), i = g.findIndex(x => x.id === s.id)
@@ -2403,7 +2414,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     { // peça do trilho: arrasta correndo por dentro dele
       const tol = 8 / view.current.scale, u = modelRef.current!.unitToMeters
       for (const s of edRef.current.shapes) {
-        if (s.kind !== 'trilho' || !s.itens?.length) continue
+        if ((s.kind !== 'trilho' && s.kind !== 'perfil') || !s.itens?.length) continue
         const k = s.itens.findIndex(it => { const q = pontoEm(s.pts, it.f); if (it.t === 'spot') { const ld = it.lado ?? 1, c = SPOT_COMP / 2 / u; return Math.hypot(q.x - q.uy * ld * c - wx, q.y + q.ux * ld * c - wy) <= Math.max(tol, c) } return Math.hypot(q.x - wx, q.y - wy) <= Math.max(tol, TRILHO_TAM[it.t] / 2 / u) })
         if (k >= 0) { setSel(['s' + s.id]); gesture.current = { type: 'trilhoItem', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: k, moved: false }; return }
       }
@@ -2475,6 +2486,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (g?.type === 'trilhoItem' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
+      if (g.base.shapes.find(x => x.id === g.dim)?.kind === 'perfil') { setEd({ ...g.base, shapes: moverSpot(g.base.shapes, g.dim!, g.grip!, wx, wy) }); return }
       setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => { if (i !== g.grip) return it; const f = projetar(x.pts, wx, wy), q = pontoEm(x.pts, f), lado = (q.ux * (wy - q.y) - q.uy * (wx - q.x)) >= 0 ? 1 : -1; return { ...it, f, lado } }) })) })
       return
     }
@@ -2992,12 +3004,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (l && (l.ies || l.fluxo)) pontos.push({ x: cx * u, y: cy * u, luz: l, watts: par(c.spec?.power), aim: c.spec?.aim, ref: { tipo: 'cp', id: c.id } })
     }
     for (const s of ed.shapes) {
-      if (s.kind === 'trilho') for (let k = 0; k < (s.itens ?? []).length; k++) {
+      if (s.kind === 'trilho' || s.kind === 'perfil') for (let k = 0; k < (s.itens ?? []).length; k++) {
         const it = s.itens![k]
-        const sp = s.specs?.[it.t], l = sp?.luz; if (!l || !(l.ies || l.fluxo)) continue
+        const sp = s.specs?.[it.t], l = luzDoItem(sp?.luz, sp?.name); if (!l || !(l.ies || l.fluxo)) continue
         const q = pontoEm(s.pts, it.f)
         if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: it.aim, ref: { tipo: 'trilho', id: s.id, k } })
-      } else if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
+      }
+      if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
           if (!dentroP(mxp, myp)) continue
@@ -3588,6 +3601,38 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <p className="text-xs text-gray-600">{tapeSel.wm ? `${String(tapeSel.wm).replace('.', ',')} W/m · ${tapeSel.volt ?? 12} V` : 'Potência da fita não informada'}{fontes.length > 0 && ` · fonte: ${fontes.length > 1 ? `${fontes.length} × ` : ''}${fontes[0].watts} W`}</p>
                   {r && fontes.length > 0 && instalada < r.minimaW && <p className="text-[11px] text-red-600 bg-red-50 rounded px-2 py-1">A fonte ficou pequena: precisa de {r.minimaW.toLocaleString('pt-BR')} W. Recalcule.</p>}
                   <LuzLinearFields perfil={tapeSel.kind === 'perfil'} id={tapeSel.id} ll={tapeSel.spec?.luzLin} wm={tapeSel.wm} onChange={v => { const ids = new Set(grupo.map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, spec: { ...specOfShape(x), luzLin: v } } : x)) }) }} />
+                  {tapeSel.kind === 'perfil' && (() => {
+                    const spots = spotsDoGrupo(ed.shapes, tapeSel), perfis = perfisDoGrupo(ed.shapes, tapeSel)
+                    const spec = perfis.map(x => x.specs?.spot).find(Boolean)
+                    const aplicar = (itens: typeof spots) => { const e0 = edRef.current; commit({ ...e0, shapes: distribuirNoGrupo(e0.shapes, tapeSel, itens) }) }
+                    const botao = 'text-[11px] px-2 py-0.5 rounded border border-gray-200 bg-white hover:bg-gray-50'
+                    return (
+                      <div id="painel-trilho" className="border-t border-sky-100 pt-2 space-y-1.5">
+                        <div className="flex items-center gap-1.5 text-xs">
+                          <label className="flex items-center gap-1">Qtd <input value={trilhoQtd} onKeyDown={e => e.stopPropagation()} onChange={e => setTrilhoQtd(e.target.value)} className="w-10 border border-gray-200 rounded px-1 py-0.5 text-center bg-white" /></label>
+                          <button onClick={() => { const n = Math.max(1, Math.min(60, Math.round(num(trilhoQtd, 1)))); aplicar([...spots, ...Array.from({ length: n }, () => ({ t: 'spot' as const, f: 0 }))]); setTrilhoEsp('spot') }}
+                            className="px-2 py-1 rounded-lg border border-amber-300 bg-amber-50 text-amber-800 font-semibold hover:bg-amber-100">+ Spot</button>
+                        </div>
+                        {spots.length > 0 && (<>
+                          <p className="text-[11px] text-gray-600">{spots.length}× {spec?.name || 'Spot de perfil'}{perfis.length > 1 ? ` no conjunto de ${perfis.length} perfis` : ''}</p>
+                          <div className="flex gap-1.5 flex-wrap">
+                            <button onClick={() => setTrilhoEsp(trilhoEsp === 'spot' ? null : 'spot')} className={botao}>Modelo e lâmpada{spec?.luz ? ' 💡' : ''}</button>
+                            <button onClick={() => aplicar(spots)} className={botao}>Distribuir igual</button>
+                            <button onClick={() => aplicar(spots.slice(0, -1))} className={botao}>Tirar o último</button>
+                            <button onClick={() => aplicar([])} className="text-[11px] px-2 py-0.5 rounded border border-red-200 text-red-600 hover:bg-red-50">Tirar todos</button>
+                          </div>
+                          {trilhoEsp === 'spot' && (
+                            <div className="border-t border-gray-100 pt-2">
+                              <p className="text-[10px] text-gray-500 mb-1">Vale pra todos os spots {perfis.length > 1 ? 'deste conjunto' : 'deste perfil'}</p>
+                              <CadSpecFields key={tapeSel.id + 'spot'} showPower value={spec ?? { name: 'Spot de perfil', mounting: 'Perfil', power: '', light: '', color: '' }}
+                                onChange={v => { const ids = new Set(perfisDoGrupo(edRef.current.shapes, tapeSel).map(x => x.id)); const e0 = edRef.current; commit({ ...e0, shapes: e0.shapes.map(x => (ids.has(x.id) ? { ...x, specs: { ...x.specs, spot: v } } : x)) }) }} />
+                            </div>
+                          )}
+                          <p className="text-[10px] text-gray-400">No desenho: arraste o spot ao longo do perfil{perfis.length > 1 ? ' — ele passa pelos perfis unidos' : ''}. Puxe pro outro lado pra virar.</p>
+                        </>)}
+                      </div>
+                    )
+                  })()}
                   <button onClick={() => openFonte(tapeSel.id)} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">{fontes.length ? 'Recalcular fonte' : 'Calcular e incluir fonte'}</button>
                   <p className="text-[10px] text-gray-400">{tapeSel.kind === 'perfil' ? 'No desenho: quadrados azuis esticam o comprimento (Alt gira), o amarelo muda a espessura.' : 'No desenho: arraste os quadrados azuis pra ajustar os pontos da fita.'}</p>
                 </section>

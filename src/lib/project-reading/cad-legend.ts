@@ -79,6 +79,10 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
         color: s.stroke, tapeColor: s.kind === 'perfil' ? s.tapeColor : undefined,
         tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined, produto: sp?.produto,
       }, 's' + s.id, midOfPath(s.pts), sp?.rooms, tapeMeters(s, unitToMeters))
+      for (const it of s.itens ?? []) { // spots encaixados no perfil
+        const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
+        add({ kind: 'peca', block: it.t, name: pp?.name || 'Spot de perfil', mounting: pp?.mounting || 'Perfil', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
+      }
     } else if (s.kind === 'trilho') {
       const sp = s.spec
       add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)

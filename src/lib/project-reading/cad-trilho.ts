@@ -107,6 +107,20 @@ export function spotDesenho(): number[][] {
   ]
 }
 
+/**
+ * Spot de perfil: base encaixada no perfil, haste e corpo inclinado.
+ * Mesmas coordenadas do spot de trilho (x ao longo do perfil, y saindo dele).
+ */
+export function spotPerfilDesenho(): number[][] {
+  const k = SPOT_COMP / 193 // desenho de referência em px, centro da base em (227, 98)
+  const P = (pts: number[]) => pts.map((v, i) => (i % 2 ? (v - 98) * k : (v - 227) * k))
+  return [
+    P([147, 78, 306, 78, 306, 118, 147, 118, 147, 78]), P([147, 98, 306, 98]), // base
+    P([214, 118, 214, 156, 240, 156, 240, 118]), P([214, 156, 219, 171]), // haste
+    P([272, 132, 343, 228, 258, 291, 187, 195, 272, 132]), // corpo
+  ]
+}
+
 /** Muda o comprimento do trecho i (do ponto i ao i+1); o resto do trilho anda junto, sem girar. */
 export function mudarTrecho(pts: number[], i: number, L: number): number[] {
   const ax = pts[i * 2], ay = pts[i * 2 + 1], bx = pts[i * 2 + 2], by = pts[i * 2 + 3]
