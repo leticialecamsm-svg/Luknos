@@ -781,7 +781,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return mp.get(r.id) ?? undefined
   }
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; luzSep?: string[]; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
@@ -793,7 +793,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        luz: !a0?.semLuz?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !!a0?.mostrarCard && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
+        luz: !a0?.semLuz?.includes(r.text || 'Ambiente') && !a0?.luzSep?.includes(r.text || 'Ambiente'), luzSeparada: !!a0?.luzSep?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !!a0?.mostrarCard && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
         marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -806,6 +806,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   async function fotoComoJpegSemCache(url: string) {
     try {
+      // imagem escolhida pela pessoa já vem em JPEG no tamanho certo: usa sem reduzir
+      if (url.startsWith('data:image/jpeg;base64,')) return { bytes: Uint8Array.from(atob(url.slice(23)), c => c.charCodeAt(0)), tipo: 'jpg' as const }
       const bmp = await createImageBitmap(await (await fetch(url)).blob())
       const k = Math.min(1, 520 / Math.max(bmp.width, bmp.height)), cv = document.createElement('canvas')
       cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k)
@@ -837,7 +839,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       const abre = async (m: Record<string, string> | undefined) => { const o: Record<string, string> = {}; await Promise.all(Object.entries(m ?? {}).map(async ([k, p]) => { const d = await baixa(p); if (d) o[k] = d })); return o }
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
-      setApres({ titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
+      // imagem que não baixar continua com o caminho salvo, pra não se perder no próximo salvamento
+      const paginas = await Promise.all((cfg.paginas ?? []).map(async p => ({ ...p, blocos: await Promise.all(p.blocos.map(async b => (b.tipo === 'imagem' ? { ...b, img: (await baixa(b.img)) ?? b.img } : b))) })))
+      setApres({ paginas, luzSep: cfg.luzSep ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
     } catch { setApres(base) }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
@@ -847,6 +851,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const sobe = async (m: Record<string, string> | undefined) => {
         const o: Record<string, string> = {}
         for (const [k, d] of Object.entries(m ?? {})) {
+          if (!d.startsWith('data:')) { o[k] = d; continue }
           let p = apresCaminhos.current.get(d)
           if (!p) { const r = await uploadCadApresImagem(did, d); if (r.error || !r.path) throw new Error(r.error); p = r.path; apresCaminhos.current.set(d, p) }
           o[k] = p
@@ -854,7 +859,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         return o
       }
       const [imgAmb, imgProd] = await Promise.all([sobe(a.imgAmb), sobe(a.imgProd)])
-      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false })
+      const paginas = []
+      for (const pg of a.paginas ?? []) {
+        const blocos = []
+        for (const b of pg.blocos) blocos.push(b.tipo === 'imagem' ? { ...b, img: (await sobe({ i: b.img })).i } : b)
+        paginas.push({ ...pg, blocos })
+      }
+      const r = await saveCadApresentacao(did, { titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], paginas })
       return !r.error
     } catch { return false }
   }
@@ -902,7 +913,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
-          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
+          info: { ...plotRef.current, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, extras: a.paginas, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           imagemDoPlano: async (v, w, h, luz) => {
             let mp = imgsPlano.current.get(edRef.current); if (!mp) { mp = new Map(); imgsPlano.current.set(edRef.current, mp) }
             const ck = [v.cx, v.cy, v.scale, w, h, luz].join('|'); if (mp.has(ck)) return mp.get(ck)!

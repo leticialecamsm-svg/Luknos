@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
-import { buildApresentacao } from './cad-apresentacao'
+import { buildApresentacao, mapaPaginas } from './cad-apresentacao'
 import { plotPadrao } from './cad-plot'
 import type { Item } from './cad-legend'
 
@@ -18,5 +18,19 @@ describe('apresentação', () => {
     })
     const doc = await PDFDocument.load(bytes)
     expect(doc.getPageCount()).toBe(1 + 2 + 1 + 1)
+  })
+
+  it('iluminação em página própria e páginas livres, na mesma ordem do mapa', async () => {
+    const ambientes = [
+      { nome: 'Sala', areaM2: 20, caixa: [0, 0, 5, 4] as [number, number, number, number], produtos: [{ item: item(1), qtd: 1, metros: 0 }], marcas: [], luz: false, luzSeparada: true },
+      { nome: 'Cozinha', areaM2: 8, caixa: [5, 0, 8, 3] as [number, number, number, number], produtos: [{ item: item(2), qtd: 1, metros: 0 }], marcas: [] },
+    ]
+    const extras = [
+      { id: 'g', amb: null, selo: 'Projeto', titulo: 'Observações', blocos: [{ id: 't', tipo: 'texto' as const, x: 36, y: 120, w: 300, texto: 'Primeira linha\n\nOutra linha com um texto bem comprido que precisa quebrar em várias.', tam: 14, negrito: false }] },
+      { id: 's', amb: 'Sala', selo: 'Ambiente', titulo: 'Sala', blocos: [] },
+    ]
+    expect(mapaPaginas(ambientes, extras).map(p => p.id ?? p.tipo)).toEqual(['capa', 'amb', 'luz', 's', 'amb', 'g', 'fim'])
+    const bytes = await buildApresentacao({ info: plotPadrao(), titulo: 'X', logoAzul: null, logoBranca: null, foto: async () => null, drawPlan: () => {}, ambientes, extras })
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(7)
   })
 })

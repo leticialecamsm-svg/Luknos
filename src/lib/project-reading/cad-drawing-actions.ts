@@ -1,4 +1,5 @@
 'use server'
+import type { PaginaExtra } from './cad-apresentacao'
 
 // Desenhos salvos do laboratório CAD: o arquivo original fica no Storage
 // (bucket privado) e as alterações num JSON na tabela. Cada pessoa vê os seus
@@ -225,6 +226,8 @@ export interface ApresConfig {
   imgAmb: Record<string, string>; imgProd: Record<string, string> // caminhos no Storage
   marcasImg: Record<string, { n: number; fx: number; fy: number }[]>
   ocultos: string[]; nomes: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
+  luzSep?: string[]
+  paginas?: PaginaExtra[] // nas imagens, `img` guarda o caminho no Storage
 }
 
 export async function getCadApresentacao(id: string): Promise<{ config?: ApresConfig | null; urls?: Record<string, string>; error?: string }> {
@@ -235,7 +238,7 @@ export async function getCadApresentacao(id: string): Promise<{ config?: ApresCo
   if (error || !data) return { error: error?.message ?? 'Desenho não encontrado' }
   const config = (data.apresentacao ?? null) as ApresConfig | null
   if (!config) return { config: null, urls: {} }
-  const caminhos = Array.from(new Set([...Object.values(config.imgAmb ?? {}), ...Object.values(config.imgProd ?? {})]))
+  const caminhos = Array.from(new Set([...Object.values(config.imgAmb ?? {}), ...Object.values(config.imgProd ?? {}), ...(config.paginas ?? []).flatMap(p => p.blocos.flatMap(b => (b.tipo === 'imagem' ? [b.img] : [])))]))
   const urls: Record<string, string> = {}
   if (caminhos.length) {
     const { data: s } = await admin.storage.from(BUCKET).createSignedUrls(caminhos, 3600)

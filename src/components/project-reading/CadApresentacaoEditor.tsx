@@ -4,7 +4,8 @@
 // luminária está na imagem e voltar pra planta / foto do catálogo.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
-import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaMapa } from '@/lib/project-reading/cad-apresentacao'
+import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaExtra, type PaginaMapa } from '@/lib/project-reading/cad-apresentacao'
+import { CadPaginaLivre } from './CadPaginaLivre'
 import { describe } from '@/lib/project-reading/cad-legend'
 
 export interface Marca { n: number; fx: number; fy: number }
@@ -12,8 +13,14 @@ export interface ApresState {
   titulo: string; cliente: string; endereco: string
   imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, Marca[]>
   ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
+  /** Ambientes em que o gráfico de iluminação vai numa página só dele. */
+  luzSep?: string[]
+  paginas?: PaginaExtra[]
 }
-type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | null
+type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | { k: 'pag'; id: string } | null
+type Layout = 'junto' | 'planta' | 'separada'
+const LAYOUTS: [Layout, string][] = [['junto', 'Planta + iluminação'], ['planta', 'Só a planta, grande'], ['separada', 'Iluminação em outra página']]
+const layoutDe = (a: ApresState, amb: string): Layout => (a.luzSep?.includes(amb) ? 'separada' : a.semLuz?.includes(amb) ? 'planta' : 'junto')
 
 interface Props {
   apres: ApresState
@@ -63,33 +70,53 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   }, [apres.imgAmb])
   const ficha = useRef(0)
   const apresRef = useRef(apres); apresRef.current = apres
+  const [novaAberta, setNovaAberta] = useState(false)
+  const [ambNova, setAmbNova] = useState('')
+  const irPara = useRef<string | null>(null) // página recém-criada: rolar até ela quando aparecer
+  useEffect(() => {
+    if (!irPara.current) return
+    const el = document.getElementById(`pag-${irPara.current}`)
+    if (el) { irPara.current = null; el.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
+  }, [mapa])
+  const criarPagina = (amb: string | null) => {
+    const id = Math.random().toString(36).slice(2, 10)
+    irPara.current = id; setNovaAberta(false); setMarcandoN(null); setAlvo({ k: 'pag', id })
+    setApres(p => ({ ...p, paginas: [...(p.paginas ?? []), { id, amb, selo: amb ? 'Ambiente' : 'Projeto', titulo: amb ?? 'Nova página', blocos: [{ id: id + 't', tipo: 'texto', x: 36, y: 120, w: 340, texto: '', tam: 14, negrito: false }] }] }))
+  }
+  const mudarPagina = (id: string, fn: (p: PaginaExtra) => PaginaExtra) => setApres(a => ({ ...a, paginas: (a.paginas ?? []).map(p => (p.id === id ? fn(p) : p)) }))
+  const mudarLayout = (nomes: string[], l: Layout) => setApres(p => {
+    const sem = (p.semLuz ?? []).filter(x => !nomes.includes(x)), sep = (p.luzSep ?? []).filter(x => !nomes.includes(x))
+    return { ...p, semLuz: l === 'planta' ? [...sem, ...nomes] : sem, luzSep: l === 'separada' ? [...sep, ...nomes] : sep }
+  })
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard])
+  const chave = JSON.stringify([apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
     const t = setTimeout(async () => {
       try {
         const T0 = performance.now(), a = apresRef.current, lista = dados(a), T1 = performance.now()
-        if (!lista.length && !(a.ocultos?.length)) { setErro('Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.'); setAtualizando(false); return }
+        if (!lista.length && !(a.ocultos?.length) && !(a.paginas?.length)) { setErro('Nenhum ambiente com produtos. Marque os ambientes (aba Ambientes) e coloque as luminárias dentro deles.'); setAtualizando(false); return }
         const bytes = await gerar(a, lista), T2 = performance.now()
         if (minha !== ficha.current) return
         const pdfjs = await import('pdfjs-dist')
         pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs'
         const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise
         // cada página tem uma "assinatura" do que ela mostra: só redesenha as que mudaram
-        const mp = mapaPaginas(lista), str = (x: unknown) => JSON.stringify(x, (_, y) => (typeof y === 'string' && y.length > 400 ? `#${y.length}:${y.slice(0, 30)}${y.slice(-30)}` : y))
+        const mp = mapaPaginas(lista, a.paginas), str = (x: unknown) => JSON.stringify(x, (_, y) => (typeof y === 'string' && y.length > 400 ? `#${y.length}:${y.slice(0, 30)}${y.slice(-30)}` : y))
         const sigs = mp.map((m, i) => {
           if (m.tipo === 'capa') return str(['capa', a.titulo, a.cliente, a.endereco, lista.length])
           if (m.tipo === 'fim') return str(['fim', i])
+          if (m.tipo === 'extra') return `extra:${m.id}` // desenhada na própria tela, não vem do PDF
+          if (m.tipo === 'luz') { const am = lista[m.amb!]; return str(['luz', i, am.nome, am.areaM2, am.avaliacao]) }
           const am = lista[m.amb!]
           return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
         })
         const imgs: string[] = new Array(doc.numPages).fill('')
         const cache = cachePag.current, aRender: number[] = []
-        sigs.forEach((s, i) => { const c = cache.get(s); if (c) imgs[i] = c; else aRender.push(i) })
+        sigs.forEach((s, i) => { if (mp[i].tipo === 'extra') return; const c = cache.get(s); if (c) imgs[i] = c; else aRender.push(i) })
         setAmbs(lista); setMapa(mp); setPaginas(imgs.slice()); setErro(null)
         for (const i of aRender) {
           await new Promise(r => setTimeout(r, 0))
@@ -136,16 +163,26 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
   const aplicar = useCallback(async (blob: Blob) => {
     const a = alvoRef.current
     if (!a) { setAviso('Antes, clique na foto do produto ou na planta que você quer trocar.'); return }
-    const url = await lerBlob(blob, a.k === 'amb' ? 1600 : 800)
+    const url = await lerBlob(blob, a.k === 'prod' ? 800 : 1600)
     if (!url) { setAviso('Não consegui ler essa imagem.'); return }
     setAviso(null)
+    if (a.k === 'pag') {
+      const d = dims.current.get(url)!, k = Math.min(370 / d.w, 390 / d.h), w = d.w * k, h = d.h * k
+      setApres(p => ({ ...p, paginas: (p.paginas ?? []).map(pg => {
+        if (pg.id !== a.id) return pg
+        const n = pg.blocos.filter(b => b.tipo === 'imagem').length
+        return { ...pg, blocos: [...pg.blocos, { id: Math.random().toString(36).slice(2, 10), tipo: 'imagem' as const, x: Math.max(36, W - 36 - w - n * 24), y: 110 + n * 24, w, h, img: url }] }
+      }) }))
+      return
+    }
     if (a.k === 'amb') { setMarcandoN(null); setApres(p => { const mi = { ...p.marcasImg }; delete mi[a.amb]; return { ...p, imgAmb: { ...p.imgAmb, [a.amb]: url }, marcasImg: mi } }) }
     else setApres(p => ({ ...p, imgProd: { ...p.imgProd, [a.key]: url } }))
   }, [lerBlob, setApres])
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+      // colando texto num campo: deixa o campo cuidar
+      if ((tag === 'INPUT' || tag === 'TEXTAREA') && e.clipboardData?.types.includes('text/plain')) return
       const f = Array.from(e.clipboardData?.items ?? []).find(i => i.type.startsWith('image/'))?.getAsFile()
       if (f) { e.preventDefault(); void aplicar(f) }
     }
@@ -157,9 +194,10 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
       setAviso('Não há imagem copiada. Copie uma imagem e tente de novo (ou use Ctrl+V).')
     } catch { setAviso('O navegador não deixou ler a área de transferência. Use Ctrl+V.') }
   }
-  const escolherArquivo = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { const f = i.files?.[0]; if (f) void aplicar(f) }; i.click() }
+  const escolherArquivo = () => { // vale pro alvo selecionado no momento
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.onchange = () => { const f = i.files?.[0]; if (f) void aplicar(f) }; i.click() }
   const voltar = () => {
-    const a = alvo; if (!a) return
+    const a = alvo; if (!a || a.k === 'pag') return
     if (a.k === 'amb') { setMarcandoN(null); setApres(p => { const n = { ...p.imgAmb }, mi = { ...p.marcasImg }; delete n[a.amb]; delete mi[a.amb]; return { ...p, imgAmb: n, marcasImg: mi } }) }
     else setApres(p => { const n = { ...p.imgProd }; delete n[a.key]; return { ...p, imgProd: n } })
   }
@@ -189,6 +227,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
 
   const ambAlvo = alvo?.k === 'amb' ? ambs.find(a => a.nome === alvo.amb) : undefined
   const imgDoAlvo = alvo?.k === 'amb' ? apres.imgAmb?.[alvo.amb] : alvo?.k === 'prod' ? apres.imgProd?.[alvo.key] : undefined
+  const nomesAmbs = ambs.map(a => a.nome)
   const marcasAlvo = alvo?.k === 'amb' ? apres.marcasImg?.[alvo.amb] ?? [] : []
   const cor = (n: number) => PALETA_HEX[(n - 1) % PALETA_HEX.length]
   const btn = 'text-xs font-medium border border-gray-300 rounded-lg px-3 py-1.5 text-gray-700 hover:bg-gray-50'
@@ -204,6 +243,24 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
               <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
           <p className="text-[11px] text-gray-500 leading-relaxed">É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</p>
+          <button onClick={() => { setNovaAberta(v => !v); setAmbNova(n => n || nomesAmbs[0] || '') }} className="w-full text-xs font-semibold border border-brand-600 text-brand-600 rounded-lg py-2 hover:bg-brand-50">+ Nova página</button>
+          {novaAberta && (
+            <div className="rounded-lg border border-gray-200 p-2 space-y-2">
+              <p className="text-[11px] font-semibold text-gray-700">Onde entra a página nova?</p>
+              <button onClick={() => criarPagina(null)} className={`${btn} w-full text-left`}>Página genérica <span className="block text-[10px] font-normal text-gray-500">Antes da página final, pra escrever o que quiser</span></button>
+              {nomesAmbs.length > 0 && (
+                <div className="space-y-1">
+                  <p className="text-[11px] text-gray-500">Ou dentro de um ambiente:</p>
+                  <div className="flex gap-1.5">
+                    <select value={ambNova} onChange={e => setAmbNova(e.target.value)} className="flex-1 min-w-0 text-xs border border-gray-200 rounded px-1.5 py-1 text-gray-800">
+                      {nomesAmbs.map(n => <option key={n} value={n}>{n}</option>)}
+                    </select>
+                    <button onClick={() => criarPagina(ambNova || nomesAmbs[0])} className={btn}>Criar</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <label className="flex items-start gap-2 text-[11px] text-gray-700 cursor-pointer rounded-lg border border-gray-200 p-2">
             <input type="checkbox" className="mt-0.5" checked={!!apres.mostrarCard} onChange={e => { const on = e.target.checked; setApres(p => ({ ...p, mostrarCard: on })) }} />
             <span><b>Card de veredito da iluminação</b> em todos os ambientes (lux médio, meta, uniformidade e se a luz está suficiente)</span>
@@ -233,7 +290,8 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
         <div className="flex-1 min-w-0 flex flex-col bg-gray-100">
           <div className="shrink-0 bg-white border-b border-gray-200 px-4 py-2 min-h-[3.25rem] flex flex-wrap items-center gap-2">
             {!alvo && <p className="text-xs text-gray-500">Clique numa foto de produto ou na imagem de um ambiente pra trocar. Depois cole com Ctrl+V.</p>}
-            {alvo && (
+            {alvo?.k === 'pag' && <p className="text-xs text-gray-500">Página livre selecionada: edite os textos direto nela, arraste as imagens e puxe o canto pra redimensionar.</p>}
+            {alvo && alvo.k !== 'pag' && (
               <>
                 <span className="text-xs font-semibold text-gray-800 max-w-[18rem] truncate">{alvo.k === 'amb' ? `Imagem: ${alvo.amb}` : `Foto: ${alvo.nome}`}</span>
                 <button onClick={colarDoBotao} className={btn}>Colar imagem</button>
@@ -246,12 +304,6 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                     {apres.nomes?.[alvo.key] && <button onClick={() => setApres(p => { const n = { ...p.nomes }; delete n[alvo.key]; return { ...p, nomes: n } })} className="text-[11px] text-gray-500 hover:underline">Título original</button>}
                     <button onClick={() => { const k = alvo.key; setAlvo(null); setApres(p => ({ ...p, ocultos: [...(p.ocultos ?? []), k] })) }} className="text-xs font-medium border border-red-200 text-red-600 rounded-lg px-3 py-1.5 hover:bg-red-50">Ocultar da apresentação</button>
                   </div>
-                )}
-                {alvo.k === 'amb' && (
-                  <label className="text-xs text-gray-700 flex items-center gap-1.5 cursor-pointer">
-                    <input type="checkbox" checked={!(apres.semLuz ?? []).includes(alvo.amb)} onChange={e => { const on = e.target.checked, nome = alvo.amb; setApres(p => ({ ...p, semLuz: on ? (p.semLuz ?? []).filter(x => x !== nome) : [...(p.semLuz ?? []), nome] })) }} />
-                    Gráfico de iluminação nesta página
-                  </label>
                 )}
                 {imgDoAlvo && <button onClick={voltar} className={btn}>{alvo.k === 'amb' ? 'Voltar pra planta' : 'Voltar pra foto do catálogo'}</button>}
                 {alvo.k === 'amb' && imgDoAlvo && ambAlvo && (
@@ -278,11 +330,30 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
             {paginas.length === 0 && !erro && <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Montando a apresentação…</p>}
             {paginas.map((src, i) => {
               const m = mapa[i], amb = m?.tipo === 'amb' && m.amb !== undefined ? ambs[m.amb] : undefined
+              if (m?.tipo === 'extra') {
+                const pg = apres.paginas?.find(x => x.id === m.id); if (!pg) return null
+                return <div key={pg.id} id={`pag-${pg.id}`}><CadPaginaLivre pagina={pg} numero={i + 1} selecionada={alvo?.k === 'pag' && alvo.id === pg.id}
+                  selecionar={() => { alvoRef.current = { k: 'pag', id: pg.id }; setAlvo(alvoRef.current); setMarcandoN(null) }}
+                  mudar={fn => mudarPagina(pg.id, fn)} adicionarImagem={escolherArquivo}
+                  excluir={() => { setAlvo(null); setApres(a => ({ ...a, paginas: (a.paginas ?? []).filter(x => x.id !== pg.id) })) }} /></div>
+              }
+              // seletor de layout em cima da primeira página de cada ambiente
+              const primeiraDoAmb = !!amb && mapa.findIndex(x => x.tipo === 'amb' && x.amb === m!.amb) === i
               const PL = quadros(amb?.luz !== false).planta
               const urlAmb = amb ? apres.imgAmb?.[amb.nome] : undefined
               const d = urlAmb ? dims.current.get(urlAmb) : undefined
               return (
-                <div key={i} className={`relative mx-auto shadow-md bg-white ${atualizando ? 'opacity-90' : ''}`} style={{ maxWidth: 1060, aspectRatio: `${W}/${H}` }}>
+                <div key={i}>
+                {primeiraDoAmb && (
+                  <div className="mx-auto mb-1.5 flex flex-wrap items-center gap-2" style={{ maxWidth: 1060 }}>
+                    <span className="text-xs font-semibold text-gray-700">Layout · {amb!.nome}</span>
+                    <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
+                      {LAYOUTS.map(([l, rotulo]) => <button key={l} onClick={() => mudarLayout([amb!.nome], l)} className={`text-xs px-2.5 py-1 ${layoutDe(apres, amb!.nome) === l ? 'bg-brand-600 text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{rotulo}</button>)}
+                    </div>
+                    {nomesAmbs.length > 1 && <button onClick={() => mudarLayout(nomesAmbs, layoutDe(apres, amb!.nome))} className="text-[11px] text-gray-500 hover:underline">Usar em todos os ambientes</button>}
+                  </div>
+                )}
+                <div className={`relative mx-auto shadow-md bg-white ${atualizando ? 'opacity-90' : ''}`} style={{ maxWidth: 1060, aspectRatio: `${W}/${H}` }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={src} alt={`Página ${i + 1}`} draggable={false} className="absolute inset-0 w-full h-full select-none" />
                   {amb && m?.chaves && (
@@ -312,6 +383,7 @@ export function CadApresentacaoEditor({ apres, setApres, dados, gerar, salvar, o
                       })}
                     </>
                   )}
+                </div>
                 </div>
               )
             })}

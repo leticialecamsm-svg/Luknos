@@ -22,11 +22,30 @@ export interface AmbienteApres {
   marcasImagem?: { n: number; fx: number; fy: number }[]
   /** Mostrar o gráfico de iluminação embaixo da planta (padrão: sim). */
   luz?: boolean
+  /** O gráfico de iluminação ganha uma página só dele, grande. */
+  luzSeparada?: boolean
   /** Veredito do cálculo de iluminação do ambiente (card ao lado do gráfico). */
   avaliacao?: { nivel: 'ok' | 'aviso' | 'erro'; titulo: string; texto: string; metricas: { rotulo: string; valor: string }[] }
 }
 
+/** Bloco de uma página livre, em pontos da página (y pra baixo). */
+export type Bloco =
+  | { id: string; tipo: 'texto'; x: number; y: number; w: number; texto: string; tam: number; negrito: boolean }
+  | { id: string; tipo: 'imagem'; x: number; y: number; w: number; h: number; img: string }
+/** Página criada à mão: mesmo cabeçalho das outras, com textos e imagens soltos. */
+export interface PaginaExtra {
+  id: string
+  /** Ambiente depois do qual ela entra; null = página genérica (fica antes da página final). */
+  amb: string | null
+  selo: string
+  titulo: string
+  blocos: Bloco[]
+}
+/** Altura de linha dos textos livres (o editor usa a mesma). */
+export const ENTRELINHA = 1.35
+
 export interface ApresentacaoInput {
+  extras?: PaginaExtra[]
   info: PlotInfo
   titulo: string
   ambientes: AmbienteApres[]
@@ -58,14 +77,17 @@ const quadros = (comLuz: boolean) => comLuz
 const TOP = 140, LH = (PL.y + PL.h - TOP) / POR_PAGINA
 /** Medidas da página (pontos, y pra baixo): o editor usa pra pôr os controles em cima do PDF. */
 export const LAYOUT = { W, H, PL, quadros, LX, LW, TOP, LH, POR_PAGINA, fotoX: LX + 30, fotoTam: LH - 14, fotoDy: 7 }
-export interface PaginaMapa { tipo: 'capa' | 'amb' | 'fim'; amb?: number; chaves?: string[] }
+export interface PaginaMapa { tipo: 'capa' | 'amb' | 'luz' | 'extra' | 'fim'; amb?: number; chaves?: string[]; id?: string }
 /** Ordem das páginas do PDF (a mesma de buildApresentacao). */
-export function mapaPaginas(ambs: AmbienteApres[]): PaginaMapa[] {
+export function mapaPaginas(ambs: AmbienteApres[], extras: PaginaExtra[] = []): PaginaMapa[] {
   const out: PaginaMapa[] = [{ tipo: 'capa' }]
   ambs.forEach((a, i) => {
     const n = Math.max(1, Math.ceil(a.produtos.length / POR_PAGINA))
     for (let pg = 0; pg < n; pg++) out.push({ tipo: 'amb', amb: i, chaves: a.produtos.slice(pg * POR_PAGINA, (pg + 1) * POR_PAGINA).map(p => p.item.key) })
+    if (a.luzSeparada) out.push({ tipo: 'luz', amb: i })
+    for (const e of extras) if (e.amb === a.nome) out.push({ tipo: 'extra', amb: i, id: e.id })
   })
+  for (const e of extras) if (!e.amb || !ambs.some(a => a.nome === e.amb)) out.push({ tipo: 'extra', id: e.id })
   out.push({ tipo: 'fim' })
   return out
 }
@@ -137,8 +159,83 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     imgs.set(url, im); return im
   }
 
-  // ── uma (ou mais) página por ambiente ──
   let nPag = 1
+  // cabeçalho do sistema: logo à esquerda; selo dourado + título azul à direita; filete azul
+  const novaPagina = (selo: string, titulo: string, sub = '') => {
+    const page = doc.addPage([W, H]); nPag++
+    logoEm(page, logoAzul, M, 30, 30)
+    if (selo) texto(page, selo, W - M, 26, 7.5, { color: GOLD, bold: true, align: 'right', trilha: 1.8, max: 520 })
+    if (titulo) texto(page, titulo, W - M, 40, 20, { bold: true, color: NAVY, align: 'right', max: 520 })
+    if (sub) texto(page, sub, W - M, 66, 8.5, { color: CINZA, align: 'right' })
+    linha(page, M, 86, W - M, 86, 1.6, NAVY)
+    return page
+  }
+  const rodape = (page: PDFPage) => {
+    linha(page, M, H - 34, W - M, H - 34, 0.5)
+    texto(page, EMPRESA, W / 2, H - 28, 7, { color: CINZA, align: 'center' })
+    texto(page, String(nPag), W - M, H - 28, 7, { color: CINZA, align: 'right' })
+  }
+
+  // gráfico de iluminação (facho e lux de cada luminária) dentro de um quadro
+  const grafico = async (page: PDFPage, caixa: AmbienteApres['caixa'], q: { x: number; y: number; w: number; h: number }) => {
+    const [x0, y0, x1, y1] = caixa, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
+    page.drawRectangle({ x: q.x, y: H - q.y - q.h, width: q.w, height: q.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
+    const k = Math.min(q.w / (x1 - x0), q.h / (y1 - y0)), w = (x1 - x0) * k, h = (y1 - y0) * k
+    const x = q.x + (q.w - w) / 2, y = q.y + (q.h - h) / 2
+    const foto = p.imagemDoPlano ? await p.imagemDoPlano({ cx, cy, scale: k }, w, h, true) : null
+    if (foto) {
+      const im = foto.tipo === 'png' ? await doc.embedPng(foto.bytes) : await doc.embedJpg(foto.bytes)
+      page.drawImage(im, { x, y: H - y - h, width: w, height: h })
+    } else {
+      const pl = new PdfCanvas(doc, page, fonts, x, y, 0.28, p.info.cores)
+      pl.clipRect(x, y, w, h); pl.save()
+      p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k }, w, h, true)
+      pl.restore(); pl.endClip()
+    }
+  }
+  // card do veredito: verde = luz suficiente, âmbar = atenção, vermelho = falta (e = escala)
+  const card = (page: PDFPage, av: NonNullable<AmbienteApres['avaliacao']>, x: number, y: number, h: number, e = 1) => {
+    const [bg, bd, fg]: [ReturnType<typeof rgb>, ReturnType<typeof rgb>, ReturnType<typeof rgb>] = av.nivel === 'ok'
+      ? [rgb(0.94, 0.99, 0.95), rgb(0.72, 0.9, 0.78), rgb(0.1, 0.45, 0.22)]
+      : av.nivel === 'aviso' ? [rgb(1, 0.97, 0.9), rgb(0.97, 0.85, 0.55), rgb(0.62, 0.36, 0.02)] : [rgb(1, 0.94, 0.94), rgb(0.96, 0.7, 0.7), rgb(0.7, 0.15, 0.15)]
+    const w = 146 * e
+    page.drawRectangle({ x, y: H - y - h, width: w, height: h, color: bg, borderColor: bd, borderWidth: 0.8 })
+    ret(page, x, y, 3, h, fg)
+    texto(page, av.titulo.toUpperCase(), x + 11 * e, y + 10 * e, 7.5 * e, { color: fg, bold: true, trilha: 0.6, max: 126 * e })
+    let yy = y + 24 * e
+    for (const l of quebrarLinhas(av.texto, s2 => tipo.normal.widthOfTextAtSize(s2, 7.6 * e), 126 * e).slice(0, 3)) { texto(page, l, x + 11 * e, yy, 7.6 * e, { color: TXT }); yy += 10 * e }
+    yy = y + h - (12 + av.metricas.length * 11 - 6) * e
+    for (const mt of av.metricas) {
+      texto(page, mt.rotulo, x + 11 * e, yy, 6.8 * e, { color: CINZA })
+      texto(page, mt.valor, x + 138 * e, yy, 7 * e, { color: fg, bold: true, align: 'right' })
+      yy += 11 * e
+    }
+  }
+
+  // páginas criadas à mão
+  const extras = p.extras ?? []
+  const paginaLivre = async (e: PaginaExtra) => {
+    const page = novaPagina(e.selo.toUpperCase(), e.titulo)
+    for (const b of e.blocos) {
+      if (b.tipo === 'imagem') {
+        const im = await imagem(b.img)
+        if (im) page.drawImage(im, { x: b.x, y: H - b.y - b.h, width: b.w, height: b.h })
+        continue
+      }
+      const font = b.negrito ? tipo.bold : tipo.normal
+      let y = b.y
+      for (const par of b.texto.split('\n')) {
+        const ls = par.trim() ? quebrarLinhas(safeText(par), s2 => font.widthOfTextAtSize(s2, b.tam), b.w) : ['']
+        for (const l of ls) {
+          if (l && y < H - 40) texto(page, l, b.x, y + b.tam * 0.22, b.tam, { bold: b.negrito, color: b.negrito ? NAVY : TXT })
+          y += b.tam * ENTRELINHA
+        }
+      }
+    }
+    rodape(page)
+  }
+
+  // ── uma (ou mais) página por ambiente ──
   for (const amb of p.ambientes) {
     const [x0, y0, x1, y1] = amb.caixa
     const { planta: PL, luz: QL } = quadros(amb.luz !== false)
@@ -147,14 +244,8 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     const paginas = Math.max(1, Math.ceil(amb.produtos.length / POR_PAGINA))
     for (let pg = 0; pg < paginas; pg++) {
       await new Promise(r => setTimeout(r, 0)) // deixa a tela respirar entre páginas
-      const page = doc.addPage([W, H]); nPag++
-      // cabeçalho do sistema: logo à esquerda; selo dourado + título azul à direita; filete azul
-      logoEm(page, logoAzul, M, 30, 30)
-      texto(page, paginas > 1 ? `AMBIENTE  ·  PÁGINA ${pg + 1} DE ${paginas}` : 'AMBIENTE', W - M, 26, 7.5, { color: GOLD, bold: true, align: 'right', trilha: 1.8 })
-      texto(page, amb.nome, W - M, 40, 20, { bold: true, color: NAVY, align: 'right', max: 520 })
       const sub = [amb.areaM2 > 0 ? `${amb.areaM2.toFixed(2).replace('.', ',')} m²` : '', `${amb.produtos.length} ${amb.produtos.length === 1 ? 'produto' : 'produtos'}`].filter(Boolean).join('  ·  ')
-      texto(page, sub, W - M, 66, 8.5, { color: CINZA, align: 'right' })
-      linha(page, M, 86, W - M, 86, 1.6, NAVY)
+      const page = novaPagina(paginas > 1 ? `AMBIENTE  ·  PÁGINA ${pg + 1} DE ${paginas}` : 'AMBIENTE', amb.nome, sub)
 
       // planta recortada (ou a imagem escolhida no lugar dela), em moldura clara
       page.drawRectangle({ x: PL.x, y: H - PL.y - PL.h, width: PL.w, height: PL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
@@ -193,41 +284,12 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       }
       }
 
-      // gráfico de iluminação (facho e lux de cada luminária), menor, embaixo da planta
+      // gráfico de iluminação menor, embaixo da planta
       if (QL) {
-        const av = amb.avaliacao, QW = av ? QL.w - 154 : QL.w
-        page.drawRectangle({ x: QL.x, y: H - QL.y - QL.h, width: QW, height: QL.h, borderColor: LINHA, borderWidth: 0.8, color: BRANCO })
-        const k2 = Math.min(QW / (x1 - x0), QL.h / (y1 - y0)), lw = (x1 - x0) * k2, lh = (y1 - y0) * k2
-        const lx = QL.x + (QW - lw) / 2, ly = QL.y + (QL.h - lh) / 2
-        const foto2 = p.imagemDoPlano ? await p.imagemDoPlano({ cx, cy, scale: k2 }, lw, lh, true) : null
-        if (foto2) {
-          const im2 = foto2.tipo === 'png' ? await doc.embedPng(foto2.bytes) : await doc.embedJpg(foto2.bytes)
-          page.drawImage(im2, { x: lx, y: H - ly - lh, width: lw, height: lh })
-        } else {
-          const pl = new PdfCanvas(doc, page, fonts, lx, ly, 0.28, p.info.cores)
-          pl.clipRect(lx, ly, lw, lh); pl.save()
-          p.drawPlan(pl as unknown as CanvasRenderingContext2D, { cx, cy, scale: k2 }, lw, lh, true)
-          pl.restore(); pl.endClip()
-        }
+        const av = amb.avaliacao
+        await grafico(page, amb.caixa, { ...QL, w: av ? QL.w - 154 : QL.w })
         texto(page, 'ILUMINAÇÃO', QL.x + 7, QL.y + 7, 6, { color: GOLD, bold: 'medium', trilha: 1.4 })
-        if (av) {
-          // card do veredito: verde = luz suficiente, âmbar = atenção, vermelho = falta
-          const cx0 = QL.x + QL.w - 146
-          const [bg, bd, fg]: [ReturnType<typeof rgb>, ReturnType<typeof rgb>, ReturnType<typeof rgb>] = av.nivel === 'ok'
-            ? [rgb(0.94, 0.99, 0.95), rgb(0.72, 0.9, 0.78), rgb(0.1, 0.45, 0.22)]
-            : av.nivel === 'aviso' ? [rgb(1, 0.97, 0.9), rgb(0.97, 0.85, 0.55), rgb(0.62, 0.36, 0.02)] : [rgb(1, 0.94, 0.94), rgb(0.96, 0.7, 0.7), rgb(0.7, 0.15, 0.15)]
-          page.drawRectangle({ x: cx0, y: H - QL.y - QL.h, width: 146, height: QL.h, color: bg, borderColor: bd, borderWidth: 0.8 })
-          ret(page, cx0, QL.y, 3, QL.h, fg)
-          texto(page, av.titulo.toUpperCase(), cx0 + 11, QL.y + 10, 7.5, { color: fg, bold: true, trilha: 0.6, max: 126 })
-          let yy = QL.y + 24
-          for (const l of quebrarLinhas(av.texto, s2 => tipo.normal.widthOfTextAtSize(s2, 7.6), 126).slice(0, 3)) { texto(page, l, cx0 + 11, yy, 7.6, { color: TXT }); yy += 10 }
-          yy = QL.y + QL.h - 12 - av.metricas.length * 11 + 6
-          for (const mt of av.metricas) {
-            texto(page, mt.rotulo, cx0 + 11, yy, 6.8, { color: CINZA })
-            texto(page, mt.valor, cx0 + 138, yy, 7, { color: fg, bold: true, align: 'right' })
-            yy += 11
-          }
-        }
+        if (av) card(page, av, QL.x + QL.w - 146, QL.y, QL.h)
       }
 
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento
@@ -264,12 +326,20 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         else texto(page, qtd === 1 ? 'unidade' : 'unidades', LX + LW, cyN + 8, 7, { color: CINZA, align: 'right' })
       }
 
-      // rodapé
-      linha(page, M, H - 34, W - M, H - 34, 0.5)
-      texto(page, EMPRESA, W / 2, H - 28, 7, { color: CINZA, align: 'center' })
-      texto(page, String(nPag), W - M, H - 28, 7, { color: CINZA, align: 'right' })
+      rodape(page)
     }
+    // iluminação desmembrada: uma página só com o gráfico, o maior possível
+    if (amb.luzSeparada) {
+      await new Promise(r => setTimeout(r, 0))
+      const page = novaPagina('AMBIENTE  ·  ILUMINAÇÃO', amb.nome, amb.areaM2 > 0 ? `${amb.areaM2.toFixed(2).replace('.', ',')} m²` : '')
+      const av = amb.avaliacao, CW = 146 * 1.25
+      await grafico(page, amb.caixa, { x: M, y: 104, w: W - 2 * M - (av ? CW + 10 : 0), h: 432 })
+      if (av) card(page, av, W - M - CW, 104, 170, 1.25)
+      rodape(page)
+    }
+    for (const e of extras) if (e.amb === amb.nome) await paginaLivre(e)
   }
+  for (const e of extras) if (!e.amb || !p.ambientes.some(a => a.nome === e.amb)) await paginaLivre(e)
   // ── página final: foto do site com os mesmos degradês escuros, slogan e contato ──
   const fim = doc.addPage([W, H])
   ret(fim, 0, 0, W, H, rgb(0, 0.039, 0.098))
