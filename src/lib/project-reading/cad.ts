@@ -347,9 +347,23 @@ export function buildCadModel(db: any, opts?: { entities?: any[]; base?: { x: nu
   }
 }
 
+/**
+ * Alguns DWG têm campos que fazem o leitor "abortar" (ex.: "Aborted()"), e aí ele desistia do arquivo todo.
+ * Aqui cada leitura é protegida: o campo que falha vem vazio e o resto do desenho abre normalmente.
+ */
+export function tolerante<T extends object>(lib: T): T {
+  const alvo = lib as Record<string, unknown>
+  for (const k of Object.getOwnPropertyNames(Object.getPrototypeOf(lib))) {
+    const f = alvo[k]
+    if (typeof f !== 'function' || k === 'constructor' || k === 'convert' || k === 'dwg_read_data' || k === 'dwg_free') continue
+    alvo[k] = function (...a: unknown[]) { try { return (f as (...x: unknown[]) => unknown).apply(lib, a) } catch { return undefined } }
+  }
+  return lib
+}
+
 export async function loadCadFile(buf: ArrayBuffer): Promise<CadModel> {
   const { LibreDwg, Dwg_File_Type } = await import('@mlightcad/libredwg-web')
-  const lib = await LibreDwg.create('/libredwg/')
+  const lib = tolerante(await LibreDwg.create('/libredwg/'))
   const head = new TextDecoder('latin1').decode(new Uint8Array(buf, 0, 6))
   const isDwg = /^AC10/.test(head)
   const data = lib.dwg_read_data(buf, isDwg ? Dwg_File_Type.DWG : Dwg_File_Type.DXF)
@@ -582,7 +596,7 @@ export function extractLibraryBlocks(db: any): LibBlock[] {
 
 export async function loadCadLibraryFile(buf: ArrayBuffer): Promise<LibBlock[]> {
   const { LibreDwg, Dwg_File_Type } = await import('@mlightcad/libredwg-web')
-  const lib = await LibreDwg.create('/libredwg/')
+  const lib = tolerante(await LibreDwg.create('/libredwg/'))
   const head = new TextDecoder('latin1').decode(new Uint8Array(buf, 0, 6))
   const data = lib.dwg_read_data(buf, /^AC10/.test(head) ? Dwg_File_Type.DWG : Dwg_File_Type.DXF)
   if (!data) throw new Error('Não foi possível ler o arquivo (DWG/DXF inválido ou versão não suportada).')
