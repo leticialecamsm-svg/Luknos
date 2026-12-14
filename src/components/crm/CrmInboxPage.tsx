@@ -83,6 +83,7 @@ import { SignatureSettings } from './SignatureSettings'
 import { CrmSolicitationModal, type SolicSelection, SOLIC_STAGES } from './CrmSolicitationModal'
 import { MediaComposer, type ComposedFile } from './MediaComposer'
 import { StickerPicker } from './StickerPicker'
+import { ScheduleButton, ScheduledBar } from './ScheduledMessages'
 import { activeMention, applyMentionsToSend, buildMentionNames, filterMembers, memberLabel, renderMentions, type GroupMember, type MentionPick } from '@/lib/crm-mentions'
 import { parseContactCard, prettyPhone } from '@/lib/crm-contact-card'
 import { ConsultantSelect } from './ConsultantSelect'
@@ -1937,6 +1938,7 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
               </div>
             ) : (
               <div className="px-3 py-2 border-t border-gray-200 bg-[#F7F8FA]">
+              <ScheduledBar conversationId={selected.id} />
               {editing && (
                 <div className="mb-2 flex items-start gap-2 rounded-lg bg-white border-l-4 border-emerald-500 px-3 py-2" role="status">
                   <Pencil className="w-4 h-4 mt-0.5 text-emerald-600 shrink-0" />
@@ -2174,6 +2176,16 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
                 </div>
 
                 {/* Microfone ou enviar */}
+                {text.trim() && !editing && (
+                  <ScheduleButton
+                    conversationId={selected.id}
+                    prepare={() => {
+                      const out = selectedIsGroup ? applyMentionsToSend(text, picks) : { text, mentioned: [] as string[], all: false }
+                      return { text: out.text, replyToMessageId: replyTo?.id ?? null, mentioned: out.mentioned, mentionAll: out.all }
+                    }}
+                    onScheduled={() => { setText(''); setPicks([]); setTeamPicks([]); setMention(null); setReplyTo(null); stopTyping() }}
+                  />
+                )}
                 {text.trim() ? (
                   <button
                     onClick={handleSend}

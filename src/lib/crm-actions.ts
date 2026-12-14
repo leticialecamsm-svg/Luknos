@@ -10,6 +10,7 @@ import { messagePreview, canDeleteForEveryone, canEditMessage, isGroupJid } from
 import { fetchCrmMediaToDrive } from '@/lib/crm-media'
 import { driveDownload } from '@/lib/google-drive'
 import { vapidKeys, sendTestPush, sendMentionPush } from '@/lib/crm-push'
+import { sendScheduled } from '@/lib/crm-scheduled'
 import { FOLLOWUP_NOTE_MAX } from '@/lib/crm-followup'
 import { isUrgentWait } from '@/lib/crm-awaiting'
 import { groupReactions, isValidReaction } from '@/lib/crm-reactions'
@@ -3729,4 +3730,121 @@ export async function restartCrmInstance(instanceId: string) {
   })
   if (r.error) return { error: r.error as string }
   return { ok: true }
+}
+
+// ─── Mensagens agendadas ────────────────────────────────────────────────────
+
+export interface ScheduledMessage {
+  id: string
+  body: string
+  send_at: string
+  status: 'pending' | 'sending' | 'failed'
+  error: string | null
+  by_name: string | null
+}
+
+function checkScheduleInput(text: string, sendAt: string): string | null {
+  if (!text.trim()) return 'Mensagem vazia'
+  if (text.length > 4000) return 'Mensagem muito longa'
+  const at = new Date(sendAt).getTime()
+  if (Number.isNaN(at)) return 'Escolha a data e a hora'
+  if (at < Date.now() + 60_000) return 'Escolha um horário pelo menos 1 minuto à frente'
+  if (at > Date.now() + 366 * 86_400_000) return 'Escolha uma data dentro de um ano'
+  return null
+}
+
+export async function scheduleCrmMessage(input: {
+  conversationId: string
+  text: string
+  sendAt: string
+  replyToMessageId?: string | null
+  mentioned?: string[]
+  mentionAll?: boolean
+}) {
+  const auth = await ensureStaff()
+  if ('error' in auth) return { error: auth.error }
+  const invalid = checkScheduleInput(input.text, input.sendAt)
+  if (invalid) return { error: invalid }
+  const admin = createAdminClient()
+  const acc = await convAccess(admin, auth, input.conversationId)
+  if (!acc.ok) return { error: acc.error }
+  let quotedProviderId: string | null = null
+  let quotedText: string | null = null
+  if (input.replyToMessageId) {
+    const { data: parent } = await admin
+      .from('crm_messages').select('provider_message_id, message_type, body, file_name, conversation_id')
+      .eq('id', input.replyToMessageId).maybeSingle()
+    if (parent && parent.conversation_id === input.conversationId && parent.provider_message_id) {
+      quotedProviderId = parent.provider_message_id
+      quotedText = messagePreview({ message_type: parent.message_type, body: parent.body, file_name: parent.file_name })
+    }
+  }
+  const { error } = await admin.from('crm_scheduled_messages').insert({
+    conversation_id: input.conversationId,
+    sender_user_id: auth.userId,
+    acted_by_user_id: auth.actedBy?.id ?? null,
+    body: input.text,
+    send_at: new Date(input.sendAt).toISOString(),
+    mentioned: input.mentioned ?? [],
+    mention_all: !!input.mentionAll,
+    quoted_provider_id: quotedProviderId,
+    quoted_text: quotedText,
+  })
+  if (error) return { error: error.message }
+  return { ok: true }
+}
+
+export async function listScheduledMessages(conversationId: string): Promise<ScheduledMessage[]> {
+  const auth = await ensureStaff()
+  if ('error' in auth) return []
+  const admin = createAdminClient()
+  const acc = await convAccess(admin, auth, conversationId)
+  if (!acc.ok) return []
+  const { data } = await admin
+    .from('crm_scheduled_messages')
+    .select('id, body, send_at, status, error, sender:users!crm_scheduled_messages_sender_user_id_fkey(name), actor:users!crm_scheduled_messages_acted_by_user_id_fkey(name)')
+    .eq('conversation_id', conversationId)
+    .in('status', ['pending', 'sending', 'failed'])
+    .order('send_at', { ascending: true })
+  return ((data ?? []) as any[]).map((r) => ({
+    id: r.id, body: r.body, send_at: r.send_at, status: r.status, error: r.error,
+    by_name: r.actor?.name ?? r.sender?.name ?? null,
+  }))
+}
+
+// Acesso à conversa da mensagem agendada (quem atende a conversa pode editar ou cancelar).
+async function scheduledAccess(id: string) {
+  const auth = await ensureStaff()
+  if ('error' in auth) return { error: auth.error as string }
+  const admin = createAdminClient()
+  const { data: row } = await admin.from('crm_scheduled_messages').select('conversation_id').eq('id', id).maybeSingle()
+  if (!row) return { error: 'Mensagem agendada não encontrada' }
+  const acc = await convAccess(admin, auth, row.conversation_id)
+  if (!acc.ok) return { error: acc.error as string }
+  return { admin }
+}
+
+export async function updateScheduledMessage(id: string, input: { text: string; sendAt: string }) {
+  const invalid = checkScheduleInput(input.text, input.sendAt)
+  if (invalid) return { error: invalid }
+  const a = await scheduledAccess(id)
+  if ('error' in a) return { error: a.error }
+  const { data } = await a.admin.from('crm_scheduled_messages')
+    .update({ body: input.text, send_at: new Date(input.sendAt).toISOString(), status: 'pending', error: null })
+    .eq('id', id).in('status', ['pending', 'failed']).select('id')
+  return data?.length ? { ok: true } : { error: 'Esta mensagem já foi enviada ou cancelada' }
+}
+
+export async function cancelScheduledMessage(id: string) {
+  const a = await scheduledAccess(id)
+  if ('error' in a) return { error: a.error }
+  const { data } = await a.admin.from('crm_scheduled_messages')
+    .update({ status: 'canceled' }).eq('id', id).in('status', ['pending', 'failed']).select('id')
+  return data?.length ? { ok: true } : { error: 'Esta mensagem já foi enviada ou cancelada' }
+}
+
+export async function sendScheduledNow(id: string) {
+  const a = await scheduledAccess(id)
+  if ('error' in a) return { error: a.error }
+  return sendScheduled(id, { manual: true })
 }
