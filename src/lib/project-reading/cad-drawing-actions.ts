@@ -22,6 +22,37 @@ export interface CadDrawingRow { id: string; name: string; file_name: string; si
 
 const meuOuComigo = (userId: string) => `owner.eq.${userId},shared_with.cs.{${userId}}`
 
+// admin vê (sem alterar) os desenhos e pastas de toda a equipe
+async function ehAdmin(userId: string): Promise<boolean> {
+  const { data } = await createAdminClient().from('users').select('role').eq('id', userId).single()
+  return data?.role === 'admin'
+}
+
+export interface CadEquipePessoa { id: string; nome: string; rows: CadDrawingRow[]; folders: CadFolderRow[] }
+
+export async function listCadEquipe(): Promise<{ admin: boolean; pessoas?: CadEquipePessoa[]; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId || !(await ehAdmin(userId))) return { admin: false }
+  const admin = createAdminClient()
+  const [d, f] = await Promise.all([
+    admin.from('cad_drawings').select('id, name, file_name, size_bytes, updated_at, owner, shared_with, folder_id, thumb').neq('owner', userId).order('updated_at', { ascending: false }),
+    admin.from('cad_folders').select('id, name, parent, owner').neq('owner', userId).order('name'),
+  ])
+  if (d.error || f.error) return { admin: true, error: (d.error ?? f.error)!.message }
+  const ids = Array.from(new Set([...(d.data ?? []).map(x => x.owner as string), ...(f.data ?? []).map(x => x.owner as string)]))
+  const { data: us } = ids.length ? await admin.from('users').select('id, name, email').in('id', ids) : { data: [] }
+  const pessoas = ids.map(id => {
+    const u = (us ?? []).find(x => x.id === id)
+    return {
+      id, nome: u?.name ?? u?.email ?? 'Sem nome',
+      folders: (f.data ?? []).filter(x => x.owner === id).map(x => ({ id: x.id, name: x.name, parent: x.parent })),
+      rows: (d.data ?? []).filter(x => x.owner === id).map(x => ({ id: x.id, name: x.name, file_name: x.file_name, size_bytes: x.size_bytes, updated_at: x.updated_at,
+        folder_id: x.folder_id, thumb: x.thumb, mine: false, shared: (x.shared_with ?? []).length })),
+    }
+  }).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))
+  return { admin: true, pessoas }
+}
+
 export async function listCadDrawings(): Promise<{ rows?: CadDrawingRow[]; error?: string }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
@@ -60,15 +91,17 @@ export async function finalizeCadDrawing(input: { path: string; fileName: string
   return error ? { error: error.message } : { id: data.id }
 }
 
-export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; error?: string }> {
+export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; somenteVer?: boolean; error?: string }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const { data, error } = await admin.from('cad_drawings').select('*').eq('id', id).or(meuOuComigo(userId)).single()
+  const { data, error } = await admin.from('cad_drawings').select('*').eq('id', id).single()
   if (error || !data) return { error: 'Desenho não encontrado' }
+  const posso = data.owner === userId || (data.shared_with ?? []).includes(userId)
+  if (!posso && !(await ehAdmin(userId))) return { error: 'Desenho não encontrado' }
   const signed = await admin.storage.from(BUCKET).createSignedUrl(data.storage_path, 600)
   if (signed.error || !signed.data) return { error: signed.error?.message ?? 'Arquivo não encontrado' }
-  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state }
+  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state, somenteVer: !posso }
 }
 
 export async function saveCadDrawingState(id: string, state: SavedState): Promise<{ error?: string }> {
@@ -86,7 +119,8 @@ export async function duplicateCadDrawing(id: string, name: string): Promise<{ i
   if (!userId) return { error: 'Não autenticado' }
   if (!name.trim()) return { error: 'Nome vazio' }
   const admin = createAdminClient()
-  const { data } = await admin.from('cad_drawings').select('file_name, storage_path, size_bytes, state').eq('id', id).or(meuOuComigo(userId)).single()
+  const busca = admin.from('cad_drawings').select('file_name, storage_path, size_bytes, state').eq('id', id)
+  const { data } = await ((await ehAdmin(userId)) ? busca : busca.or(meuOuComigo(userId))).single()
   if (!data) return { error: 'Desenho não encontrado' }
   const path = `${userId}/${Date.now()}_${data.file_name.replace(/[^\w.\-]/g, '_')}`
   const copia = await admin.storage.from(BUCKET).copy(data.storage_path, path)
@@ -235,7 +269,8 @@ export async function getCadApresentacao(id: string): Promise<{ config?: ApresCo
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const { data, error } = await admin.from('cad_drawings').select('apresentacao').eq('id', id).or(meuOuComigo(userId)).single()
+  const busca = admin.from('cad_drawings').select('apresentacao').eq('id', id)
+  const { data, error } = await ((await ehAdmin(userId)) ? busca : busca.or(meuOuComigo(userId))).single()
   if (error || !data) return { error: error?.message ?? 'Desenho não encontrado' }
   const config = (data.apresentacao ?? null) as ApresConfig | null
   if (!config) return { config: null, urls: {} }

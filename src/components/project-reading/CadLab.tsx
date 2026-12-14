@@ -77,10 +77,11 @@ import { CadShareButton } from './CadShareButton'
 import { CadApresentacaoEditor, type ApresState } from './CadApresentacaoEditor'
 import { ctxDePapel } from '@/lib/project-reading/cad-raster'
 import { CadGaleria } from './CadGaleria'
+import { CadEquipe } from './CadEquipe'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
-import { listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
+import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
@@ -275,6 +276,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const needFit = useRef(false)
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
+  const [equipe, setEquipe] = useState<CadEquipePessoa[] | null>(null) // só admin recebe
+  const [abaLista, setAbaLista] = useState<'meus' | 'equipe'>('meus')
+  const somenteVer = useRef(false) // desenho de outra pessoa aberto pela aba Equipe: nada é gravado
+  const [vendo, setVendo] = useState(false)
   const [pastas, setPastas] = useState<CadFolderRow[]>([])
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
   const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw, p => receberAlteracao(p as Pacote))
@@ -1477,11 +1482,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const refreshDrawings = useCallback(() => {
     listCadDrawings().then(r => { if (r.rows) setDrawings(r.rows); else { setDrawings([]); setError(r.error ?? null) } }).catch(() => setDrawings([]))
     listCadFolders().then(r => { if (r.rows) setPastas(r.rows) }).catch(() => {})
+    listCadEquipe().then(r => setEquipe(r.admin ? r.pessoas ?? [] : null)).catch(() => {})
   }, [])
   // miniatura da galeria: foto do que está na tela agora (desenho todo, se acabou de abrir)
   const ultimaMini = useRef(0)
   function enviarMiniatura(id: string) {
-    const cv = canvasRef.current; if (!cv || !cv.width || !cv.height) return
+    const cv = canvasRef.current; if (somenteVer.current || !cv || !cv.width || !cv.height) return
     const W = 360, H = 225, out = document.createElement('canvas'); out.width = W; out.height = H
     const c = out.getContext('2d'); if (!c) return
     c.fillStyle = BG; c.fillRect(0, 0, W, H)
@@ -1511,7 +1517,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   async function flushSave() {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
     const m = modelRef.current, id = drawingRef.current?.id, vis = layerVisRef.current
-    if (!dirty.current || !m || !id || vis.length !== m.layers.length) return true
+    if (somenteVer.current || !dirty.current || !m || !id || vis.length !== m.layers.length) return true
     const state = serializeState(m, edRef.current, vis, libDefs.current, plotRef.current)
     const json = JSON.stringify(state)
     dirty.current = false
@@ -1531,6 +1537,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
 
   function resetEditor() {
+    somenteVer.current = false; setVendo(false)
     setError(null); setModel(null); setSelBlock(null); setEd(EMPTY); setSel([]); setDraft([]); setPlacing(null); setPlot(plotPadrao()); setPlotUi(false)
     past.current = []; future.current = []
     libObj.current = new Map(); libDefs.current = new Map()
@@ -1631,6 +1638,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (seq !== loadSeq.current) return
       const state = await comBlocosAtuais(r.state)
       if (seq !== loadSeq.current) return
+      somenteVer.current = !!r.somenteVer; setVendo(!!r.somenteVer)
       await loadDrawing(buf, state)
       setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' })
       setUrlDrawing(id)
@@ -1682,7 +1690,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
   // salvamento automático: 1,5 s depois da última alteração
   useEffect(() => {
-    if (!model || !drawing?.id) return
+    if (!model || !drawing?.id || somenteVer.current) return
     // recém-aberto e sem mudança: não há o que salvar
     if (asLoaded.current && asLoaded.current.ed === ed && asLoaded.current.vis === layerVis && asLoaded.current.plot === plot) return
     asLoaded.current = null
@@ -3480,6 +3488,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <span>aqui agora</span>
             </span>
           )}
+          {vendo && drawing.id && <><span className="text-xs text-amber-700 bg-amber-50 rounded-full px-2 py-0.5">de outra pessoa · só visualização, nada é salvo</span>
+            <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} className="text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1">Copiar pra mim e editar</button></>}
           {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
           {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
           {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
@@ -3502,7 +3512,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
-          {drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
+          {equipe && (
+            <div className="flex gap-1 mb-3 border-b border-gray-100">
+              {([['meus', 'Meus desenhos'], ['equipe', 'Equipe']] as const).map(([k, t]) => (
+                <button key={k} onClick={() => setAbaLista(k)} className={cn('px-3 py-1.5 text-sm font-semibold border-b-2 -mb-px', abaLista === k ? 'border-brand-600 text-brand-600' : 'border-transparent text-gray-400 hover:text-gray-700')}>{t}</button>
+              ))}
+            </div>
+          )}
+          {equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
             <CadGaleria drawings={drawings} folders={pastas} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
               refresh={refreshDrawings} onError={setError} />
           )}
