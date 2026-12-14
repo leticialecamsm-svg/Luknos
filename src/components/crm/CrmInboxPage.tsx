@@ -84,6 +84,7 @@ import { CrmSolicitationModal, type SolicSelection, SOLIC_STAGES } from './CrmSo
 import { MediaComposer, type ComposedFile } from './MediaComposer'
 import { StickerPicker } from './StickerPicker'
 import { ScheduleButton, ScheduledBar } from './ScheduledMessages'
+import { PaymentLinkModal } from './PaymentLinkModal'
 import { activeMention, applyMentionsToSend, buildMentionNames, filterMembers, memberLabel, renderMentions, type GroupMember, type MentionPick } from '@/lib/crm-mentions'
 import { parseContactCard, prettyPhone } from '@/lib/crm-contact-card'
 import { ConsultantSelect } from './ConsultantSelect'
@@ -93,7 +94,7 @@ import { ReactionPicker } from './ReactionPicker'
 import { useReactionFavorites } from './useReactionFavorites'
 import {
   Send, Paperclip, Loader2, UserCog, Smartphone, Hash, ArrowRightLeft, Link2, Search, ExternalLink, Phone, List, MessageSquareText, Inbox, Users as UsersIcon, X,
-  Mic, Trash2, Square, RefreshCw, Info, Play as PlayIcon, CheckCheck, Reply, ChevronDown, CalendarClock, Lock, MailOpen, ContactRound, Sticker as StickerIcon, Pin, PinOff, PenLine, Pencil, MoreVertical, Download, Image as ImageIcon, Forward, Plus, Clock, AlertCircle, Smile, Archive, ArchiveRestore, ChevronLeft, Folder, Zap, History, ShieldOff, UserPlus,
+  Mic, Trash2, Square, RefreshCw, Info, Play as PlayIcon, CheckCheck, Reply, ChevronDown, CalendarClock, Lock, MailOpen, ContactRound, Sticker as StickerIcon, Pin, PinOff, PenLine, Pencil, MoreVertical, Download, Image as ImageIcon, Forward, Plus, Clock, AlertCircle, Smile, Archive, ArchiveRestore, ChevronLeft, Folder, Zap, CreditCard, History, ShieldOff, UserPlus,
 } from 'lucide-react'
 
 type ScopeTab = 'mine' | 'unassigned' | 'all' | 'groups'
@@ -237,6 +238,7 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
   const [showSendContact, setShowSendContact] = useState(false)
   const [showStickers, setShowStickers] = useState(false)
   const [showQuickReplies, setShowQuickReplies] = useState(false)
+  const [showPaymentLink, setShowPaymentLink] = useState(false)
   const [showMore, setShowMore] = useState(false)
   const [showSig, setShowSig] = useState(false)
   // assinar as mensagens: preferência de quem digita (vem do perfil)
@@ -1939,6 +1941,17 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
             ) : (
               <div className="px-3 py-2 border-t border-gray-200 bg-[#F7F8FA]">
               <ScheduledBar conversationId={selected.id} />
+              {showPaymentLink && (
+                <PaymentLinkModal
+                  defaultClient={selected.is_group ? '' : (selected.contact_name ?? '')}
+                  onClose={() => setShowPaymentLink(false)}
+                  onInsert={(message) => {
+                    setShowPaymentLink(false)
+                    setText((cur) => (cur.trim() ? `${cur.replace(/\s+$/, '')}\n${message}` : message))
+                    requestAnimationFrame(() => textareaRef.current?.focus())
+                  }}
+                />
+              )}
               {editing && (
                 <div className="mb-2 flex items-start gap-2 rounded-lg bg-white border-l-4 border-emerald-500 px-3 py-2" role="status">
                   <Pencil className="w-4 h-4 mt-0.5 text-emerald-600 shrink-0" />
@@ -1986,6 +1999,9 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
                         <button role="menuitem" type="button" onClick={() => { setShowMore(false); setShowSendContact(true) }} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 text-left">
                           <ContactRound className="w-5 h-5 text-gray-500" /> Enviar contato
                         </button>
+                        <button role="menuitem" type="button" onClick={() => { setShowMore(false); setShowPaymentLink(true) }} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 text-left">
+                          <CreditCard className="w-5 h-5 text-gray-500" /> Link de pagamento
+                        </button>
                         <button role="menuitem" type="button" onClick={() => { setShowMore(false); setShowFormat((v) => !v) }} className="w-full flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 text-left">
                           <span className="w-5 text-center font-semibold text-gray-500">Aa</span> {showFormat ? 'Esconder formatação' : 'Formatação'}
                         </button>
@@ -2024,6 +2040,15 @@ export function CrmInboxPage({ currentUserId, users, initialConversationId = nul
                   aria-label="Enviar contato"
                 >
                   <ContactRound className="w-5 h-5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPaymentLink(true)}
+                  className="max-md:hidden p-2.5 hover:bg-gray-100 rounded-lg transition-colors text-gray-600"
+                  title="Link de pagamento"
+                  aria-label="Link de pagamento"
+                >
+                  <CreditCard className="w-5 h-5" />
                 </button>
                 <div className="relative">
                   <button
