@@ -26,10 +26,13 @@ export interface PlotInfo {
   legendaPos?: 'baixo' | 'lado' // onde fica a legenda (padrão: embaixo)
   luz?: boolean // imprimir o facho de luz das luminárias
   rotulos?: boolean // nome e potência ao lado de cada luminária
+  notaFontes?: Record<string, string> // onde alocar as fontes, por folha (pavimento); sem texto = padrão
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 export type Cores = 'ajustadas' | 'originais' | 'pb'
 export type Giro = 0 | 90 | 180 | 270
+export const NOTA_FONTES = 'Alocar fontes nas respectivas luminárias'
+export const notaFontes = (i: Pick<PlotInfo, 'notaFontes' | 'pavimento'>) => i.notaFontes?.[i.pavimento] ?? NOTA_FONTES
 export const plotPadrao = (): PlotInfo => ({
   endereco: '', proprietario: '', escritorio: '', data: new Date().toLocaleDateString('pt-BR'),
   pavimento: 'TÉRREO', desenho: '01/01', papel: 'A4', escala: 0, legenda: true, ambientes: true, cores: 'ajustadas',
@@ -360,6 +363,12 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   text('PLANTA DE LUMINÁRIAS', FRAME.x1 - 6, baseTit, 6.5, { align: 'right' })
   text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
   if (info.escala) text(`ESCALA ${L.rotuloEscala}`, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' }) // "ajustada" não aparece
+
+  // aviso fixo das fontes: à esquerda, na altura do título da planta (editável por folha)
+  if (items.some(i => i.kind === 'fonte')) {
+    notaFontes(info).split('\n').map(l => l.trim()).filter(Boolean).slice(0, 3)
+      .forEach((l, i) => text(l, FRAME.x0 + 8, baseTit + i * 8, 6.5, { bold: true, max: L.lateral ? L.regiao.w - 130 : 560 }))
+  }
 
   // legenda
   if (L.tabelas) {

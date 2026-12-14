@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { FileDown, Loader2, Minus, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CadAttach, AvisoAnexo, anexarPdf, nomeDaEtapa, type Anexo } from './CadAttach'
-import { plotLayout, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
+import { plotLayout, notaFontes, NOTA_FONTES, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
 
 interface Props {
   plot: PlotInfo
@@ -14,6 +14,7 @@ interface Props {
   unitToMeters: number
   nItens: number
   temAmbientes: boolean
+  temFontes: boolean
   conteudo: unknown // muda quando o desenho muda
   build: () => Promise<Uint8Array | null>
   onDownload: (bytes: Uint8Array, manterAberto?: boolean) => void
@@ -24,7 +25,7 @@ interface Props {
 
 const input = 'w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white'
 
-export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbientes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar }: Props) {
+export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbientes, temFontes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar }: Props) {
   // anexar começa desligado a cada vez; a solicitação escolhida fica guardada no desenho
   const [anexar, setAnexar] = useState(false)
   const [envio, setEnvio] = useState<null | { pct?: number; erro?: string; feito?: Anexo }>(null)
@@ -43,7 +44,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
   const L = plot.area ? plotLayout(plot, nItens, plot.area, unitToMeters) : null
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
-  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho].join('|')
+  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho, notaFontes(plot)].join('|')
   const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos])
   const textosAntes = useRef(textos)
   useEffect(() => {
@@ -194,6 +195,12 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
               <option value="pb">Preto e branco</option>
             </select></label>
         </div>
+        {temFontes && (
+          <label className="block text-[11px] text-gray-500">Aviso das fontes (desta folha)
+            <textarea rows={2} value={notaFontes(plot)} onChange={e => set({ notaFontes: { ...plot.notaFontes, [plot.pavimento]: e.target.value } })} onKeyDown={e => e.stopPropagation()} className={`${input} resize-none`} />
+            {notaFontes(plot) !== NOTA_FONTES && <button type="button" onClick={() => { const n = { ...plot.notaFontes }; delete n[plot.pavimento]; set({ notaFontes: n }) }} className="text-brand-600 underline">voltar ao padrão</button>}
+          </label>
+        )}
         <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.luz} onChange={e => set({ luz: e.target.checked })} /> Facho de luz das luminárias</label>
         <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.rotulos} onChange={e => set({ rotulos: e.target.checked })} /> Nome e potência ao lado de cada luminária</label>
         <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={plot.legenda} onChange={e => set({ legenda: e.target.checked })} /> Legenda na prancha ({nItens} {nItens === 1 ? 'item' : 'itens'})</label>

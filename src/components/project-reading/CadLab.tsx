@@ -3515,7 +3515,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && plotUi && (
-        <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)}
+        <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)} temFontes={items.some(i => i.kind === 'fonte')}
           conteudo={ed} build={montarPdf} onDownload={baixarPdf} nomeArquivo={nomeDoPdf()} onClose={() => setPlotUi(false)}
           onMarcar={() => { setPlotUi(false); setTool('plotar') }} />
       )}
