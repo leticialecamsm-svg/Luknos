@@ -9,10 +9,11 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
-import { buildPlotPdf, plotLayout, plotPadrao, trimArea, PAPEIS, ESCALAS, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
+import { buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
 import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-commands'
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
+import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -205,6 +206,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const plotOverride = useRef<Partial<PlotInfo> | null>(null) // a apresentação desenha a planta sem legenda, facho e nomes
   const [apres, setApres] = useState<ApresState | null>(null)
   const [plotUi, setPlotUi] = useState(false)
+  const marcarFolha = useRef<'nova' | number | null>(null) // o próximo recorte marcado vira folha nova (ou refaz a folha de índice N)
+  const [plotPag, setPlotPag] = useState(1) // página que a prévia abre
   // centerline: primeira linha escolhida e a linha sob o cursor
   const [centroA, setCentroA] = useState<Seg | null>(null)
   const [segHover, setSegHover] = useState<Seg | null>(null)
@@ -372,6 +375,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // chaves: o<n> = objeto do arquivo, c<id> = cópia, s<id> = forma, d<id> = cota
   const items = useMemo(() => (model ? collectItems(model, ed, model.unitToMeters) : []), [model, ed])
   // itens trazidos de outro desenho que ainda não foram colocados neste
+  // quantos itens tem a legenda de cada folha do PDF (o recorte e "sem fontes" mudam isso)
+  const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.legendaCorte]) // eslint-disable-line react-hooks/exhaustive-deps
   const prontos = (ed.modelos ?? []).filter(m => !items.some(i => i.key === m.key))
   // janela "trazer itens de outro desenho"
   const [trazer, setTrazer] = useState<null | { origem?: string; carregando?: boolean; erro?: string; itens?: ItemModelo[]; marcados: string[] }>(null)
@@ -865,6 +870,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ...e0.shapes.filter(x => !(x.kind === 'legenda' && plotRef.current.legenda)).map(x => 's' + x.id)]
     for (const k of chaves) { const bb = bboxOf(e0, k); if (bb) yield bb }
   }
+  /** Legenda de uma folha: com "só o recorte", conta apenas o que está dentro da área; sem fontes, tira as fontes. */
+  function itensDaFolha(fo: Folha): Item[] {
+    const m = modelRef.current; if (!m) return []
+    const lista = fo.legendaCorte ? collectItems(m, recortarEdits(edRef.current, m, fo.area), m.unitToMeters) : items
+    return fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
+  }
   async function montarPdf(): Promise<Uint8Array | null> {
     const m = modelRef.current, area = plotRef.current.area
     if (!m || !area) return null
@@ -872,8 +883,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // desenha com uma vista própria e devolve a vista da tela em seguida (tudo síncrono)
     const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
     return buildPlotPdf({
-      info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo,
-      drawPlan: (ctx, v, w, h, giro) => comVista(v, () => paint({ ctx, w, h, giro })),
+      info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha,
+      // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
+      drawPlan: (ctx, v, w, h, giro, folha) => {
+        plotOverride.current = { semFontes: !!folha.semFontes, semCotas: !!folha.semCotas }
+        try { comVista(v, () => paint({ ctx, w, h, giro })) } finally { plotOverride.current = null }
+      },
       drawSymbol: (ctx, item, x, y, w, h) => comVista({ cx: 0, cy: 0, scale: 1 }, () => paint({ ctx, w: 0, h: 0, symbol: { item, x, y, w, h } })),
     })
   }
@@ -2288,6 +2303,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       if (s.kind === 'fonte') {
+        if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
         const color = on ? SEL : s.stroke
         if (tape) { // linha de conexão fonte → fita (acompanha quando qualquer uma se move)
@@ -2449,7 +2465,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.fillStyle = color; ctx.fillText(label, 0, -4 * ui)
       ctx.restore()
     }
-    for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
+    if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
     if (printing) return
     if (plotUi && plot.area) { // área escolhida pra plotagem
       const [a, b] = toScreen(plot.area[0], plot.area[3], w, h), [c, d] = toScreen(plot.area[2], plot.area[1], w, h)
@@ -2861,7 +2877,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [ax, ay] = toWorld(Math.min(box.x0, box.x1), Math.max(box.y0, box.y1), cw, ch)
       const [bx, by] = toWorld(Math.max(box.x0, box.x1), Math.min(box.y0, box.y1), cw, ch)
       const area = trimArea([ax, ay, bx, by], caixasDoDesenho())
-      setPlot(p => ({ ...p, area, zoom: 1, desloc: [0, 0] })); setTool('select'); setPlotUi(true)
+      const alvo = marcarFolha.current; marcarFolha.current = null
+      if (alvo === 'nova') { // mais uma folha no mesmo PDF
+        const n = (plotRef.current.extras?.length ?? 0) + 1
+        setPlot(p => ({ ...p, extras: [...(p.extras ?? []), { area, zoom: 1, desloc: [0, 0] }] })); setPlotPag(n + 1)
+      } else if (typeof alvo === 'number' && alvo > 0) { // refaz o recorte de uma folha já criada
+        setPlot(p => ({ ...p, extras: (p.extras ?? []).map((x, i) => (i === alvo - 1 ? { ...x, area, zoom: 1, desloc: [0, 0] } : x)) })); setPlotPag(alvo + 1)
+      } else setPlot(p => ({ ...p, area, zoom: 1, desloc: [0, 0] }))
+      setTool('select'); setPlotUi(true)
       return
     }
     if (g.type === 'box' && box && model && wrapRef.current) {
@@ -3534,7 +3557,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       {model && plotUi && (
         <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)} temFontes={items.some(i => i.kind === 'fonte')}
           conteudo={ed} build={montarPdf} onDownload={baixarPdf} nomeArquivo={nomeDoPdf()} onClose={() => setPlotUi(false)}
-          onMarcar={() => { setPlotUi(false); setTool('plotar') }} />
+          nItensFolhas={nItensFolhas} paginaInicial={plotPag}
+          onMarcar={alvo => { marcarFolha.current = alvo ?? null; setPlotUi(false); setTool('plotar') }} />
       )}
 
       {model && (
@@ -3576,7 +3600,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <button onClick={() => { void abrirApresentacao() }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
-              <button onClick={() => { setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
+              <button onClick={() => { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
               {(() => {
                 const temPerfil = ed.shapes.some(x => x.kind === 'perfil')
                 const ligado = !!model && todosCotados(ed, model.unitToMeters)

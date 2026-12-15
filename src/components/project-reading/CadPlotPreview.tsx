@@ -6,13 +6,15 @@ import { useEffect, useRef, useState } from 'react'
 import { FileDown, Loader2, Minus, Plus, RotateCcw, RotateCw, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { CadAttach, AvisoAnexo, anexarPdf, nomeDaEtapa, type Anexo } from './CadAttach'
-import { plotLayout, notaFontes, NOTA_FONTES, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
+import { plotLayout, notaFontes, folhasDe, infoDaFolha, type Folha, NOTA_FONTES, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
 
 interface Props {
   plot: PlotInfo
   setPlot: React.Dispatch<React.SetStateAction<PlotInfo>>
   unitToMeters: number
   nItens: number
+  nItensFolhas: number[] // itens da legenda de cada folha
+  paginaInicial?: number
   temAmbientes: boolean
   temFontes: boolean
   conteudo: unknown // muda quando o desenho muda
@@ -20,12 +22,12 @@ interface Props {
   onDownload: (bytes: Uint8Array, manterAberto?: boolean) => void
   nomeArquivo: string
   onClose: () => void
-  onMarcar: () => void
+  onMarcar: (alvo?: 'nova' | number) => void // sem alvo: refaz o recorte da primeira folha
 }
 
 const input = 'w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white'
 
-export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbientes, temFontes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar }: Props) {
+export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolhas, paginaInicial, temAmbientes, temFontes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar }: Props) {
   // anexar começa desligado a cada vez; a solicitação escolhida fica guardada no desenho
   const [anexar, setAnexar] = useState(false)
   const [envio, setEnvio] = useState<null | { pct?: number; erro?: string; feito?: Anexo }>(null)
@@ -37,15 +39,27 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
   const buildRef = useRef(build); buildRef.current = build
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
-  const [pagina, setPagina] = useState(1)
+  const [pagina, setPagina] = useState(paginaInicial ?? 1)
   const [total, setTotal] = useState(1)
   const [arrasto, setArrasto] = useState<null | { x: number; y: number; dx: number; dy: number }>(null)
   const set = (p: Partial<PlotInfo>) => setPlot(v => ({ ...v, ...p }))
-  const L = plot.area ? plotLayout(plot, nItens, plot.area, unitToMeters) : null
+  // folhas do PDF: as de planta vêm primeiro (páginas 1..N), depois o resumo
+  const folhas = folhasDe(plot), nF = folhas.length
+  const ativa = Math.max(0, Math.min(pagina, nF) - 1)
+  const naPlanta = pagina <= nF // a página aberta é uma folha de planta (não o resumo)
+  const fo: Folha | undefined = folhas[ativa]
+  const nIt = nItensFolhas[ativa] ?? nItens
+  /** Muda as opções só da folha aberta (a primeira fica nos campos de sempre, as outras em `extras`). */
+  const setFolha = (p: Partial<Folha>) => setPlot(v => {
+    if (ativa === 0) return { ...v, ...p }
+    return { ...v, extras: (v.extras ?? []).map((x, i) => (i === ativa - 1 ? { ...x, ...p } : x)) }
+  })
+  const infoF = fo ? infoDaFolha(plot, fo) : plot
+  const L = fo ? plotLayout(infoF, nIt, fo.area, unitToMeters) : null
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
   const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho, notaFontes(plot)].join('|')
-  const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos])
+  const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos, plot.semFontes, plot.semCotas, plot.legendaCorte, plot.extras])
   const textosAntes = useRef(textos)
   useEffect(() => {
     if (!plot.area) return
@@ -103,23 +117,23 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
       setEnvio({ erro: e?.message ?? 'Não foi possível anexar o PDF.' })
     }
   }
-  const zoom = plot.zoom ?? 1
-  const setZoom = (z: number) => set({ zoom: Math.round(Math.max(0.3, Math.min(4, z)) * 100) / 100 })
-  const giro = plot.giro ?? 0
-  const girar = (d: number) => set({ giro: ((giro + d + 360) % 360) as Giro, zoom: 1, desloc: [0, 0] })
+  const zoom = fo?.zoom ?? 1
+  const setZoom = (z: number) => setFolha({ zoom: Math.round(Math.max(0.3, Math.min(4, z)) * 100) / 100 })
+  const giro = fo?.giro ?? 0
+  const girar = (d: number) => setFolha({ giro: ((giro + d + 360) % 360) as Giro, zoom: 1, desloc: [0, 0] })
   // quanto a planta cresceria virada de lado (só faz sentido com escala livre)
-  const ganho = L && plot.area && !plot.escala ? plotLayout({ ...plot, giro: ((giro + 90) % 360) as Giro }, nItens, plot.area, unitToMeters).ptPorUnidade / plotLayout(plot, nItens, plot.area, unitToMeters).ptPorUnidade : 1
+  const ganho = L && fo && !plot.escala ? plotLayout({ ...infoF, giro: ((giro + 90) % 360) as Giro }, nIt, fo.area, unitToMeters).ptPorUnidade / L.ptPorUnidade : 1
   // quanto a planta cresceria com a legenda no outro lugar
   const outraPos = plot.legendaPos === 'lado' ? 'baixo' : 'lado'
-  const ganhoLegenda = L && plot.area && !plot.escala && plot.legenda && nItens ? plotLayout({ ...plot, legendaPos: outraPos }, nItens, plot.area, unitToMeters).ptPorUnidade / plotLayout(plot, nItens, plot.area, unitToMeters).ptPorUnidade : 1
-  const porLegenda = (legendaPos: 'baixo' | 'lado') => set({ legendaPos, zoom: 1, desloc: [0, 0] })
+  const ganhoLegenda = L && fo && !plot.escala && plot.legenda && nIt ? plotLayout({ ...infoF, legendaPos: outraPos }, nIt, fo.area, unitToMeters).ptPorUnidade / L.ptPorUnidade : 1
+  const porLegenda = (legendaPos: 'baixo' | 'lado') => setPlot(v => ({ ...v, legendaPos, zoom: 1, desloc: [0, 0], extras: (v.extras ?? []).map(x => ({ ...x, zoom: 1, desloc: [0, 0] })) }))
   function soltar() {
     if (!arrasto || !canvasRef.current || !L) return
     if (!arrasto.dx && !arrasto.dy) { setArrasto(null); return }
     // pixels da prévia → pontos de A4
     const k = L.W / canvasRef.current.clientWidth / L.f
-    const [x, y] = plot.desloc ?? [0, 0]
-    set({ desloc: [x + arrasto.dx * k, y + arrasto.dy * k] })
+    const [x, y] = fo?.desloc ?? [0, 0]
+    setFolha({ desloc: [x + arrasto.dx * k, y + arrasto.dy * k] })
   }
 
   const area2 = (label: string, k: 'endereco' | 'proprietario' | 'escritorio', ph: string) => (
@@ -133,27 +147,29 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
   return (
     <div className="fixed inset-0 z-[80] bg-black/70 p-3 flex gap-3">
       <div ref={boxRef} className="relative flex-1 min-w-0 flex items-center justify-center overflow-hidden rounded-xl bg-gray-600"
-        onWheel={e => { if (plot.area && !plot.escala && pagina === 1) setZoom(zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06)) }}>
-        {!plot.area && <button onClick={onMarcar} className="text-sm font-medium bg-brand-600 text-white rounded-lg px-5 py-3">Marcar área na planta</button>}
+        onWheel={e => { if (plot.area && !plot.escala && naPlanta) setZoom(zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06)) }}>
+        {!plot.area && <button onClick={() => onMarcar()} className="text-sm font-medium bg-brand-600 text-white rounded-lg px-5 py-3">Marcar área na planta</button>}
         <canvas ref={canvasRef} className={cn('bg-white shadow-2xl select-none', !plot.area && 'hidden', arrasto ? 'cursor-grabbing' : 'cursor-grab')}
           style={{ transform: arrasto ? `translate(${arrasto.dx * 0.15}px, ${arrasto.dy * 0.15}px)` : undefined }}
-          onPointerDown={e => { if (pagina > 1) return; (e.target as HTMLElement).setPointerCapture(e.pointerId); setArrasto({ x: e.clientX, y: e.clientY, dx: 0, dy: 0 }) }}
+          onPointerDown={e => { if (!naPlanta) return; (e.target as HTMLElement).setPointerCapture(e.pointerId); setArrasto({ x: e.clientX, y: e.clientY, dx: 0, dy: 0 }) }}
           onPointerMove={e => { if (arrasto && e.buttons & 1) setArrasto({ ...arrasto, dx: e.clientX - arrasto.x, dy: e.clientY - arrasto.y }) }}
           onPointerUp={soltar} />
         {busy && plot.area && <span className="absolute top-3 left-3 flex items-center gap-1.5 text-xs bg-white/95 rounded-full px-3 py-1 text-gray-600"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando a prévia...</span>}
         {total > 1 && plot.area && (
           <div className="absolute top-3 right-3 flex items-center gap-2 text-xs bg-white/95 rounded-full px-2 py-1 text-gray-700">
-            <button onClick={() => setPagina(1)} className={cn('rounded-full px-2.5 py-0.5', pagina === 1 && 'bg-brand-600 text-white')}>Planta</button>
-            <button onClick={() => setPagina(2)} className={cn('rounded-full px-2.5 py-0.5', pagina === 2 && 'bg-brand-600 text-white')}>Resumo</button>
-            {total > 2 && pagina > 1 && <>
-              <button disabled={pagina <= 2} onClick={() => setPagina(p => p - 1)} className="px-1 disabled:opacity-30">‹</button>
-              <span>{Math.min(pagina, total) - 1}/{total - 1}</span>
+            {folhas.map((_, i) => (
+              <button key={i} onClick={() => setPagina(i + 1)} className={cn('rounded-full px-2.5 py-0.5', pagina === i + 1 && 'bg-brand-600 text-white')}>{nF > 1 ? `Planta ${i + 1}` : 'Planta'}</button>
+            ))}
+            {total > nF && <button onClick={() => setPagina(nF + 1)} className={cn('rounded-full px-2.5 py-0.5', pagina > nF && 'bg-brand-600 text-white')}>Resumo</button>}
+            {total > nF + 1 && pagina > nF && <>
+              <button disabled={pagina <= nF + 1} onClick={() => setPagina(p => p - 1)} className="px-1 disabled:opacity-30">‹</button>
+              <span>{Math.min(pagina, total) - nF}/{total - nF}</span>
               <button disabled={pagina >= total} onClick={() => setPagina(p => p + 1)} className="px-1 disabled:opacity-30">›</button>
             </>}
           </div>
         )}
         {erro && <span className="absolute bottom-3 text-xs bg-red-50 text-red-600 rounded px-3 py-1">{erro}</span>}
-        {plot.area && pagina === 1 && <span className="absolute bottom-3 right-3 text-[11px] text-white/80">Arraste a folha pra posicionar a planta · rodinha muda o tamanho</span>}
+        {plot.area && naPlanta && <span className="absolute bottom-3 right-3 text-[11px] text-white/80">Arraste a folha pra posicionar a planta · rodinha muda o tamanho</span>}
       </div>
 
       <div className="w-80 shrink-0 overflow-y-auto bg-white rounded-xl p-4 space-y-2">
@@ -180,9 +196,23 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
             {ganho > 1.1 && <button onClick={() => girar(90)} className="w-full text-[11px] bg-amber-50 text-amber-700 rounded px-2 py-1 text-left">Girando, a planta fica {Math.round((ganho - 1) * 100)}% maior. <u>Girar</u></button>}
             <div className="flex gap-2">
               <button onClick={() => set({ zoom: 1, desloc: [0, 0] })} className="flex-1 text-[11px] border border-gray-200 rounded py-1 text-gray-600">Ajustar e centralizar</button>
-              <button onClick={onMarcar} className="flex-1 text-[11px] border border-brand-400 text-brand-600 rounded py-1">Marcar outra área</button>
+              <button onClick={() => onMarcar(naPlanta ? ativa : undefined)} className="flex-1 text-[11px] border border-brand-400 text-brand-600 rounded py-1">Marcar outra área</button>
             </div>
+            {nF > 1 && <p className="text-[11px] font-semibold text-navy">Página {ativa + 1} de {nF}</p>}
             {L && <p className={cn('text-[11px]', L.cabe ? 'text-gray-500' : 'text-red-600')}>Escala {L.rotuloEscala}{!L.cabe && ' — não cabe inteira: use uma folha maior ou outra escala'}{zoom > 1.001 && !plot.escala && ' — o que passar do quadro é cortado'}</p>}
+          </div>
+        )}
+        {plot.area && naPlanta && fo && (
+          <div className="rounded-lg border border-gray-200 p-2 space-y-1.5">
+            <p className="text-xs font-semibold text-navy">Página {ativa + 1}{nF > 1 && ` de ${nF}`}</p>
+            <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!fo.semFontes} onChange={e => setFolha({ semFontes: e.target.checked })} /> Sem as fontes</label>
+            <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!fo.semCotas} onChange={e => setFolha({ semCotas: e.target.checked })} /> Sem as cotas</label>
+            <label className="flex items-start gap-1.5 text-xs text-gray-600"><input type="checkbox" className="mt-0.5" checked={!!fo.legendaCorte} onChange={e => setFolha({ legendaCorte: e.target.checked })} /> <span>Legenda só com o que está neste recorte <span className="text-gray-400">({nIt} {nIt === 1 ? 'item' : 'itens'})</span></span></label>
+            <div className="flex flex-col gap-1 pt-0.5">
+              <button onClick={() => { setPlot(v => ({ ...v, extras: [...(v.extras ?? []), { ...fo, semFontes: true, semCotas: true }] })); setPagina(nF + 1) }} className="text-[11px] border border-gray-200 rounded py-1 text-gray-700 hover:bg-gray-50">+ Página igual a esta, sem fontes e sem cotas</button>
+              <button onClick={() => onMarcar('nova')} className="text-[11px] border border-brand-400 text-brand-600 rounded py-1 hover:bg-brand-50">+ Página de outro recorte da planta</button>
+              {ativa > 0 && <button onClick={() => { setPlot(v => ({ ...v, extras: (v.extras ?? []).filter((_, i) => i !== ativa - 1) })); setPagina(ativa) }} className="text-[11px] text-red-600 underline text-left">Tirar esta página do PDF</button>}
+            </div>
           </div>
         )}
         <div className="grid grid-cols-2 gap-2">
@@ -216,7 +246,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, temAmbient
         )}
         {temAmbientes && <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={plot.ambientes} onChange={e => set({ ambientes: e.target.checked })} /> Escrever nome e área dos ambientes</label>}
         <label className={cn('flex items-start gap-1.5 text-xs rounded-lg border p-2 cursor-pointer', plot.resumo ? 'border-brand-400 bg-brand-50 text-navy' : 'border-gray-200 text-gray-600', !nItens && 'opacity-50')}>
-          <input type="checkbox" className="mt-0.5" disabled={!nItens} checked={!!plot.resumo} onChange={e => { set({ resumo: e.target.checked }); setPagina(e.target.checked ? 2 : 1) }} />
+          <input type="checkbox" className="mt-0.5" disabled={!nItens} checked={!!plot.resumo} onChange={e => { set({ resumo: e.target.checked }); setPagina(e.target.checked ? nF + 1 : 1) }} />
           <span><b className="block">Incluir resumo para o orçamentista</b>Página extra com quantidades por ambiente e total geral{!nItens && ' (adicione itens ao projeto)'}</span>
         </label>
         {area2('Endereço da obra', 'endereco', 'Condomínio, quadra, lote, cidade')}

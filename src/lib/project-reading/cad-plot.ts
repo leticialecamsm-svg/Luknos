@@ -18,6 +18,8 @@ export interface PlotInfo {
   papel: Papel; escala: number; legenda: boolean
   ambientes: boolean // escreve nome e área dos ambientes marcados
   area?: [number, number, number, number] // x0, y0, x1, y1 no desenho
+  semFontes?: boolean; semCotas?: boolean; legendaCorte?: boolean // opções da primeira folha (ver Folha)
+  extras?: Folha[] // outras folhas do mesmo PDF, cada uma com seu recorte
   cores: Cores
   zoom?: number // tamanho da planta em relação ao ajuste (só com escala livre)
   desloc?: [number, number] // posição da planta na folha, em pontos de A4
@@ -29,6 +31,21 @@ export interface PlotInfo {
   notaFontes?: Record<string, string> // onde alocar as fontes, por folha (pavimento); sem texto = padrão
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
+/** Uma folha da planta no PDF: um recorte da planta com suas próprias opções. */
+export interface Folha {
+  area: [number, number, number, number]
+  zoom?: number; desloc?: [number, number]; giro?: Giro
+  semFontes?: boolean // não desenha as fontes (nem o fio até a fita) e tira da legenda
+  semCotas?: boolean // não desenha nenhuma cota
+  legendaCorte?: boolean // a legenda só traz o que está dentro do recorte
+}
+/** As folhas do PDF: a primeira usa os campos de sempre; as outras ficam em `extras`. */
+export function folhasDe(info: Pick<PlotInfo, 'area' | 'zoom' | 'desloc' | 'giro' | 'semFontes' | 'semCotas' | 'legendaCorte' | 'extras'>): Folha[] {
+  if (!info.area) return []
+  return [{ area: info.area, zoom: info.zoom, desloc: info.desloc, giro: info.giro, semFontes: info.semFontes, semCotas: info.semCotas, legendaCorte: info.legendaCorte }, ...(info.extras ?? [])]
+}
+/** O PlotInfo "enxergando" só esta folha (área, tamanho, posição e giro dela). */
+export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
 export type Cores = 'ajustadas' | 'originais' | 'pb'
 export type Giro = 0 | 90 | 180 | 270
 export const NOTA_FONTES = 'Alocar fontes nas respectivas luminárias'
@@ -299,20 +316,33 @@ export interface PlotInput {
   items: Item[]
   logo: ArrayBuffer | Uint8Array | null
   /** Desenha a planta num "canvas" de w×h com `scale` pontos por unidade, centrado em (cx, cy). */
-  drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, giro: number) => void
+  drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, giro: number, folha: Folha) => void
+  /** Itens da legenda de uma folha (sem isso, todos os itens do projeto, menos as fontes nas folhas sem fontes). */
+  itensDaFolha?: (f: Folha) => Item[]
   /** Desenha o símbolo do item numa célula centrada em (x, y), em pontos a partir do canto superior esquerdo da folha. */
   drawSymbol: (ctx: CanvasRenderingContext2D, item: Item, x: number, y: number, w: number, h: number) => void
 }
 
 export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
-  const { info, items } = p
-  const L = plotLayout(info, items.length, p.area, p.unitToMeters)
-  const { f } = L
   const doc = await PDFDocument.create()
-  const page = doc.addPage([L.W, L.H])
   const fonts = { normal: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) }
+  doc.setTitle(`Planta de iluminação - ${p.info.proprietario || p.info.pavimento}`)
+  const logo = p.logo ? await doc.embedPng(p.logo) : null
+  const folhas = folhasDe({ ...p.info, area: p.area, extras: p.info.extras })
+  for (const folha of folhas) {
+    const itens = p.itensDaFolha ? p.itensDaFolha(folha) : folha.semFontes ? p.items.filter(i => i.kind !== 'fonte') : p.items
+    await desenharFolha(doc, fonts, p, folha, itens, logo)
+  }
+  if (p.info.resumo) await addSummaryPages(doc, p.info, p.items)
+  return doc.save()
+}
+
+async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: PDFFont }, p: PlotInput, folha: Folha, items: Item[], logo: Awaited<ReturnType<PDFDocument['embedPng']>> | null) {
+  const info = infoDaFolha(p.info, folha), area0 = folha.area
+  const L = plotLayout(info, items.length, area0, p.unitToMeters)
+  const { f } = L
+  const page = doc.addPage([L.W, L.H])
   const H = L.H
-  doc.setTitle(`Planta de iluminação - ${info.proprietario || info.pavimento}`)
 
   // planta, recortada na região
   // só a área marcada vai pro papel, centralizada no espaço da planta
@@ -328,8 +358,8 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   const rad = ((info.giro ?? 0) * Math.PI) / 180, cos = Math.round(Math.cos(rad)), sin = Math.round(Math.sin(rad))
   const px = entre(dx, sobraX), py = entre(dy, sobraY)
   const centro = {
-    cx: (p.area[0] + p.area[2]) / 2 - (cos * px + sin * py) / L.ptPorUnidade,
-    cy: (p.area[1] + p.area[3]) / 2 + (-sin * px + cos * py) / L.ptPorUnidade,
+    cx: (area0[0] + area0[2]) / 2 - (cos * px + sin * py) / L.ptPorUnidade,
+    cy: (area0[1] + area0[3]) / 2 + (-sin * px + cos * py) / L.ptPorUnidade,
   }
   const plan = new PdfCanvas(doc, page, fonts, R.x, R.y, 0.28 * f, info.cores)
   plan.clipRect(R.x, R.y, R.w, R.h)
@@ -340,7 +370,7 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   else if (giro === 180) plan.translate(R.w, R.h)
   else if (giro === 270) plan.translate(0, R.h)
   plan.rotate(rad)
-  p.drawPlan(plan as unknown as CanvasRenderingContext2D, { ...centro, scale: L.ptPorUnidade }, deLado ? R.h : R.w, deLado ? R.w : R.h, giro)
+  p.drawPlan(plan as unknown as CanvasRenderingContext2D, { ...centro, scale: L.ptPorUnidade }, deLado ? R.h : R.w, deLado ? R.w : R.h, giro, folha)
   plan.restore()
   plan.endClip()
 
@@ -361,7 +391,8 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   // título da planta (à direita, abaixo do desenho)
   const baseTit = L.lateral ? FRAME.banda - 22 : L.regiao.y + L.regiao.h + 8
   text('PLANTA DE LUMINÁRIAS', FRAME.x1 - 6, baseTit, 6.5, { align: 'right' })
-  text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
+  const variante = [folha.semFontes && 'SEM FONTES', folha.semCotas && 'SEM COTAS'].filter(Boolean).join(' · ')
+  text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}${variante ? ` (${variante})` : ''}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
   if (info.escala) text(`ESCALA ${L.rotuloEscala}`, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' }) // "ajustada" não aparece
 
   // aviso fixo das fontes: à esquerda, na altura do título da planta (editável por folha)
@@ -463,7 +494,7 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   line(x0, y0, x1, y0); line(x1, y0, x1, y1 + 10); line(x0, y0, x0, y1 + 10)
   line(x0 - 11, banda, x1 + 11, banda); line(x0 - 11, y1, x1 + 11, y1)
 
-  if (p.logo) { const img = await doc.embedPng(p.logo); page.drawImage(img, { x: 62 * f, y: H - 529 * f, width: 122 * f, height: ((122 * img.height) / img.width) * f }) }
+  if (logo) page.drawImage(logo, { x: 62 * f, y: H - 529 * f, width: 122 * f, height: ((122 * logo.height) / logo.width) * f })
   EMPRESA.forEach((l, i) => text(l, 83, 534 + i * 4.7, 3.9))
 
   const col2 = 192, max2 = 114
@@ -492,7 +523,4 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
     text(o, 484, y, 3.6, { max: x1 - 484 - 3 })
   })
 
-  if (info.resumo) await addSummaryPages(doc, info, items)
-
-  return doc.save()
 }
