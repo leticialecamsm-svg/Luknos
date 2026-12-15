@@ -19,6 +19,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { updateShipment, updateTemperature } from '@/lib/actions'
 import { updateDesignProjectStatus } from '@/lib/design-projects-actions'
+import { PROJECT_TITLE, stageOfKind, kindOfStage, type ProjectKind } from '@/lib/solicitations/project-kinds'
 import {
   findOrCreateFolder, uploadFile, copyFile, createResumableUploadSession, trashFile,
   isDriveConnected, driveRootFolderId, folderIdFromLink,
@@ -63,7 +64,7 @@ export type StageLink = {
   href: string | null
 }
 
-export type StageFileStage = 'visita' | 'projeto' | 'orcamento' | 'compra' | 'expedicao' | 'instalacao' | 'posVenda'
+export type StageFileStage = 'visita' | 'projeto' | 'alocacao' | 'orcamento' | 'compra' | 'expedicao' | 'instalacao' | 'posVenda'
 
 async function requireUser() {
   const { data: { user } } = await createClient().auth.getUser()
@@ -162,6 +163,7 @@ export type SolicitationView = {
     projeto: boolean
     orcamento: boolean
     negociacao: boolean
+    alocacao: boolean
     compra: boolean
     expedicao: boolean
     instalacao: boolean
@@ -363,7 +365,8 @@ export async function getSolicitation(id: string): Promise<SolicitationView | nu
     crmMessages,
     tabs: {
       visita: (visits ?? []).length > 0,
-      projeto: (designProjects ?? []).length > 0,
+      projeto: (designProjects ?? []).some((p: any) => stageOfKind(p.kind) === 'projeto'),
+      alocacao: (designProjects ?? []).some((p: any) => stageOfKind(p.kind) === 'alocacao'),
       orcamento: (quotes ?? []).length > 0,
       negociacao: (negotiations ?? []).length > 0,
       compra: (purchaseChecklistItems ?? []).length > 0,
@@ -612,31 +615,69 @@ export async function createVisitForSolicitation(input: {
   return { ok: true, id: data?.id }
 }
 
+// Título fixo por etapa (não há mais campo de título nem de tipo).
 export async function createDesignProjectForSolicitation(input: {
   solicitationId: string
   clientId: string
   architectId?: string | null
-  title: string
-  description?: string | null
-  kind?: 'elaboracao' | 'alocacao_pontos'
+  kind?: ProjectKind
+  deliveryDate?: string | null
+  status?: 'fila' | 'em_andamento' | 'concluido'
 }): Promise<R> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
-  if (!input.title.trim()) return { error: 'Dê um título ao projeto' }
-  const db = createAdminClient()
-  const { data, error } = await db.from('design_projects').insert({
+  const kind: ProjectKind = input.kind ?? 'elaboracao'
+  const title = PROJECT_TITLE[kind]
+  const { data, error } = await createAdminClient().from('design_projects').insert({
     solicitation_id: input.solicitationId,
     client_id: input.clientId,
     architect_id: input.architectId || null,
-    title: input.title.trim(),
-    description: input.description || null,
-    kind: input.kind ?? 'elaboracao',
+    title,
+    kind,
+    delivery_date: input.deliveryDate || null,
+    status: input.status ?? 'fila',
     created_by: user.id,
   }).select('id').single()
   if (error) return { error: error.message }
-  await logSolicitationEvent(input.solicitationId, 'projeto', `Projeto criado: ${input.title.trim()}`, user.id)
+  await logSolicitationEvent(input.solicitationId, stageOfKind(kind), `${title} criado`, user.id)
   refresh(input.solicitationId)
   return { ok: true, id: data?.id }
+}
+
+async function projectStageOf(id: string) {
+  const { data } = await createAdminClient().from('design_projects').select('kind').eq('id', id).maybeSingle()
+  return stageOfKind(data?.kind)
+}
+
+export async function updateDesignProjectDeliveryDateForSolicitation(id: string, solicitationId: string, deliveryDate: string | null): Promise<R> {
+  const user = await requireUser()
+  if (!user) return { error: 'Não autenticado' }
+  const { error } = await createAdminClient().from('design_projects').update({ delivery_date: deliveryDate || null }).eq('id', id)
+  if (error) return { error: error.message }
+  await logSolicitationEvent(solicitationId, await projectStageOf(id), deliveryDate ? `Data de entrega: ${deliveryDate.split('-').reverse().join('/')}` : 'Data de entrega removida', user.id)
+  refresh(solicitationId)
+  return { ok: true }
+}
+
+// ── Pergunta da venda fechada: pedir o Projeto de Alocação de pontos ─────
+
+// Solicitação de um orçamento e se ela já tem projeto de alocação (para não perguntar de novo).
+export async function getAllocationAsk(input: { quoteId?: string | null; solicitationId?: string | null }): Promise<{ solicitationId: string; clientId: string; architectId: string | null } | null> {
+  const user = await requireUser()
+  if (!user) return null
+  const db = createAdminClient()
+  let sid = input.solicitationId ?? null
+  if (!sid && input.quoteId) {
+    const { data } = await db.from('quotes').select('solicitation_id').eq('id', input.quoteId).maybeSingle()
+    sid = data?.solicitation_id ?? null
+  }
+  if (!sid) return null
+  const [{ data: sol }, { count }] = await Promise.all([
+    db.from('solicitations').select('client_id, architect_id').eq('id', sid).is('deleted_at', null).maybeSingle(),
+    db.from('design_projects').select('id', { count: 'exact', head: true }).eq('solicitation_id', sid).eq('kind', 'alocacao_pontos'),
+  ])
+  if (!sol || (count ?? 0) > 0) return null
+  return { solicitationId: sid, clientId: sol.client_id, architectId: sol.architect_id ?? null }
 }
 
 // ── Editar visita a partir da Solicitação (pedido Letícia, rodada 2) ─────
@@ -679,22 +720,6 @@ export async function updateVisitForSolicitation(
   return { ok: true }
 }
 
-// ── Editar categoria (kind) de um projeto a partir da Solicitação ────────
-
-export async function updateDesignProjectKindForSolicitation(
-  id: string,
-  solicitationId: string,
-  kind: 'elaboracao' | 'alocacao_pontos'
-): Promise<R> {
-  const user = await requireUser()
-  if (!user) return { error: 'Não autenticado' }
-  const { error } = await createAdminClient().from('design_projects').update({ kind }).eq('id', id)
-  if (error) return { error: error.message }
-  await logSolicitationEvent(solicitationId, 'projeto', `Projeto: categoria → ${kind === 'alocacao_pontos' ? 'Alocação de pontos' : 'Elaboração para orçamento'}`, user.id)
-  refresh(solicitationId)
-  return { ok: true }
-}
-
 // ── Editar o conteúdo rico (HTML) do Projeto a partir da Solicitação ─────
 // Reaproveita a coluna design_projects.description (já existe desde
 // 20260913_design_projects_and_standalone_visits.sql, usada antes como texto
@@ -709,7 +734,7 @@ export async function updateDesignProjectDescriptionForSolicitation(
   if (!user) return { error: 'Não autenticado' }
   const { error } = await createAdminClient().from('design_projects').update({ description: descriptionHtml }).eq('id', id)
   if (error) return { error: error.message }
-  await logSolicitationEvent(solicitationId, 'projeto', 'Notas do projeto atualizadas', user.id)
+  await logSolicitationEvent(solicitationId, await projectStageOf(id), 'Notas do projeto atualizadas', user.id)
   refresh(solicitationId)
   return { ok: true }
 }
@@ -728,7 +753,7 @@ export async function updateDesignProjectStatusForSolicitation(
   if (!user) return { error: 'Não autenticado' }
   const res = await updateDesignProjectStatus(id, status)
   if ((res as any)?.error) return { error: (res as any).error }
-  await logSolicitationEvent(solicitationId, 'projeto', `Projeto → ${status === 'fila' ? 'Na fila' : status === 'em_andamento' ? 'Em andamento' : 'Concluído'}`, user.id)
+  await logSolicitationEvent(solicitationId, await projectStageOf(id), `Projeto → ${status === 'fila' ? 'Na fila' : status === 'em_andamento' ? 'Em andamento' : 'Concluído'}`, user.id)
   refresh(solicitationId)
   return { ok: true }
 }
@@ -743,6 +768,7 @@ export async function updateDesignProjectStatusForSolicitation(
 const STAGE_FOLDER_NAME: Record<string, string> = {
   visita: 'Visita',
   projeto: 'Projeto',
+  alocacao: 'Alocação de pontos',
   orcamento: 'Orçamento',
   compra: 'Compra de material',
   expedicao: 'Separação e entrega',
@@ -794,7 +820,7 @@ async function resolveStageFolderId(
   return stageFolder.id
 }
 
-const STAGE_FILE_STAGES: StageFileStage[] = ['visita', 'projeto', 'orcamento', 'compra', 'expedicao', 'instalacao', 'posVenda']
+const STAGE_FILE_STAGES: StageFileStage[] = ['visita', 'projeto', 'alocacao', 'orcamento', 'compra', 'expedicao', 'instalacao', 'posVenda']
 
 // Copia as mídias das mensagens do WhatsApp vinculadas à etapa para a subpasta dela no Drive.
 // O id da cópia fica no vínculo; o 'pending' é a reserva atômica que evita copiar duas vezes.
@@ -1078,9 +1104,10 @@ export async function deleteVisitForSolicitation(id: string, solicitationId: str
 export async function deleteDesignProjectForSolicitation(id: string, solicitationId: string, label?: string): Promise<R> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
+  const stage = await projectStageOf(id)
   const { error } = await createAdminClient().from('design_projects').delete().eq('id', id)
   if (error) return { error: error.message }
-  await logSolicitationEvent(solicitationId, 'projeto', 'Projeto excluído' + (label ? `: ${label}` : ''), user.id)
+  await logSolicitationEvent(solicitationId, stage, 'Projeto excluído' + (label ? `: ${label}` : ''), user.id)
   refresh(solicitationId)
   return { ok: true }
 }
@@ -1503,7 +1530,7 @@ export async function getDeletedSolicitations(): Promise<{ id: string; number: n
 
 // ── Preferências de propriedades do quadro (por usuário e escopo) ───────────
 
-const PREF_SCOPES = ['all', 'visita', 'projeto', 'orcamento', 'negociacao', 'compra', 'expedicao', 'instalacao', 'posVenda']
+const PREF_SCOPES = ['all', 'visita', 'projeto', 'alocacao', 'orcamento', 'negociacao', 'compra', 'expedicao', 'instalacao', 'posVenda']
 
 export async function saveCardProps(scope: string, config: { order: string[]; hidden: string[] }): Promise<R> {
   const user = await requireUser()
@@ -1535,6 +1562,7 @@ export async function moveStageCardStatus(input: {
     case 'visita':
       return updateVisitForSolicitation(id, sid, { status: status as any })
     case 'projeto':
+    case 'alocacao':
       return updateDesignProjectStatusForSolicitation(id, sid, status as any)
     case 'orcamento':
       return updateQuoteStatusWithCompletion(id, sid, status)
@@ -1798,7 +1826,7 @@ export async function createStageRecordForSolicitation(input: {
   scheduledAt?: string | null
   deliveryType?: 'delivery' | 'pickup' | null
   deliveryDate?: string | null
-  kind?: 'elaboracao' | 'alocacao_pontos' | null
+  projectStatus?: 'fila' | 'em_andamento' | 'concluido' | null
   finalValue?: number | null
 }): Promise<R> {
   const user = await requireUser()
@@ -1812,10 +1840,12 @@ export async function createStageRecordForSolicitation(input: {
         scheduledAt: input.scheduledAt || null,
       })
     case 'projeto':
+    case 'alocacao':
       return createDesignProjectForSolicitation({
         solicitationId, clientId,
-        title: input.title?.trim() || 'Projeto',
-        kind: input.kind ?? 'elaboracao',
+        kind: kindOfStage(stage),
+        deliveryDate: input.deliveryDate || null,
+        status: input.projectStatus ?? 'fila',
       })
     case 'orcamento':
       return createQuoteForSolicitation(solicitationId, { clientId })

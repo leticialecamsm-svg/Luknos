@@ -514,12 +514,12 @@ function QuoteCard({ q }: { q: PanelQuote }) {
 }
 
 const STAGE_LABELS: Record<string, string> = {
-  visita: 'Visita', projeto: 'Projeto', orcamento: 'Orçamento',
+  visita: 'Visita', projeto: 'Projeto p/ orçamento', alocacao: 'Alocação de pontos', orcamento: 'Orçamento',
   negociacao: 'Negociação', compra: 'Compra', expedicao: 'Separação',
   instalacao: 'Instalação', posVenda: 'Pós-venda',
 }
 const STAGE_COLORS: Record<string, string> = {
-  visita: 'bg-indigo-100 text-indigo-800', projeto: 'bg-indigo-100 text-indigo-900',
+  visita: 'bg-indigo-100 text-indigo-800', projeto: 'bg-indigo-100 text-indigo-900', alocacao: 'bg-indigo-100 text-indigo-900',
   orcamento: 'bg-amber-100 text-amber-800', negociacao: 'bg-amber-100 text-amber-900',
   compra: 'bg-orange-100 text-orange-800', expedicao: 'bg-orange-100 text-orange-900',
   instalacao: 'bg-sky-100 text-sky-800', posVenda: 'bg-sky-100 text-sky-900',

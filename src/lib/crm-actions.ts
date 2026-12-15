@@ -3466,7 +3466,7 @@ export async function linkCrmMessagesToSolicitationStage(input: {
   }
 
   const STAGE_LABELS: Record<string, string> = {
-    visita: 'Visita', projeto: 'Projeto', orcamento: 'Orçamento',
+    visita: 'Visita', projeto: 'Projeto para orçamento', alocacao: 'Alocação de pontos', orcamento: 'Orçamento',
     negociacao: 'Negociação', compra: 'Compra', expedicao: 'Separação e entrega',
     instalacao: 'Instalação', posVenda: 'Pós-venda',
   }

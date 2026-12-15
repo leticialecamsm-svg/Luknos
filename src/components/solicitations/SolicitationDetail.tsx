@@ -10,7 +10,7 @@
 
 import { AudioPlayer } from '@/components/crm/AudioPlayer'
 import { useState, useTransition, useRef, useEffect } from 'react'
-import { ChevronLeft, ChevronDown, Truck, Calendar, CalendarDays, Ruler, ShoppingCart, Wrench, HeartHandshake, Star, Plus, MapPin, FileText, HandCoins, Package, HeartPulse, LayoutDashboard, Check, Clock, MessageSquare, Image as ImageIcon, FileAudio, FileVideo, File as FileIcon, ArrowRight, CheckSquare, CalendarClock, BookOpen } from 'lucide-react'
+import { ChevronLeft, ChevronDown, Truck, Calendar, CalendarDays, Ruler, ShoppingCart, Wrench, HeartHandshake, Star, Plus, MapPin, FileText, HandCoins, Package, HeartPulse, Crosshair, LayoutDashboard, Check, Clock, MessageSquare, Image as ImageIcon, FileAudio, FileVideo, File as FileIcon, ArrowRight, CheckSquare, CalendarClock, BookOpen } from 'lucide-react'
 import Link from 'next/link'
 import { Tabs, type TabItem } from '@/components/ui/Tabs'
 import { NegotiationSection } from '@/components/quotes/NegotiationSection'
@@ -21,13 +21,14 @@ import {
   SHIPMENT_STATUS_COLOR, SHIPMENT_PRIORITY_COLOR,
 } from '@/types'
 import type { SolicitationView } from '@/lib/solicitations/actions'
+import { PROJECT_TITLE, stageOfKind, type ProjectKind } from '@/lib/solicitations/project-kinds'
 import {
   savePurchaseChecklistItem, deletePurchaseChecklistItem, updatePurchaseChecklistItemStatus,
   saveInstallationTracking, deleteInstallationTracking,
   savePostSaleFollowup, deletePostSaleFollowup,
   createVisitForSolicitation, createDesignProjectForSolicitation,
   updateShipmentForSolicitation, updateVisitForSolicitation,
-  updateDesignProjectKindForSolicitation, updateDesignProjectDescriptionForSolicitation,
+  updateDesignProjectDeliveryDateForSolicitation, updateDesignProjectDescriptionForSolicitation,
   updateDesignProjectStatusForSolicitation, deleteVisitForSolicitation, deleteDesignProjectForSolicitation,
   deleteShipmentForSolicitation, createShipmentForSolicitation, updateShipmentAddressDate,
 } from '@/lib/solicitations/actions'
@@ -212,11 +213,6 @@ const PROJECT_STATUS_COLOR: Record<string, { bg: string; text: string; accent: s
   em_andamento: { bg: 'bg-amber-50', text: 'text-amber-700', accent: '#f59e0b' },
   concluido: { bg: 'bg-green-50', text: 'text-green-700', accent: '#22c55e' },
 }
-const PROJECT_KIND_LABEL: Record<string, string> = { elaboracao: 'Elaboração para orçamento', alocacao_pontos: 'Alocação de pontos' }
-const PROJECT_KIND_COLOR: Record<string, { bg: string; text: string }> = {
-  elaboracao: { bg: 'bg-violet-50', text: 'text-violet-700' },
-  alocacao_pontos: { bg: 'bg-sky-50', text: 'text-sky-700' },
-}
 const PURCHASE_STATUS_LABEL: Record<string, string> = { a_pedir: 'A pedir', pedido: 'Pedido', recebido: 'Recebido' }
 const PURCHASE_STATUS_COLOR: Record<string, { bg: string; text: string; accent: string }> = {
   a_pedir: { bg: 'bg-gray-100', text: 'text-gray-600', accent: '#9ca3af' },
@@ -248,7 +244,7 @@ export function SolicitationDetail({
   primaryQuoteActivities: any[]
 }) {
   const headBg = '#ffffff'
-  const STAGE_IDS = ['visita', 'projeto', 'orcamento', 'negociacao', 'compra', 'expedicao', 'instalacao', 'posVenda']
+  const STAGE_IDS = ['visita', 'projeto', 'orcamento', 'negociacao', 'alocacao', 'compra', 'expedicao', 'instalacao', 'posVenda']
   const doneMap = Object.fromEntries(STAGE_IDS.map(id => [id, isStageDone(id, solicitation)]))
   const doneCount = Object.values(doneMap).filter(Boolean).length
   // Denominador = só etapas com pelo menos um registro (solicitation.tabs).
@@ -266,7 +262,10 @@ export function SolicitationDetail({
   const sid = solicitation.id
 
   const visits = splitPlannedDone('visita', solicitation.visits)
-  const projects = splitPlannedDone('projeto', solicitation.designProjects)
+  const budgetProjects = solicitation.designProjects.filter((p: any) => stageOfKind(p.kind) === 'projeto')
+  const allocationProjects = solicitation.designProjects.filter((p: any) => stageOfKind(p.kind) === 'alocacao')
+  const projects = splitPlannedDone('projeto', budgetProjects)
+  const allocations = splitPlannedDone('alocacao', allocationProjects)
   const purchases = splitPlannedDone('compra', solicitation.purchaseChecklistItems)
   const shipments = splitPlannedDone('expedicao', solicitation.shipments)
   const installs = splitPlannedDone('instalacao', solicitation.installationTrackings)
@@ -274,8 +273,8 @@ export function SolicitationDetail({
 
   // ── Conteúdo da Visão Geral ─────────────────────────────────────────────
   const overviewStages = STAGE_IDS.map(id => {
-    const label = { visita: 'Visita', projeto: 'Projeto', orcamento: 'Orçamento', negociacao: 'Negociação', compra: 'Compra', expedicao: 'Separação e entrega', instalacao: 'Instalação', posVenda: 'Pós-venda' }[id] ?? id
-    const icons: Record<string, any> = { visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, compra: ShoppingCart, expedicao: Package, instalacao: Wrench, posVenda: HeartPulse }
+    const label = { visita: 'Visita', projeto: 'Projeto para orçamento', orcamento: 'Orçamento', negociacao: 'Negociação', alocacao: 'Alocação de pontos', compra: 'Compra', expedicao: 'Separação e entrega', instalacao: 'Instalação', posVenda: 'Pós-venda' }[id] ?? id
+    const icons: Record<string, any> = { visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, alocacao: Crosshair, compra: ShoppingCart, expedicao: Package, instalacao: Wrench, posVenda: HeartPulse }
     const hasRecords = !!solicitation.tabs[id as keyof typeof solicitation.tabs] || (solicitation.crmMessages?.[id]?.length ?? 0) > 0
     const isDone = doneMap[id]
     return { id, label, icon: icons[id], hasRecords, isDone }
@@ -373,17 +372,17 @@ export function SolicitationDetail({
     },
     {
       id: 'projeto',
-      label: label('projeto', 'Projeto'),
+      label: label('projeto', 'Projeto para orçamento'),
       icon: Ruler,
-      badge: solicitation.designProjects.length,
-      content: withResponsibles('projeto', 'Projeto', (
+      badge: budgetProjects.length,
+      content: withResponsibles('projeto', 'Projeto para orçamento', (
         <StagePanel
           stage="projeto" solicitationId={sid}
           planned={projects.planned.map(p => <ProjectRow key={p.id} project={p} solicitationId={sid} team={team} />)}
           done={projects.done.map(p => <ProjectRow key={p.id} project={p} solicitationId={sid} team={team} />)}
           emptyPlanned="Nenhum projeto em andamento." emptyDone="Nenhum projeto concluído ainda."
-          addLabel="Adicionar projeto"
-          renderAddForm={close => <AddProjectForm solicitation={solicitation} onClose={close} />}
+          addLabel="Adicionar projeto para orçamento"
+          renderAddForm={close => <AddProjectForm solicitation={solicitation} kind="elaboracao" onClose={close} />}
         />
       )),
     },
@@ -419,6 +418,22 @@ export function SolicitationDetail({
             <Empty>Nenhuma negociação vinculada a esta solicitação.</Empty>
           )}
         </>
+      )),
+    },
+    {
+      id: 'alocacao',
+      label: label('alocacao', 'Alocação de pontos'),
+      icon: Crosshair,
+      badge: allocationProjects.length,
+      content: withResponsibles('alocacao', 'Alocação de pontos', (
+        <StagePanel
+          stage="alocacao" solicitationId={sid}
+          planned={allocations.planned.map(p => <ProjectRow key={p.id} project={p} solicitationId={sid} team={team} />)}
+          done={allocations.done.map(p => <ProjectRow key={p.id} project={p} solicitationId={sid} team={team} />)}
+          emptyPlanned="Nenhum projeto de alocação em andamento." emptyDone="Nenhum projeto de alocação concluído ainda."
+          addLabel="Adicionar alocação de pontos"
+          renderAddForm={close => <AddProjectForm solicitation={solicitation} kind="alocacao_pontos" onClose={close} />}
+        />
       )),
     },
     {
@@ -638,31 +653,35 @@ function VisitRow({ visit: v, solicitationId, team }: { visit: any; solicitation
 
 // ── Projeto ───────────────────────────────────────────────────────────────
 
-function AddProjectForm({ solicitation, onClose }: { solicitation: SolicitationView; onClose: () => void }) {
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [kind, setKind] = useState<'elaboracao' | 'alocacao_pontos'>('elaboracao')
+function AddProjectForm({ solicitation, kind, onClose }: { solicitation: SolicitationView; kind: ProjectKind; onClose: () => void }) {
+  const [deliveryDate, setDeliveryDate] = useState('')
+  const [status, setStatus] = useState<'fila' | 'em_andamento' | 'concluido'>('fila')
+  const [error, setError] = useState<string | null>(null)
   const [pending, startTransition] = useTransition()
   return (
     <Card>
-      <FormHeading icon={Ruler}>Novo projeto</FormHeading>
+      <FormHeading icon={kind === 'alocacao_pontos' ? Crosshair : Ruler}>{PROJECT_TITLE[kind]}</FormHeading>
       <div className="space-y-2">
-        <input value={title} onChange={e => setTitle(e.target.value)} placeholder="Título do projeto" className="input" />
-        <div className="flex flex-wrap gap-2">
-          <Select
-            value={kind}
-            onChange={v => setKind(v as any)}
-            options={Object.entries(PROJECT_KIND_LABEL).map(([k, l]) => ({ value: k, label: l, tag: PROJECT_KIND_COLOR[k] }))}
-          />
-          <input value={description} onChange={e => setDescription(e.target.value)} placeholder="Descrição (opcional)" className="input flex-1 min-w-[160px]" />
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="text-xs text-gray-500">Data de entrega
+            <input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)} className="input mt-1 w-auto block" />
+          </label>
+          <div className="text-xs text-gray-500">Status
+            <div className="mt-1">
+              <Select value={status} onChange={v => setStatus(v as any)}
+                options={Object.entries(PROJECT_STATUS_LABEL).map(([k, l]) => ({ value: k, label: l }))} />
+            </div>
+          </div>
         </div>
+        {error && <p className="text-xs text-red-600">{error}</p>}
         <div className="flex gap-2 pt-1">
-          <button type="button" disabled={pending || !title.trim()} className="btn-primary px-4 py-1.5 text-sm"
+          <button type="button" disabled={pending} className="btn-primary px-4 py-1.5 text-sm"
             onClick={() => startTransition(async () => {
-              await createDesignProjectForSolicitation({
+              const r = await createDesignProjectForSolicitation({
                 solicitationId: solicitation.id, clientId: solicitation.clientId, architectId: solicitation.architectId,
-                title, description: description || null, kind,
+                kind, deliveryDate: deliveryDate || null, status,
               })
+              if (r.error) { setError(r.error); return }
               onClose()
             })}
           >Salvar</button>
@@ -679,7 +698,7 @@ function ProjectRow({ project: p, solicitationId, team }: { project: any; solici
   const [pending, startTransition] = useTransition()
   const { confirm, ConfirmDialog } = useConfirm()
   const statusColor = PROJECT_STATUS_COLOR[p.status] ?? PROJECT_STATUS_COLOR.fila
-  const kindColor = PROJECT_KIND_COLOR[p.kind] ?? PROJECT_KIND_COLOR.elaboracao
+  const stageName = stageOfKind(p.kind) === 'alocacao' ? 'Alocação de pontos' : 'Projeto para orçamento'
 
   function saveDescription() {
     startTransition(async () => {
@@ -698,10 +717,14 @@ function ProjectRow({ project: p, solicitationId, team }: { project: any; solici
       <RecordRow
         accent={statusColor.accent} icon={Ruler} title={p.title} date={p.created_at}
         finished={p.status === 'concluido'}
-        meta={metaLine(team, p.created_by, 'Projeto')}
+        meta={metaLine(team, p.created_by, stageName)}
         status={<>
-          <StatusSelect value={p.kind} options={PROJECT_KIND_LABEL} colors={PROJECT_KIND_COLOR} disabled={pending}
-            onChange={k => startTransition(async () => { await updateDesignProjectKindForSolicitation(p.id, solicitationId, k as any) })} />
+          <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-500" onClick={e => e.stopPropagation()}>
+            Entrega
+            <input type="date" defaultValue={p.delivery_date ?? ''} disabled={pending}
+              onChange={e => startTransition(async () => { await updateDesignProjectDeliveryDateForSolicitation(p.id, solicitationId, e.target.value || null) })}
+              className="input !py-0.5 !px-2 w-auto text-xs" />
+          </label>
           <StatusSelect value={p.status} options={PROJECT_STATUS_LABEL} colors={PROJECT_STATUS_COLOR} disabled={pending}
             onChange={st => startTransition(async () => { await updateDesignProjectStatusForSolicitation(p.id, solicitationId, st as any) })} />
         </>}

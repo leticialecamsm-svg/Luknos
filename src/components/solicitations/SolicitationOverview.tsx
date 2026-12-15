@@ -12,10 +12,11 @@ import {
   Timer, CalendarDays, Thermometer, ArrowRightCircle, History, Plus, Loader2, Bot, StickyNote,
   MoreHorizontal, Flag, ArrowLeft, Filter, Ruler, Hammer, Flame, Tag, ChevronDown, ChevronUp,
   ChevronsLeft, ChevronsRight, MapPin, FileText, HandCoins, ShoppingCart, Package, Wrench, HeartPulse, X, Trash2,
+  Crosshair,
 } from 'lucide-react'
 
 const STAGE_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
-  visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins,
+  visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, alocacao: Crosshair,
   compra: ShoppingCart, expedicao: Package, instalacao: Wrench, posVenda: HeartPulse,
 }
 import { avatarColor } from '@/lib/avatar-color'

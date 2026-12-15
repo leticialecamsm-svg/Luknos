@@ -13,6 +13,7 @@ import { TEMPERATURE_LABEL, TEMPERATURE_COLOR, LOSS_REASON_LABEL } from '@/types
 import { formatCurrency, formatDate, cn } from '@/lib/utils'
 import { Flame, CheckCircle2, XCircle, Pencil, Trash2, Percent, AlertTriangle } from 'lucide-react'
 import { CloseSaleForm } from './CloseSaleForm'
+import { useAllocationAsk } from '@/components/solicitations/AllocationAsk'
 import { NegotiationSimulator } from './NegotiationSimulator'
 import { EditPaymentForm } from './EditPaymentForm'
 import { getSaleBadge } from '@/lib/negotiation-sim'
@@ -24,6 +25,7 @@ export function NegotiationSection({ quote, negociacaoResponsibles = [] }: { quo
   const router = useRouter()
   const [pending, startTransition] = useTransition()
   const [showCloseSale, setShowCloseSale] = useState(false)
+  const { ask, askModal } = useAllocationAsk()
   const [showMarkLost, setShowMarkLost] = useState(false)
   const [badge, setBadge] = useState<{ level: 'otima' | 'boa' | 'atencao'; profitPct?: number } | null>(null)
   const [applied, setApplied] = useState<{ finalValue: number; splits: any[] } | undefined>()
@@ -238,7 +240,7 @@ export function NegotiationSection({ quote, negociacaoResponsibles = [] }: { quo
             quotedValue={quote.quoted_value ?? null}
             proposals={proposals}
             initial={applied}
-            onConfirm={() => { setShowCloseSale(false); router.refresh() }}
+            onConfirm={() => { setShowCloseSale(false); router.refresh(); ask({ quoteId: quote.id }) }}
             onCancel={() => setShowCloseSale(false)}
           />
         )}
@@ -303,6 +305,7 @@ export function NegotiationSection({ quote, negociacaoResponsibles = [] }: { quo
           </div>
         )}
       </div>
+      {askModal}
     </>
   )
 }

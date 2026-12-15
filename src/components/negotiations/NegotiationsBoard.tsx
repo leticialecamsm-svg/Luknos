@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { updateTemperature } from '@/lib/actions'
+import { useAllocationAsk } from '@/components/solicitations/AllocationAsk'
 import { formatCurrency, formatDate, isOverdue, cn } from '@/lib/utils'
 import { Search, X, Users, ChevronLeft, ChevronRight } from 'lucide-react'
 import { Avatar } from '@/components/ui/Avatar'
@@ -74,6 +75,8 @@ export function NegotiationsBoard({ quotes: initialQuotes, isAdmin }: { quotes: 
     })
   }
 
+  const { ask, askModal } = useAllocationAsk()
+
   function handleDragStart(e: React.DragEvent, quoteId: string) {
     e.dataTransfer.setData('quoteId', quoteId)
     setDragging(quoteId)
@@ -86,7 +89,10 @@ export function NegotiationsBoard({ quotes: initialQuotes, isAdmin }: { quotes: 
     if (!quote || quote.temperature === newTemp) { setDragging(null); return }
     setQuotes(prev => prev.map(q => q.id === quoteId ? { ...q, temperature: newTemp } : q))
     setDragging(null)
-    startTransition(async () => { await updateTemperature(quoteId, newTemp as any) })
+    startTransition(async () => {
+      const r: any = await updateTemperature(quoteId, newTemp as any)
+      if (!r?.error && newTemp === 'closed') ask({ quoteId })
+    })
   }
 
   // Totais (respeitam o filtro de colaborador)
@@ -96,6 +102,7 @@ export function NegotiationsBoard({ quotes: initialQuotes, isAdmin }: { quotes: 
 
   return (
     <div className="space-y-5 min-h-screen">
+      {askModal}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>

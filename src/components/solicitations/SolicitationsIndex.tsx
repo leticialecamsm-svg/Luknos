@@ -7,12 +7,13 @@
 
 import { useMemo, useState, useEffect, useRef, useTransition } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { Search, X, FileSearch, Check, LayoutList, LayoutGrid, Users, ChevronLeft, ChevronRight, MapPin, Ruler, FileText, HandCoins, ShoppingCart, Package, Wrench, HeartPulse, AlertTriangle, CalendarClock, SlidersHorizontal, Eye, EyeOff, GripVertical, ArrowUp, ArrowDown, Plus, GitFork, Loader2, UserPlus, User, Compass } from 'lucide-react'
+import { Search, X, FileSearch, Check, LayoutList, LayoutGrid, Users, ChevronLeft, ChevronRight, MapPin, Ruler, FileText, HandCoins, ShoppingCart, Package, Wrench, HeartPulse, AlertTriangle, CalendarClock, SlidersHorizontal, Eye, EyeOff, GripVertical, Crosshair, ArrowUp, ArrowDown, Plus, GitFork, Loader2, UserPlus, User, Compass } from 'lucide-react'
 import { cn, formatCurrency } from '@/lib/utils'
 import { PRIORITY_LABEL, PRIORITY_COLOR, CATEGORY_LABEL, SIZE_LABEL } from '@/types'
 import { daysInPipeline } from '@/lib/solicitations/stages'
 import { isDoneStatus, dueState, localYmd, resolveCardProps, type IndexRow, type TeamUser, type CardPropsConfig, type ResolvedCardProp } from '@/lib/solicitations/index-types'
 import { moveStageCardStatus, saveCardProps, createSolicitation, createStageRecordForSolicitation, searchSolicitationsForStage } from '@/lib/solicitations/actions'
+import { useAllocationAsk } from '@/components/solicitations/AllocationAsk'
 import { searchContacts, createContact } from '@/lib/actions'
 import { useToast } from '@/components/ui/Toast'
 import { Select } from '@/components/ui/Select'
@@ -20,15 +21,16 @@ import { Select } from '@/components/ui/Select'
 export type { IndexRow, TeamUser }
 
 const STAGE_ICON: Record<string, React.ComponentType<{ className?: string; style?: React.CSSProperties }>> = {
-  visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins,
+  visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, alocacao: Crosshair,
   compra: ShoppingCart, expedicao: Package, instalacao: Wrench, posVenda: HeartPulse,
 }
 
 const STAGE_PILLS: { id: string; label: string; color: string; sectorId: string }[] = [
   { id: 'visita',     label: 'Visita',               color: '#818cf8', sectorId: 'projetos'  }, // indigo-400
-  { id: 'projeto',    label: 'Projeto',              color: '#4f46e5', sectorId: 'projetos'  }, // indigo-600
+  { id: 'projeto',    label: 'Projeto para orçamento', color: '#4f46e5', sectorId: 'projetos'  }, // indigo-600
   { id: 'orcamento',  label: 'Orçamento',            color: '#cba455', sectorId: 'comercial' }, // brand amber
   { id: 'negociacao', label: 'Negociação',           color: '#a07830', sectorId: 'comercial' }, // amber escuro
+  { id: 'alocacao',   label: 'Alocação de pontos',   color: '#6366f1', sectorId: 'projetos'  }, // indigo-500
   { id: 'compra',     label: 'Compra',               color: '#f97316', sectorId: 'logistica' }, // orange-500
   { id: 'expedicao',  label: 'Separação e entrega',  color: '#c2410c', sectorId: 'logistica' }, // orange-700
   { id: 'instalacao', label: 'Instalação',           color: '#38bdf8', sectorId: 'satisfacao'}, // sky-400
@@ -39,6 +41,7 @@ type Sector = { id: string; label: string; color: string; stageIds: string[] }
 const SECTORS: Sector[] = [
   { id: 'projetos',   label: 'Setor de Projetos',   color: '#818cf8', stageIds: ['visita', 'projeto'] },
   { id: 'comercial',  label: 'Setor Comercial',      color: '#cba455', stageIds: ['orcamento', 'negociacao'] },
+  { id: 'projetos-alocacao', label: 'Setor de Projetos', color: '#818cf8', stageIds: ['alocacao'] },
   { id: 'logistica',  label: 'Setor de Logística',  color: '#f97316', stageIds: ['compra', 'expedicao'] },
   { id: 'satisfacao', label: 'Setor de Satisfação', color: '#38bdf8', stageIds: ['instalacao', 'posVenda'] },
 ]
@@ -74,6 +77,11 @@ const STAGE_STATUSES: Record<string, StatusCol[]> = {
     { key: 'hot',         label: 'Quente',        color: '#ef4444' },
     { key: 'closed',      label: 'Venda fechada', color: '#22c55e' },
     { key: 'lost',        label: 'Perdida',       color: '#6b7280' },
+  ],
+  alocacao: [
+    { key: 'fila',         label: 'Na fila',      color: '#9ca3af' },
+    { key: 'em_andamento', label: 'Em andamento', color: '#f59e0b' },
+    { key: 'concluido',    label: 'Concluído',    color: '#22c55e' },
   ],
   compra: [
     { key: 'a_pedir',  label: 'A pedir',  color: '#9ca3af' },
@@ -114,11 +122,6 @@ function visibleIn(r: IndexRow, stage: string, month: Date) {
   return !!at && sameMonth(at, month)
 }
 
-const PROJECT_KIND: Record<string, { label: string; bg: string; text: string }> = {
-  elaboracao:      { label: 'Elaboração para orçamento', bg: 'bg-violet-50', text: 'text-violet-700' },
-  alocacao_pontos: { label: 'Alocação de pontos', bg: 'bg-sky-50',    text: 'text-sky-700' },
-}
-
 export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardPrefs }: { rows: IndexRow[]; month: Date; onMonthChange: (d: Date) => void; cardPrefs: Record<string, CardPropsConfig> }) {
   const router = useRouter()
   const toast = useToast()
@@ -146,6 +149,8 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
     })
   }, [rowsProp, overrides])
 
+  const { ask: askAllocation, askModal: allocationModal } = useAllocationAsk()
+
   async function moveCard(rowId: string, stage: string, toStatus: string) {
     const row = rowsProp.find(r => r.id === rowId)
     if (!row) return
@@ -171,6 +176,7 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
       return
     }
     router.refresh()
+    if (stage === 'negociacao' && toStatus === 'closed') askAllocation({ solicitationId: rowId })
   }
 
   const searchParams = useSearchParams()
@@ -267,8 +273,9 @@ export function SolicitationsIndex({ rows: rowsProp, month, onMonthChange, cardP
 
   return (
     <div className="space-y-4">
+      {allocationModal}
       {/* Etapas: um cartão por etapa, ocupando toda a linha */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9 gap-2">
         {STAGE_PILLS.map(st => {
           const isActive = stageFilter === st.id
           const total = stageTotals[st.id] ?? 0
@@ -498,10 +505,6 @@ function ListTable({ rows, stageId, props }: { rows: IndexRow[]; stageId: string
             ? <span className="inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-px rounded bg-amber-50 text-amber-800"><CalendarClock className="w-3 h-3" /> Hoje</span>
             : <span className="text-xs text-gray-300">—</span>
       }
-      case 'kind':
-        return r.projectKind && PROJECT_KIND[r.projectKind]
-          ? <span className={cn('text-[11px] font-medium px-1.5 py-px rounded', PROJECT_KIND[r.projectKind].bg, PROJECT_KIND[r.projectKind].text)}>{PROJECT_KIND[r.projectKind].label}</span>
-          : <span className="text-xs text-gray-300">—</span>
       case 'category':
         return <span className="text-xs text-gray-600">{r.category ? (CATEGORY_LABEL[r.category as keyof typeof CATEGORY_LABEL] ?? r.category) : '—'}</span>
       case 'size':
@@ -574,9 +577,10 @@ function ListTable({ rows, stageId, props }: { rows: IndexRow[]; stageId: string
 // "Solicitação existente" (busca sol. existente + adiciona etapa).
 
 // Campos extras por etapa (apenas o essencial)
-const STAGE_EXTRA_FIELDS: Record<string, Array<'title' | 'scheduledAt' | 'deliveryType' | 'deliveryDate' | 'kind' | 'finalValue'>> = {
+const STAGE_EXTRA_FIELDS: Record<string, Array<'title' | 'scheduledAt' | 'deliveryType' | 'deliveryDate' | 'projectStatus' | 'finalValue'>> = {
   visita:     ['title', 'scheduledAt'],
-  projeto:    ['title', 'kind'],
+  projeto:    ['deliveryDate', 'projectStatus'],
+  alocacao:   ['deliveryDate', 'projectStatus'],
   orcamento:  [],
   negociacao: ['finalValue'],
   compra:     [],
@@ -653,6 +657,7 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
 }) {
   const [pending, startTransition] = useTransition()
   const [mode, setMode] = useState<'new' | 'existing'>('new')
+  const { ask, askModal } = useAllocationAsk()
 
   // Dados de solicitação (modo "nova")
   const [clientId, setClientId] = useState<string | null>(null)
@@ -669,7 +674,7 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
   const [scheduledAt, setScheduledAt] = useState('')
   const [deliveryType, setDeliveryType] = useState<'delivery' | 'pickup'>('delivery')
   const [deliveryDate, setDeliveryDate] = useState('')
-  const [kind, setKind] = useState<'elaboracao' | 'alocacao_pontos'>('elaboracao')
+  const [projectStatus, setProjectStatus] = useState<'fila' | 'em_andamento' | 'concluido'>('fila')
   const [finalValue, setFinalValue] = useState('')
 
   // Sub-formulário de novo contato
@@ -724,10 +729,11 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
           title: stageTitle.trim() || null,
           scheduledAt: scheduledAt || null,
           deliveryType, deliveryDate: deliveryDate || null,
-          kind,
+          projectStatus,
           finalValue: finalValue ? Number(finalValue.replace(/\./g, '').replace(',', '.')) : null,
         })
         if ('error' in res2 && res2.error) { setError(res2.error); return }
+        if (stageId === 'negociacao') await ask({ solicitationId: sid })
         onCreated(sid)
       })
     } else {
@@ -739,10 +745,11 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
           title: stageTitle.trim() || null,
           scheduledAt: scheduledAt || null,
           deliveryType, deliveryDate: deliveryDate || null,
-          kind,
+          projectStatus,
           finalValue: finalValue ? Number(finalValue.replace(/\./g, '').replace(',', '.')) : null,
         })
         if ('error' in res && res.error) { setError(res.error); return }
+        if (stageId === 'negociacao') await ask({ solicitationId: solId })
         onCreated(solId)
       })
     }
@@ -750,6 +757,7 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
 
   return (
     <div className="fixed inset-0 modal-backdrop z-50 flex items-center justify-center" onClick={onClose}>
+      {askModal}
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4" onClick={e => e.stopPropagation()}>
         {/* Cabeçalho */}
         <div className="flex items-center gap-2.5 px-6 pt-5 pb-4 border-b border-gray-100">
@@ -851,20 +859,6 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
                     className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-200" />
                 </div>
               )}
-              {extraFields.includes('kind') && (
-                <div>
-                  <label className="text-xs font-medium text-gray-600 mb-1 block">Tipo de projeto</label>
-                  <div className="flex gap-2">
-                    {([['elaboracao', 'Elaboração'], ['alocacao_pontos', 'Alocação de pontos']] as const).map(([v, l]) => (
-                      <button key={v} type="button" onClick={() => setKind(v)}
-                        className={cn('flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-colors',
-                          kind === v ? 'border-indigo-400 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50')}>
-                        {l}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
               {extraFields.includes('deliveryType') && (
                 <div>
                   <label className="text-xs font-medium text-gray-600 mb-1 block">Tipo de entrega</label>
@@ -881,9 +875,23 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
               )}
               {extraFields.includes('deliveryDate') && (
                 <div>
-                  <label className="text-xs font-medium text-gray-600 mb-1 block">Data prevista <span className="text-gray-400">(opcional)</span></label>
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">{extraFields.includes('projectStatus') ? 'Data de entrega' : 'Data prevista'} <span className="text-gray-400">(opcional)</span></label>
                   <input type="date" value={deliveryDate} onChange={e => setDeliveryDate(e.target.value)}
                     className="w-full rounded-lg border border-surface-border px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-brand-200" />
+                </div>
+              )}
+              {extraFields.includes('projectStatus') && (
+                <div>
+                  <label className="text-xs font-medium text-gray-600 mb-1 block">Status</label>
+                  <div className="flex gap-2">
+                    {([['fila', 'Na fila'], ['em_andamento', 'Em andamento'], ['concluido', 'Concluído']] as const).map(([v, l]) => (
+                      <button key={v} type="button" onClick={() => setProjectStatus(v)}
+                        className={cn('flex-1 py-1.5 rounded-lg text-xs font-semibold border transition-colors',
+                          projectStatus === v ? 'border-indigo-400 bg-indigo-50 text-indigo-700' : 'border-gray-200 bg-white text-gray-500 hover:bg-gray-50')}>
+                        {l}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
               {extraFields.includes('finalValue') && (
@@ -959,7 +967,10 @@ function KanbanBoard({ rows, props }: { rows: IndexRow[]; props: ResolvedCardPro
       // fallback: solicitação sem nenhuma etapa ativa vai para a coluna do currentStage
       // ou para a coluna especial '__none__' se não tiver nenhuma etapa
       if (!placed && r.currentStage) {
-        ;(map[r.currentStage] ??= []).push(r)
+        // Orçamento concluído e venda fechada/perdida não aparecem nas colunas do comercial
+        const hide = (r.currentStage === 'orcamento' || r.currentStage === 'negociacao')
+          && isDoneStatus(r.currentStage, r.stageStatus[r.currentStage] ?? '')
+        if (!hide) (map[r.currentStage] ??= []).push(r)
       } else if (!placed) {
         ;(map['__none__'] ??= []).push(r)
       }
@@ -989,7 +1000,7 @@ function KanbanBoard({ rows, props }: { rows: IndexRow[]; props: ResolvedCardPro
               <section className="flex flex-col gap-2 w-44 rounded-xl p-2" style={{ background: '#9ca3af0d', border: '1px solid #9ca3af22' }}>
                 <div className="flex flex-col gap-2">
                   {(byStage['__none__'] ?? []).map(r => (
-                    <KanbanCard key={r.id} r={r} href={`/solicitacoes/${r.id}`} stageColor="#9ca3af" onClick={() => router.push(`/solicitacoes/${r.id}`)} team={[]} kindKey={null} dragging={false} onDragStart={() => {}} onDragEnd={() => {}} props={props} multiStage={false} />
+                    <KanbanCard key={r.id} r={r} href={`/solicitacoes/${r.id}`} stageColor="#9ca3af" onClick={() => router.push(`/solicitacoes/${r.id}`)} team={[]} dragging={false} onDragStart={() => {}} onDragEnd={() => {}} props={props} multiStage={false} />
                   ))}
                 </div>
               </section>
@@ -1198,7 +1209,6 @@ function StatusKanban({ stageId, rows, onMove, props }: { stageId: string; rows:
                     key={r.id}
                     props={props}
                     href={`/solicitacoes/${r.id}?tab=${stageId}`}
-                    kindKey={stageId === 'projeto' ? r.projectKind : null}
                     dragging={dragId === r.id}
                     onDragStart={(e) => { e.dataTransfer.setData('text/plain', r.id); e.dataTransfer.effectAllowed = 'move'; setDragId(r.id) }}
                     onDragEnd={() => { setDragId(null); setOverCol(null) }}
@@ -1218,8 +1228,8 @@ function StatusKanban({ stageId, rows, onMove, props }: { stageId: string; rows:
   )
 }
 
-function KanbanCard({ r, stageColor, onClick, href, team, kindKey, dragging, onDragStart, onDragEnd, props, multiStage }: {
-  r: IndexRow; stageColor: string; onClick: () => void; href: string; team?: TeamUser[]; kindKey?: string | null
+function KanbanCard({ r, stageColor, onClick, href, team, dragging, onDragStart, onDragEnd, props, multiStage }: {
+  r: IndexRow; stageColor: string; onClick: () => void; href: string; team?: TeamUser[]
   dragging?: boolean; onDragStart?: (e: React.DragEvent) => void; onDragEnd?: () => void
   props: ResolvedCardProp[]; multiStage?: boolean
 }) {
@@ -1269,12 +1279,6 @@ function KanbanCard({ r, stageColor, onClick, href, team, kindKey, dragging, onD
                 <CalendarClock className="w-3 h-3" /> Hoje
               </span>
             : null
-      case 'kind':
-        return kindKey && PROJECT_KIND[kindKey]
-          ? <span key="kind" className={cn('text-[10px] font-medium px-1.5 py-px rounded', PROJECT_KIND[kindKey].bg, PROJECT_KIND[kindKey].text)}>
-              {PROJECT_KIND[kindKey].label}
-            </span>
-          : null
       case 'category':
         return r.category
           ? <span key="category" className="text-[10px] font-medium px-1.5 py-px rounded bg-gray-100 text-gray-600">

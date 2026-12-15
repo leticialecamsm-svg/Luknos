@@ -51,9 +51,10 @@ function SolicRow({ s, contactId, onPick }: { s: CrmSolicitation; contactId: str
 
 export const SOLIC_STAGES = [
   { id: 'visita', label: 'Visita', color: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
-  { id: 'projeto', label: 'Projeto', color: 'bg-indigo-100 text-indigo-900 border-indigo-300' },
+  { id: 'projeto', label: 'Projeto para orçamento', color: 'bg-indigo-100 text-indigo-900 border-indigo-300' },
   { id: 'orcamento', label: 'Orçamento', color: 'bg-amber-100 text-amber-800 border-amber-200' },
   { id: 'negociacao', label: 'Negociação', color: 'bg-amber-100 text-amber-900 border-amber-300' },
+  { id: 'alocacao', label: 'Alocação de pontos', color: 'bg-indigo-100 text-indigo-900 border-indigo-300' },
   { id: 'compra', label: 'Compra', color: 'bg-orange-100 text-orange-800 border-orange-200' },
   { id: 'expedicao', label: 'Separação e entrega', color: 'bg-orange-100 text-orange-900 border-orange-300' },
   { id: 'instalacao', label: 'Instalação', color: 'bg-sky-100 text-sky-800 border-sky-200' },

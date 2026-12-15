@@ -24,7 +24,6 @@ export type IndexRow = {
   // id do registro mais recente de cada etapa (negociação = quote_id)
   stageRecordId: Record<string, string>
   teamByStage: Record<string, TeamUser[]>
-  projectKind: string | null
   // menor data (AAAA-MM-DD) de algo em aberto: prazo do orçamento, visita
   // agendada, entrega prevista ou instalação agendada
   nextDue: string | null
@@ -39,6 +38,7 @@ export type IndexRow = {
 export const STAGE_DONE_STATUSES: Record<string, string[]> = {
   visita: ['done', 'not_needed'],
   projeto: ['concluido'],
+  alocacao: ['concluido'],
   orcamento: ['done'],
   negociacao: ['closed', 'lost'],
   compra: ['recebido'],
@@ -67,7 +67,7 @@ export function dueState(r: Pick<IndexRow, 'nextDue'>, todayYmd: string): 'overd
 // ── Propriedades dos cartões (o que aparece e em que ordem) ─────────────────
 
 export type CardPropKey =
-  | 'number' | 'client' | 'architect' | 'priority' | 'value' | 'team' | 'days' | 'due' | 'kind' | 'category' | 'size'
+  | 'number' | 'client' | 'architect' | 'priority' | 'value' | 'team' | 'days' | 'due' | 'category' | 'size'
 
 export type CardPropDef = { key: CardPropKey; label: string; stageOnly?: string; defaultHidden?: boolean }
 
@@ -80,7 +80,6 @@ export const CARD_PROPS: CardPropDef[] = [
   { key: 'team',     label: 'Responsáveis' },
   { key: 'days',     label: 'Dias na esteira' },
   { key: 'due',      label: 'Prazo (hoje / atrasada)' },
-  { key: 'kind',     label: 'Tipo do projeto', stageOnly: 'projeto' },
   { key: 'category', label: 'Categoria', defaultHidden: true },
   { key: 'size',     label: 'Tamanho', defaultHidden: true },
 ]

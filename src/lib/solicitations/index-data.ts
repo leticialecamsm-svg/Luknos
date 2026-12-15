@@ -4,6 +4,7 @@
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { pickCurrentStage, STAGES } from '@/lib/solicitations/stages'
+import { stageOfKind } from '@/lib/solicitations/project-kinds'
 import { isDoneStatus, type IndexRow, type TeamUser, type CardPropsConfig } from '@/lib/solicitations/index-types'
 
 export type { IndexRow, TeamUser } from '@/lib/solicitations/index-types'
@@ -22,7 +23,7 @@ export async function loadSolicitationRows(userId: string): Promise<IndexRow[]> 
     db.from('quotes').select('id, solicitation_id, quoted_value, status, deadline, created_at, completed_at, updated_at').not('solicitation_id', 'is', null),
     db.from('negotiations').select('quote_id, solicitation_id, temperature, closed_at, updated_at').not('solicitation_id', 'is', null),
     db.from('visits').select('id, solicitation_id, status, scheduled_at, created_at, updated_at').not('solicitation_id', 'is', null),
-    db.from('design_projects').select('id, solicitation_id, status, kind, created_at, updated_at').not('solicitation_id', 'is', null),
+    db.from('design_projects').select('id, solicitation_id, status, kind, delivery_date, created_at, updated_at').not('solicitation_id', 'is', null),
     db.from('purchase_checklist_items').select('id, solicitation_id, status, created_at, updated_at').not('solicitation_id', 'is', null),
     db.from('shipments').select('id, solicitation_id, separation_status, is_completed, delivery_date, created_at, completed_at, updated_at').not('solicitation_id', 'is', null),
     db.from('installation_trackings').select('id, solicitation_id, status, scheduled_date, created_at, updated_at').not('solicitation_id', 'is', null),
@@ -73,8 +74,9 @@ export async function loadSolicitationRows(userId: string): Promise<IndexRow[]> 
     if (v.status === 'done') mark(done, v.solicitation_id, 'visita')
   }
   for (const p of (projects.data ?? []) as any[]) {
-    put(p.solicitation_id, 'projeto', p.id, p.created_at, p.status ?? 'fila', p.updated_at, p.kind ?? null)
-    if (p.status === 'concluido') mark(done, p.solicitation_id, 'projeto')
+    const st = stageOfKind(p.kind)
+    put(p.solicitation_id, st, p.id, p.created_at, p.status ?? 'fila', p.updated_at, p.kind ?? null)
+    if (p.status === 'concluido') mark(done, p.solicitation_id, st)
   }
   const purchAll = new Map<string, boolean>()
   for (const i of (purchases.data ?? []) as any[]) {
@@ -119,6 +121,7 @@ export async function loadSolicitationRows(userId: string): Promise<IndexRow[]> 
     if (!cur || d < cur) dueBySid.set(sid, d)
   }
   for (const q of (quotes.data ?? []) as any[]) if (q.status !== 'done') due(q.solicitation_id, q.deadline)
+  for (const p of (projects.data ?? []) as any[]) if (p.status !== 'concluido') due(p.solicitation_id, p.delivery_date)
   for (const v of (visits.data ?? []) as any[]) if (v.status === 'scheduled') due(v.solicitation_id, v.scheduled_at)
   for (const sh of (shipments.data ?? []) as any[]) if (!sh.is_completed && sh.separation_status !== 'delivered') due(sh.solicitation_id, sh.delivery_date)
   for (const i of (installs.data ?? []) as any[]) if (i.status !== 'concluida') due(i.solicitation_id, i.scheduled_date)
@@ -171,7 +174,6 @@ export async function loadSolicitationRows(userId: string): Promise<IndexRow[]> 
       stageDoneAt,
       stageRecordId,
       teamByStage: teamByStage.get(s.id) ?? {},
-      projectKind: lat.projeto?.kind ?? null,
       nextDue: status === 'lost' ? null : (dueBySid.get(s.id) ?? null),
       lastActivityAt: touchBySid.get(s.id) ?? s.created_at,
       activeStages,

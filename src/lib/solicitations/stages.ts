@@ -1,11 +1,13 @@
 // Helpers puros da barra de etapas / Resumo da Solicitação (sem acesso a banco).
 import type { SolicitationView } from '@/lib/solicitations/actions'
+import { stageOfKind } from '@/lib/solicitations/project-kinds'
 
 export const STAGES: { id: string; label: string }[] = [
   { id: 'visita', label: 'Visita' },
-  { id: 'projeto', label: 'Projeto' },
+  { id: 'projeto', label: 'Projeto para orçamento' },
   { id: 'orcamento', label: 'Orçamento' },
   { id: 'negociacao', label: 'Negociação' },
+  { id: 'alocacao', label: 'Alocação de pontos' },
   { id: 'compra', label: 'Compra' },
   { id: 'expedicao', label: 'Separação e entrega' },
   { id: 'instalacao', label: 'Instalação' },
@@ -18,7 +20,8 @@ export type StageState = 'done' | 'current' | 'not_started'
 export function isStageDone(id: string, s: SolicitationView): boolean {
   switch (id) {
     case 'visita': return s.visits.some(v => v.status === 'done')
-    case 'projeto': return s.designProjects.some(p => p.status === 'concluido')
+    case 'projeto': return s.designProjects.some(p => stageOfKind(p.kind) === 'projeto' && p.status === 'concluido')
+    case 'alocacao': return s.designProjects.some(p => stageOfKind(p.kind) === 'alocacao' && p.status === 'concluido')
     case 'orcamento': return s.quotes.some(q => q.status === 'done')
     case 'negociacao': return s.negotiations.some(n => n.temperature === 'closed' || n.temperature === 'lost')
     case 'compra': return s.purchaseChecklistItems.length > 0 && s.purchaseChecklistItems.every(i => i.status === 'recebido')
@@ -61,7 +64,8 @@ function maxDate(vals: (string | null | undefined)[]): string | null {
 function records(id: string, s: SolicitationView): any[] {
   switch (id) {
     case 'visita': return s.visits
-    case 'projeto': return s.designProjects
+    case 'projeto': return s.designProjects.filter(p => stageOfKind(p.kind) === 'projeto')
+    case 'alocacao': return s.designProjects.filter(p => stageOfKind(p.kind) === 'alocacao')
     case 'orcamento': return s.quotes
     case 'negociacao': return s.negotiations
     case 'compra': return s.purchaseChecklistItems
@@ -81,7 +85,8 @@ function records(id: string, s: SolicitationView): any[] {
 export function stageEnd(id: string, s: SolicitationView): string | null {
   switch (id) {
     case 'visita': return maxDate(s.visits.filter(v => v.status === 'done').map(v => v.updated_at))
-    case 'projeto': return maxDate(s.designProjects.filter(p => p.status === 'concluido').map(p => p.updated_at))
+    case 'projeto':
+    case 'alocacao': return maxDate(records(id, s).filter(p => p.status === 'concluido').map(p => p.updated_at))
     case 'orcamento': return maxDate(s.quotes.filter(q => q.status === 'done').map(q => q.updated_at))
     case 'negociacao': return maxDate(s.negotiations.filter(n => n.temperature === 'closed' || n.temperature === 'lost').map(n => n.closed_at ?? n.updated_at))
     case 'compra': return maxDate(s.purchaseChecklistItems.map(i => i.updated_at))
@@ -268,7 +273,8 @@ export function shortDayLabel(date: string | null | undefined): string {
 export function isRecordFinished(stage: string, r: any): boolean {
   switch (stage) {
     case 'visita': return r.status === 'done' || r.status === 'not_needed'
-    case 'projeto': return r.status === 'concluido'
+    case 'projeto':
+    case 'alocacao': return r.status === 'concluido'
     case 'compra': return r.status === 'recebido'
     case 'expedicao': return !!r.is_completed || r.separation_status === 'completed' || r.separation_status === 'delivered'
     case 'instalacao': return r.status === 'concluida'
