@@ -132,6 +132,7 @@ interface Msg {
   media_size?: number | null
   media_seconds?: number | null
   thumb?: string | null
+  transcript?: string | null // áudio transcrito pelo assistente
   reactions?: ReactionChip[]
   participant_name?: string | null
   participant_jid?: string | null
@@ -2723,6 +2724,11 @@ function MessageBubble({
               <Loader2 className="w-3 h-3 animate-spin" /><span>Carregando áudio…</span>
             </div>
           )
+        )}
+        {msg.message_type === 'audio' && !msg.deleted_at && msg.transcript && (
+          <p className="mt-1 max-w-[320px] text-[13px] leading-snug text-gray-600 italic whitespace-pre-wrap break-words" title="Transcrição automática">
+            “{msg.transcript}”
+          </p>
         )}
 
         {msg.message_type === 'image' && hasFile && (

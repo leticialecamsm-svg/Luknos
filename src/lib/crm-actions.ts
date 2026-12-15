@@ -954,6 +954,13 @@ export async function getCrmMessages(conversationId: string, opts: { before?: st
   if (error) return { error: error.message, items: [], hasMore: false }
   const hasMore = (rows ?? []).length > limit
   const data = (rows ?? []).slice(0, limit).reverse()
+  // transcrição dos áudios (assistente do CRM; só existe nos números acompanhados)
+  const audioIds = data.filter((m: any) => m.message_type === 'audio' && !m.deleted_at).map((m: any) => m.id)
+  const transcriptBy = new Map<string, string>()
+  if (audioIds.length) {
+    const { data: trs } = await admin.from('crm_message_transcripts').select('message_id, text').in('message_id', audioIds).eq('status', 'done')
+    for (const t of (trs ?? []) as any[]) if (t.text) transcriptBy.set(t.message_id, t.text)
+  }
   const reactionsBy = new Map<string, { emoji: string; from_me: boolean; reactor_name: string | null }[]>()
   for (const r of (reactRows ?? []) as any[]) {
     const arr = reactionsBy.get(r.target_provider_id) ?? []
@@ -980,6 +987,7 @@ export async function getCrmMessages(conversationId: string, opts: { before?: st
         acted_by_avatar_url: m.acted?.avatar_url ?? null,
         acted_by_avatar_color: m.acted?.avatar_color ?? null,
         deleted_by_name: m.deleter?.name ?? null,
+        transcript: deleted ? null : transcriptBy.get(m.id) ?? null,
         reactions: deleted || !m.provider_message_id ? [] : groupReactions(reactionsBy.get(m.provider_message_id) ?? []),
       }
     }),
