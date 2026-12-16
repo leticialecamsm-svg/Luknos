@@ -1,0 +1,28 @@
+// Desenho em vista/corte: a luz vai só pra um lado da tela e para na primeira
+// prateleira (linha) que encontrar no caminho.
+import type { Seg4 } from './cad-trim'
+
+export type DirVista = 'baixo' | 'cima' | 'esquerda' | 'direita'
+export const DIRECOES: [DirVista, string][] = [['baixo', '↓ Baixo'], ['cima', '↑ Cima'], ['esquerda', '← Esquerda'], ['direita', '→ Direita']]
+const VETOR: Record<DirVista, [number, number]> = { baixo: [0, -1], cima: [0, 1], esquerda: [-1, 0], direita: [1, 0] }
+
+/** Perpendicular do trecho que aponta pra direção pedida; null se o trecho está "de ponta" pra ela. */
+export function normalPara(ax: number, ay: number, bx: number, by: number, dir: DirVista): [number, number] | null {
+  const L = Math.hypot(bx - ax, by - ay)
+  if (L < 1e-9) return null
+  const nx = -(by - ay) / L, ny = (bx - ax) / L, [vx, vy] = VETOR[dir], p = nx * vx + ny * vy
+  if (Math.abs(p) < 0.25) return null
+  return p > 0 ? [nx, ny] : [-nx, -ny]
+}
+
+/** Distância do ponto até a primeira linha na direção (ux,uy), entre `min` e `max` (senão, `max`). */
+export function ateObstaculo(x: number, y: number, ux: number, uy: number, linhas: Seg4[], min: number, max: number): number {
+  let melhor = max
+  for (const [ax, ay, bx, by] of linhas) {
+    const sx = bx - ax, sy = by - ay, den = ux * sy - uy * sx
+    if (Math.abs(den) < 1e-9 * (Math.hypot(sx, sy) || 1)) continue
+    const t = ((ax - x) * sy - (ay - y) * sx) / den, k = ((ax - x) * uy - (ay - y) * ux) / den
+    if (t > min && t < melhor && k >= 0 && k <= 1) melhor = t
+  }
+  return melhor
+}

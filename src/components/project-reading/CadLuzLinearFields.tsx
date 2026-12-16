@@ -1,4 +1,5 @@
 'use client'
+import { DIRECOES } from '@/lib/project-reading/cad-vista'
 
 import { efeitoLinear, soUmLado, DIFUSOR_PADRAO, lmmDoIes, APLICACOES, type LuzLinear, type Aplicacao } from '@/lib/project-reading/cad-luz-linear'
 import { lerIes } from '@/lib/project-reading/cad-luz'
@@ -19,7 +20,7 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false }:
   return (
                       <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1.5">
                         <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
-                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, aplic: a } : undefined) }}
+                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, umLado: ll?.umLado, inclinado: ll?.inclinado, vista: ll?.vista, aplic: a } : undefined) }}
                           className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
                           <option value="">Sem cálculo</option>
                           {APLICACOES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -52,15 +53,22 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false }:
                               <p className="text-[10px] text-gray-500">{ll.aplic === 'teto' || ll.aplic === 'marc-baixo' ? 'O formato da luz direta vem do corte do IES.' : 'Nas aplicações que rebatem (sanca, dilatação, marcenaria pra cima) o IES define só o fluxo; o espalhamento vem do rebote.'}</p>
                             </>)}
                           </div>
-                          {ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
+                          <label className="flex items-center gap-1.5 text-[11px] text-gray-700"><input type="checkbox" checked={!!ll.inclinado} onChange={e => setLL({ ...ll, inclinado: e.target.checked ? 45 : undefined })} /> Perfil 45° (facho inclinado)</label>
+                          <label className="block text-[11px] text-gray-700">Este desenho é
+                            <select value={ll.vista ?? ''} onChange={e => setLL({ ...ll, vista: (e.target.value || undefined) as typeof ll.vista })} className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
+                              <option value="">Planta baixa</option>
+                              {DIRECOES.map(([v, t]) => <option key={v} value={v}>Vista / corte: luz pra {t}</option>)}
+                            </select></label>
+                          {ll.inclinado && !ll.vista && !soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da inclinação</button>}
+                          {!ll.vista && ll.aplic !== 'sanca' && ll.aplic !== 'dilatacao' && (
                             <select value={ll.umLado ? '1' : ''} onChange={e => setLL({ ...ll, umLado: !!e.target.value })} className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
                               <option value="">Luz pros dois lados</option>
                               <option value="1">Só um lado (encostada na parede)</option>
                             </select>
                           )}
-                          {soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da luz</button>}
+                          {!ll.vista && soUmLado(ll) && <button onClick={() => setLL({ ...ll, lado: (ll.lado ?? 1) === 1 ? -1 : 1 })} className="w-full text-[11px] font-medium border border-amber-300 bg-white text-amber-800 rounded py-1">⇄ Trocar o lado da luz</button>}
                           {perfil && <p className="text-[10px] text-gray-500">Sai do perfil: {Math.round(ll.lmm * (ll.difusor ?? DIFUSOR_PADRAO))} lm/m (a fita sozinha é {ll.lmm}).</p>}
-                          {ef && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
+                          {ef && !ll.vista && <p className="text-[11px] text-amber-900">Até {Math.round(ef.pico)} lx no plano · ilumina uma faixa de ~{(ef.ate - ef.desde).toFixed(1).replace('.', ',')} m</p>}
                           <p className="text-[10px] text-gray-500">{ll.aplic === 'sanca' || ll.aplic === 'marc-cima' ? 'A luz bate no teto (reflete ~70%) e desce espalhada.' : ll.aplic === 'dilatacao' ? 'A luz lava a parede e reflete pro ambiente, perto dela.' : 'Luz direta, pra baixo.'} Não conta a luz refletida pelas outras paredes.</p>
                         </>)}
                       </div>

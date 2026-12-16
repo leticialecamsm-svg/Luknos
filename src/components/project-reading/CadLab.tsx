@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, ChevronsUpDown, CornerDownRight, Files, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -16,6 +16,7 @@ import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
+import { normalPara, ateObstaculo } from '@/lib/project-reading/cad-vista'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -88,9 +89,9 @@ import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getC
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
@@ -841,7 +842,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const c of e0.cp) inst(c.src, c.xf, m.objs[c.src]?.kind === 'LIB' ? null : { t: 'c', id: c.id, obj: c.src })
     for (const sh of e0.shapes) {
       const pts = sh.kind === 'rect' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'ambiente' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'line' || sh.kind === 'fita' ? sh.pts : null
-      if (!pts) continue
+      if (!pts || sh.facho45) continue
       const alvo: Alvo = sh.kind === 'line' || sh.kind === 'rect' ? { t: 's', id: sh.id } : null
       for (let i = 0; i + 3 < pts.length; i += 2) cb([pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], alvo, i / 2)
     }
@@ -2148,7 +2149,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (printing ? plot.luz : verLuz) { // efeito de luz das fitas e perfis
       for (const s of ed.shapes) {
         const l0 = (s.kind === 'perfil' || s.kind === 'fita') ? s.spec?.luzLin : undefined
-        if (!l0 || !(l0.lmm > 0)) continue
+        if (!l0 || !(l0.lmm > 0) || l0.vista) continue
         const l = efetiva(l0, s.kind === 'perfil')
         const ef = efeitoDe(l); if (!(ef.pico > 0)) continue
         const u = model.unitToMeters, ld = l.lado ?? 1
@@ -2191,6 +2192,65 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           if (L > maior) { maior = L; rot = P((ax + bx) / 2, (ay + by) / 2, fora ? -ef.xPico : ef.xPico) }
         }
         if (maior > 0) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(ef.pico)} lx`, rot[0] + 4 * ui, rot[1] - 4 * ui) }
+      }
+    }
+    { // vista/corte, perfil 45° e facho desenhado: a direção da luz
+      const u = model.unitToMeters, comLuz = printing ? plot.luz : verLuz
+      let linhas: Seg4[] | null = null
+      const tracos = () => { if (!linhas) { const t: Seg4[] = []; cadaTraco(q => t.push(q)); linhas = t } return linhas }
+      const seta = (x: number, y: number, nx: number, ny: number) => {
+        const [a, b] = toScreen(x + (nx * 0.03) / u, y + (ny * 0.03) / u, w, h), [c, d] = toScreen(x + (nx * 0.14) / u, y + (ny * 0.14) / u, w, h)
+        const L = Math.hypot(c - a, d - b); if (L < 4) return
+        const tx = (c - a) / L, ty = (d - b) / L, p = L * 0.35
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.moveTo(c - tx * p - ty * p * 0.7, d - ty * p + tx * p * 0.7); ctx.lineTo(c, d); ctx.lineTo(c - tx * p + ty * p * 0.7, d - ty * p - tx * p * 0.7); ctx.stroke()
+      }
+      for (const s of ed.shapes) {
+        if (s.kind === 'line' && s.facho45) { // perfil 45° visto de ponta: o símbolo e o leque de luz
+          const [x, y, ex, ey] = s.pts, R = Math.hypot(ex - x, ey - y)
+          const [cx, cy] = toScreen(x, y, w, h), [fx, fy] = toScreen(ex, ey, w, h), r = Math.hypot(fx - cx, fy - cy), a0 = Math.atan2(fy - cy, fx - cx)
+          if (r < 2 || !R) continue
+          if (comLuz) {
+            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(250,204,21,0.55)'); g.addColorStop(1, 'rgba(250,204,21,0.04)')
+            ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0 - Math.PI / 4, a0 + Math.PI / 4); ctx.closePath(); ctx.fill()
+          }
+          ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
+          for (const k of [-1, 0, 1]) { const a = a0 + (k * Math.PI) / 6; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r * 0.75, cy + Math.sin(a) * r * 0.75); ctx.stroke() }
+          const q = Math.max(3, (0.035 / u) * scale)
+          ctx.strokeStyle = sel.includes('s' + s.id) && !printing ? SEL : naFolha(s.stroke); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, q, a0 - Math.PI / 4, a0 + Math.PI / 4); ctx.moveTo(cx + Math.cos(a0 - Math.PI / 4) * q, cy + Math.sin(a0 - Math.PI / 4) * q); ctx.lineTo(cx, cy); ctx.lineTo(cx + Math.cos(a0 + Math.PI / 4) * q, cy + Math.sin(a0 + Math.PI / 4) * q); ctx.stroke()
+          continue
+        }
+        const l = s.kind === 'perfil' || s.kind === 'fita' ? s.spec?.luzLin : undefined
+        if (!l || (!l.vista && !l.inclinado)) continue
+        for (let i = 0; i + 3 < s.pts.length; i += 2) {
+          const ax = s.pts[i], ay = s.pts[i + 1], bx = s.pts[i + 2], by = s.pts[i + 3], L = Math.hypot(bx - ax, by - ay)
+          if (L < 1e-9) continue
+          let n: [number, number] | null
+          if (l.vista) n = normalPara(ax, ay, bx, by, l.vista)
+          else { const ld = l.lado ?? 1; n = [(-(by - ay) / L) * ld, ((bx - ax) / L) * ld] }
+          if (!n) continue
+          const [nx, ny] = n
+          if (l.vista && comLuz) { // faixa só pro lado marcado, parando na prateleira seguinte
+            const N = 16, max = 1.2 / u, fim: [number, number][] = []
+            let maior = 0
+            for (let k = 0; k <= N; k++) {
+              const t = 0.005 + (k / N) * 0.99, x = ax + (bx - ax) * t, y = ay + (by - ay) * t
+              const d = ateObstaculo(x, y, nx, ny, tracos(), 0.08 / u, max)
+              maior = Math.max(maior, d); fim.push([x + nx * d, y + ny * d])
+            }
+            const [g0x, g0y] = toScreen(ax, ay, w, h), [g1x, g1y] = toScreen(ax + nx * maior, ay + ny * maior, w, h)
+            const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y); g.addColorStop(0, 'rgba(250,204,21,0.55)'); g.addColorStop(1, 'rgba(250,204,21,0.05)')
+            ctx.fillStyle = g; ctx.beginPath()
+            ;[[ax, ay] as [number, number], ...fim, [bx, by] as [number, number]].forEach(([x, y], k) => { const [X, Y] = toScreen(x, y, w, h); if (k) ctx.lineTo(X, Y); else ctx.moveTo(X, Y) })
+            ctx.closePath(); ctx.fill()
+          }
+          ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = 1.2 * ui
+          const qtd = Math.max(1, Math.round((L * u) / 0.5))
+          for (let k = 0; k < qtd; k++) { const t = (k + 0.5) / qtd; seta(ax + (bx - ax) * t, ay + (by - ay) * t, nx, ny) }
+          if (l.inclinado && i === 0) {
+            const [tx, ty] = toScreen((ax + bx) / 2 + (nx * 0.22) / u, (ay + by) / 2 + (ny * 0.22) / u, w, h), px = (0.1 / u) * scale
+            if (px >= minLegivel) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.min(px, 14)}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText('45°', tx, ty); ctx.textAlign = 'start' }
+          }
+        }
       }
     }
     if (printing ? plot.luz : verLuz) { // facho dos spots/lineares do trilho
@@ -2417,6 +2477,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         }
         continue
       }
+      if (s.kind === 'line' && s.facho45) continue // desenhado junto da direção da luz
       if (s.kind === 'fonte') {
         if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
@@ -3137,6 +3198,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
     }
+    if (tool === 'facho') { // 1º clique: onde o perfil fica; 2º: pra onde e até onde a luz vai
+      if (!last) { setDraft([p]); return }
+      if (Math.hypot(p[0] - last[0], p[1] - last[1]) < 1e-9) return
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...last, ...p], stroke: '#f97316', fill: null, facho45: true }], next: e0.next + 1 })
+      setDraft([]); return
+    }
     if (tool === 'alojar') { alojarNaLuminaria(...toWorld(cx, cy, cw, ch)); return }
     if (tool === 'copiar') {
       if (!selRef.current.length) { const hit = hitTest(...toWorld(cx, cy, cw, ch)); if (hit) setSel([hit]); return }
@@ -3515,6 +3582,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'o') setTool('offset')
       else if (k === 'u') setTool('fillet')
       else if (k === 'y') setTool('copiar')
+      else if (k === 'q') setTool('facho')
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -3577,7 +3645,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const q = pontoEm(s.pts, it.f)
         if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k }, vizinho: doVizinho(q.x, q.y) })
       }
-      if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && s.spec.luzLin.lmm > 0) {
+      if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && !s.spec.luzLin.vista && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
           const comp = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) || 1
@@ -3775,6 +3843,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
+              <TB id="facho" icon={<Lightbulb className="w-3.5 h-3.5" />} label="Perfil 45° em corte (facho)" k="Q" />
               <TB id="copiar" icon={<Files className="w-3.5 h-3.5" />} label="Repetir cópia" k="Y" />
               <TB id="fillet" icon={<CornerDownRight className="w-3.5 h-3.5" />} label="Fillet (completar canto)" k="U" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
@@ -3908,6 +3977,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'facho' && (draft.length ? 'Agora clique pra onde a luz vai (a distância é o alcance)' : 'Perfil 45° em corte: clique no canto onde ele fica (Esc termina)')}
                   {tool === 'alojar' && 'Clique na luminária onde o driver vai ficar (Esc cancela)'}
                   {tool === 'copiar' && (<span className="flex items-center gap-1.5">Repetir cópia:
                     {!sel.length ? 'clique no item que vai copiar' : draft.length ? 'clique onde a cópia vai (Esc termina)' : 'clique no ponto base'} · quantas por clique

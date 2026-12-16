@@ -25,6 +25,8 @@ export interface LuzLinear {
   ies?: IesResumo // IES da fita/perfil: dá o fluxo por metro e o formato da luz direta
   iesCompr?: number // comprimento do modelo medido no IES, m (1 por padrão)
   difusor?: number // perfil com difusor: fração do fluxo da fita que sai (0–1; padrão 0,8)
+  inclinado?: number // perfil 45°: graus que o facho tomba pro lado `lado`
+  vista?: 'baixo' | 'cima' | 'esquerda' | 'direita' // o desenho é uma vista/corte: a luz só vai pra esse lado
   umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
 
@@ -60,12 +62,20 @@ const faixa = (eta: number, lmm: number, H: number, W: number, a: number, x: num
   return H > 0.05 && W > 0 ? ((eta * lmm) / (2 * W)) * (F(x - a) - F(x - a - W)) : 0
 }
 
+/** Linha lambertiana tombada θ graus pro lado x > 0. */
+const tombada = (lmm: number, h: number, x: number, graus: number) => {
+  if (h <= 0.05) return 0
+  const g = Math.atan2(x, h), co = Math.cos(g)
+  return ((lmm / (2 * h)) * Math.max(0, Math.cos(g - (graus * Math.PI) / 180))) * co * co
+}
+
 /** Lux no plano a x metros da linha (x > 0 = lado do ambiente). */
 export const soUmLado = (l: LuzLinear) => l.aplic === 'sanca' || l.aplic === 'dilatacao' || !!l.umLado
 const REFLEXO_PAREDE = 0.5
 export function luxLinear(l: LuzLinear, x: number): number {
   const p = l.plano ?? 0, pd = l.pd, alt = l.alt ?? 2.1
   if (l.umLado && x < 0 && l.aplic !== 'sanca' && l.aplic !== 'dilatacao') return 0 // atrás da parede
+  if (l.inclinado && (l.aplic === 'teto' || l.aplic === 'marc-baixo')) return tombada(l.lmm, (l.aplic === 'teto' ? pd : alt) - p, x, l.inclinado)
   switch (l.aplic) {
     // encostada na parede: a parede devolve parte da luz que iria pro outro lado
     case 'teto': return (l.ies ? diretaIes(cortePorMetro(l)!, pd - p, x) : direta(l.lmm, pd - p, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
