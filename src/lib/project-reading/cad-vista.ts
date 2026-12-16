@@ -45,10 +45,13 @@ export function medirNicho(distancias: number[], max: number): { altura: number 
 export function lequeNoNicho(x: number, y: number, eixo: number, abertura: number, linhas: Seg4[], min: number, max: number, raios = 90) {
   const pontas: [number, number][] = []
   let maior = 0
+  // o perfil fica encostado no canto: os raios partem um passo pra dentro, pra
+  // os que vão pra fora baterem na parede/prateleira em vez de atravessá-la
+  const ox = x + Math.cos(eixo) * min, oy = y + Math.sin(eixo) * min
   for (let k = 0; k <= raios; k++) {
     const a = eixo - abertura / 2 + (abertura * k) / raios, ux = Math.cos(a), uy = Math.sin(a)
-    const d = ateObstaculo(x, y, ux, uy, linhas, min, max)
-    maior = Math.max(maior, d); pontas.push([x + ux * d, y + uy * d])
+    const d = ateObstaculo(ox, oy, ux, uy, linhas, min * 0.05, max)
+    maior = Math.max(maior, d); pontas.push([ox + ux * d, oy + uy * d])
   }
   return { pontas, maior }
 }
