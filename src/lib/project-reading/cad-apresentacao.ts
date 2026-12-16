@@ -56,6 +56,8 @@ export interface ApresentacaoInput {
   /** Poppins (a mesma do sistema); sem ela cai em Helvetica. */
   /** Fundo da página final (JPEG já com os degradês escuros), a foto do topo do site. */
   fotoFinal?: Uint8Array | ArrayBuffer | null
+  /** Montserrat (a do site), usada na página final. */
+  fontesSite?: { thin: ArrayBuffer | Uint8Array; thinItalic: ArrayBuffer | Uint8Array; light: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array } | null
   fontes?: { regular: ArrayBuffer | Uint8Array; medium: ArrayBuffer | Uint8Array; semibold: ArrayBuffer | Uint8Array } | null
   /** Desenha a planta/gráfico como imagem (rápido). Sem isso, desenha em vetor no próprio PDF. */
   imagemDoPlano?: (view: { cx: number; cy: number; scale: number }, w: number, h: number, luz: boolean) => Promise<{ bytes: Uint8Array; tipo: 'jpg' | 'png' } | null>
@@ -350,14 +352,26 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     const k = Math.max(W / foto.width, H / foto.height), iw = foto.width * k, ih = foto.height * k
     fim.drawImage(foto, { x: (W - iw) / 2, y: (H - ih) / 2, width: iw, height: ih })
   }
-  logoEm(fim, logoBranca, 64, 58, 40)
-  texto(fim, 'LUKNOS ILUMINAÇÃO', 64, 236, 9, { color: GOLD, bold: 'medium', trilha: 3.6 })
-  texto(fim, 'A Luz do futuro', 64, 262, 40, { bold: 'medium', color: BRANCO })
-  texto(fim, 'brilha aqui.', 64, 312, 40, { bold: 'medium', color: GOLD })
-  linha(fim, 64, 380, 64 + 44, 380, 1.2, GOLD)
-  texto(fim, 'Obrigado pela confiança. Estamos à disposição para ajustar qualquer detalhe do projeto.', 64, 398, 10, { color: rgb(0.86, 0.88, 0.92), max: 420 })
-  texto(fim, 'luknosiluminacao.com.br', 64, H - 92, 11, { color: GOLD, trilha: 0.6 })
-  texto(fim, 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06', 64, H - 74, 8, { color: rgb(0.72, 0.76, 0.82) })
+  // os mesmos textos e a mesma tipografia do topo do site
+  const site = async (b: ArrayBuffer | Uint8Array | undefined, fb: PDFFont) => { if (!b) return fb; try { return await doc.embedFont(b) } catch { return fb } }
+  const fs = p.fontesSite
+  const thin = await site(fs?.thin, tipo.normal), thinIt = await site(fs?.thinItalic, tipo.normal), light = await site(fs?.light, tipo.normal), medium = await site(fs?.medium, tipo.medium)
+  const CREME = rgb(0.965, 0.949, 0.91), CHAMPAGNE = rgb(0.796, 0.643, 0.333), APOIO = rgb(0.78, 0.808, 0.859)
+  // trechos na mesma linha, cada um com seu peso; o espacejamento é -0,02em como no site
+  const frase = (y: number, tam: number, trechos: [string, PDFFont, ReturnType<typeof rgb>][]) => {
+    let x = 48
+    for (const [t, font, color] of trechos) for (const ch of t) {
+      fim.drawText(ch, { x, y: H - y, size: tam, font, color })
+      x += font.widthOfTextAtSize(ch, tam) - tam * 0.02
+    }
+  }
+  logoEm(fim, logoBranca, 48, 40, 34)
+  frase(372, 72, [['A luz que', thin, CREME]])
+  frase(441, 72, [['define ', medium, CREME], ['o ', thin, CREME], ['espaço.', thinIt, CHAMPAGNE]])
+  ;['Iluminação técnica e decorativa que abrilhanta o projeto', 'e traz destaque ao conceito do ambiente.'].forEach((l, i) => frase(482 + i * 18, 12, [[l, light, APOIO]]))
+  frase(H - 30, 8, [['luknosiluminacao.com.br', light, CHAMPAGNE]])
+  const cnpj = 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06'
+  texto(fim, cnpj, W - 48, H - 37, 7, { color: rgb(0.62, 0.66, 0.73), align: 'right' })
 
   return doc.save()
 }

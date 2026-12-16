@@ -1028,7 +1028,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     } catch { return null }
   }
   // ── apresentação salva no desenho: imagens vão pro Storage, o resto num JSON ──
-  const apresAssets = useRef<Promise<{ logoAzul: ArrayBuffer | null; logoBranca: ArrayBuffer | null; fontes: { regular: ArrayBuffer; medium: ArrayBuffer; semibold: ArrayBuffer } | null; fotoFinal: ArrayBuffer | null }> | null>(null) // logos, fontes e fundo: montados uma vez só
+  const apresAssets = useRef<Promise<{ logoAzul: ArrayBuffer | null; logoBranca: ArrayBuffer | null; fontes: { regular: ArrayBuffer; medium: ArrayBuffer; semibold: ArrayBuffer } | null; fontesSite: { thin: ArrayBuffer; thinItalic: ArrayBuffer; light: ArrayBuffer; medium: ArrayBuffer } | null; fotoFinal: ArrayBuffer | null }> | null>(null) // logos, fontes e fundo: montados uma vez só
   const imgsPlano = useRef(new WeakMap<object, Map<string, { bytes: Uint8Array; tipo: 'jpg' } | null>>()) // plantas já desenhadas, por versão do desenho
   const paginasApres = useRef(new WeakMap<object, Map<string, string>>()) // páginas da apresentação já desenhadas, por versão do desenho
   const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
@@ -1085,7 +1085,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   async function montarApresentacao(a: ApresState, ambs: AmbienteApres[], paginaInicial?: number): Promise<Uint8Array> {
     if (!modelRef.current) throw new Error('sem desenho')
     {
-      const { logoAzul, logoBranca, fontes, fotoFinal } = await (apresAssets.current ??= (async () => {
+      const { logoAzul, logoBranca, fontes, fontesSite, fotoFinal } = await (apresAssets.current ??= (async () => {
       // logos em SVG (azul e dourada / branca e dourada) viram PNG transparente
       const svgParaPng = async (url: string) => {
         try {
@@ -1099,6 +1099,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const buscaFonte = async (n: string) => { try { const r = await fetch(`/fonts/Poppins-${n}.ttf`); return r.ok ? await r.arrayBuffer() : null } catch { return null } }
       const [f4, f5, f6] = await Promise.all([buscaFonte('Regular'), buscaFonte('Regular'), buscaFonte('Bold')])
       const fontes = f4 && f5 && f6 ? { regular: f4, medium: f5, semibold: f6 } : null
+      const [thin, thinItalic, light, medium] = await Promise.all(['Thin', 'ThinItalic', 'Light', 'Medium'].map(async n => { try { const r = await fetch(`/fonts/Montserrat-${n}.ttf`); return r.ok ? await r.arrayBuffer() : null } catch { return null } }))
+      const fontesSite = thin && thinItalic && light && medium ? { thin, thinItalic, light, medium } : null
       // fundo da página final: foto do site + os mesmos degradês escuros do topo do site
       const fotoFinal = await (async () => {
         try {
@@ -1106,26 +1108,27 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const cw = 1684, ch = 1190, cv = document.createElement('canvas'); cv.width = cw; cv.height = ch
           const c = cv.getContext('2d')!; c.fillStyle = '#000a19'; c.fillRect(0, 0, cw, ch)
           const k = Math.max(cw / bmp.width, ch / bmp.height)
-          c.filter = 'brightness(0.8) contrast(1.15) saturate(0.9)'
-          c.drawImage(bmp, (cw - bmp.width * k) / 2, (ch - bmp.height * k) / 2 - 30, bmp.width * k, bmp.height * k); c.filter = 'none'
+          c.filter = 'brightness(0.72) contrast(1.2) saturate(0.85)'
+          c.drawImage(bmp, (cw - bmp.width * k) / 2, (ch - bmp.height * k) * 0.35, bmp.width * k, bmp.height * k); c.filter = 'none'
           const g1 = c.createLinearGradient(0, 0, cw, ch * 0.18)
-          g1.addColorStop(0, 'rgba(0,10,25,0.96)'); g1.addColorStop(0.28, 'rgba(0,10,25,0.75)'); g1.addColorStop(0.52, 'rgba(0,10,25,0.3)'); g1.addColorStop(1, 'rgba(0,10,25,0.6)')
+          g1.addColorStop(0, 'rgba(0,10,25,0.96)'); g1.addColorStop(0.28, 'rgba(0,10,25,0.75)'); g1.addColorStop(0.52, 'rgba(0,10,25,0.25)'); g1.addColorStop(1, 'rgba(0,10,25,0.55)')
           c.fillStyle = g1; c.fillRect(0, 0, cw, ch)
           const g2 = c.createLinearGradient(0, ch, 0, 0)
-          g2.addColorStop(0, 'rgba(0,10,25,0.88)'); g2.addColorStop(0.3, 'rgba(0,10,25,0)'); g2.addColorStop(0.75, 'rgba(0,10,25,0)'); g2.addColorStop(1, 'rgba(0,10,25,0.5)')
+          g2.addColorStop(0, 'rgba(0,10,25,0.85)'); g2.addColorStop(0.3, 'rgba(0,10,25,0)'); g2.addColorStop(0.75, 'rgba(0,10,25,0)'); g2.addColorStop(1, 'rgba(0,10,25,0.5)')
           c.fillStyle = g2; c.fillRect(0, 0, cw, ch)
           const b = await new Promise<Blob | null>(ok => cv.toBlob(ok, 'image/jpeg', 0.88))
           return b ? await b.arrayBuffer() : null
         } catch { return null }
       })()
       const [logoAzul, logoBranca] = await Promise.all([svgParaPng('/logo-full.svg'), svgParaPng('/logo-white.svg')])
-      return { logoAzul, logoBranca, fontes, fotoFinal }
+      return { logoAzul, logoBranca, fontes, fontesSite, fotoFinal }
       })())
       const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
       plotOverride.current = { legenda: true, luz: false, rotulos: false, ambientes: true, cores: 'ajustadas' }
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
+          fontesSite,
           paginaInicial,
           info: { ...plotRef.current, data: a.data ?? plotRef.current.data, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, extras: a.paginas, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           imagemDoPlano: async (v, w, h, luz) => {
