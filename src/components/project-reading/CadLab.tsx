@@ -3145,15 +3145,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     setBox(null)
   }
-  const comForma = tool === 'linha' || tool === 'retangulo' || tool === 'circulo'
+  const comForma = tool === 'linha' || tool === 'retangulo' || tool === 'circulo' || (tool === 'medir' && draft.length === 1) // cota: dá pra digitar a medida após o 1º ponto
   /** Aplica o que foi digitado ao ponto indicado pelo mouse. */
   function comMedida(p: number[]): number[] {
     if (!comForma || !draft.length) return p
-    return comMedidas(tool as 'linha' | 'retangulo' | 'circulo', draft[0], p, num(medidas.a) / u2m, num(medidas.b) / u2m)
+    return comMedidas(tool === 'medir' ? 'linha' : tool as 'linha' | 'retangulo' | 'circulo', draft[0], p, num(medidas.a) / u2m, num(medidas.b) / u2m)
   }
   function criarForma(p: number[]) {
     const e0 = edRef.current, de = draft[0]
     if (!de) return
+    if (tool === 'medir') { // fixa o 2º ponto; falta só clicar onde a cota fica
+      if (Math.hypot(p[0] - de[0], p[1] - de[1]) < 1e-9) return
+      setDraft([de, p]); setMedidas({ a: '', b: '' }); return
+    }
     const [x0, y0] = de, [x1, y1] = p
     let nova: Omit<Shape, 'id'>
     if (tool === 'linha') {
@@ -3282,7 +3286,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setAviso(`Desenho escalado: os dois pontos agora medem ${real.toString().replace('.', ',')} m. Todas as medidas acompanharam.`)
       setTool('select')
     } else if (tool === 'medir') {
-      if (draft.length < 2) { if (draft.length === 1 && Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) < 1e-9) return; setDraft([...draft, p]); return }
+      if (draft.length === 1) { criarForma(comMedida(p)); return }
+      if (!draft.length) { setMedidas({ a: '', b: '' }); setDraft([p]); return }
       const d: Dim = { id: e0.next, ax: draft[0][0], ay: draft[0][1], bx: draft[1][0], by: draft[1][1], off: 0 }
       const g = dimGeom(d)
       d.off = (raw[0] - d.ax) * g.nx + (raw[1] - d.ay) * g.ny
@@ -3991,7 +3996,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     {offsetAlvo ? 'agora clique no LADO da cópia' : 'clique na linha'}</span>)}
                   {tool === 'guia' && (draft.length ? 'Clique outro ponto pra dar a direção (Shift solta o reto) — a linha atravessa o desenho todo' : 'Linha guia: clique num ponto por onde ela passa')}
                   {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
-                  {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
+                  {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Digite a medida + Enter (o mouse dá a direção) ou clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
                 </div>
               )}
               {roomModal && (
@@ -4068,7 +4073,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           className="w-20 text-xs border border-gray-200 rounded px-1.5 py-0.5 text-right text-gray-800" />
                         <span>m</span></label>
                     ))}
-                    <button type="submit" className="w-full font-medium bg-brand-600 text-white rounded-lg py-1">Criar (Enter)</button>
+                    <button type="submit" className="w-full font-medium bg-brand-600 text-white rounded-lg py-1">{tool === 'medir' ? 'OK (Enter)' : 'Criar (Enter)'}</button>
                     <p className="text-[10px] text-gray-400">Digite a medida, aponte a direção com o mouse e clique, ou desenhe à mão livre.</p>
                   </form>
                 )
