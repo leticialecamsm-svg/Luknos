@@ -349,7 +349,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -1378,6 +1378,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const r = seguirLuminarias(ed, id => bboxOf(ed, 'c' + id), model.unitToMeters)
     if (r !== ed) setEd(r)
   }, [ed, model]) // eslint-disable-line react-hooks/exhaustive-deps
+  // vista: bolinha no fim do facho do perfil selecionado, pra puxar o alcance
+  const pontaFacho = useRef<null | { id: number; x: number; y: number; ox: number; oy: number; nx: number; ny: number }>(null)
   const alojando = useRef<number | null>(null) // fonte esperando o clique na luminária
   function alojarNaLuminaria(wx: number, wy: number) {
     const id = alojando.current, e0 = edRef.current, m = modelRef.current
@@ -2194,6 +2196,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (maior > 0) { ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.fillText(`${Math.round(ef.pico)} lx`, rot[0] + 4 * ui, rot[1] - 4 * ui) }
       }
     }
+    if (!printing) pontaFacho.current = null
     { // vista/corte, perfil 45° e facho desenhado: a direção da luz
       const u = model.unitToMeters, comLuz = printing ? plot.luz : verLuz
       let linhas: Seg4[] | null = null
@@ -2236,9 +2239,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               pos.push([x, y]); ds.push(ateObstaculo(x, y, nx, ny, tracos(), 0.08 / u, max))
             }
             const m = medirNicho(ds, max)
-            const altura = m.altura !== null ? Math.round(m.altura * u * 100) / 100 : l.nicho ?? null
-            const alcance = m.altura ?? (l.nicho ?? 1.2) / u
-            const fim = pos.map(([x, y], k): [number, number] => { const d = Math.min(m.cortadas[k], alcance * 1.03); return [x + nx * d, y + ny * d] })
+            const manual = s.alcanceVista // puxado à mão vale mais que o medido
+            const altura = manual ?? (m.altura !== null ? Math.round(m.altura * u * 100) / 100 : l.nicho ?? null)
+            const alcance = manual ? manual / u : m.altura ?? (l.nicho ?? 1.2) / u
+            const fim = pos.map(([x, y], k): [number, number] => { const d = manual ? alcance : Math.min(m.cortadas[k], alcance * 1.03); return [x + nx * d, y + ny * d] })
+            if (!printing && i === 0 && sel.length === 1 && sel[0] === 's' + s.id) {
+              const mx = (ax + bx) / 2, my = (ay + by) / 2
+              pontaFacho.current = { id: s.id, ox: mx, oy: my, nx, ny, x: mx + nx * alcance, y: my + ny * alcance }
+            }
             if (comLuz) {
               const [g0x, g0y] = toScreen(ax, ay, w, h), [g1x, g1y] = toScreen(ax + nx * alcance, ay + ny * alcance, w, h)
               const g = ctx.createLinearGradient(g0x, g0y, g1x, g1y); g.addColorStop(0, 'rgba(250,204,21,0.55)'); g.addColorStop(1, 'rgba(250,204,21,0.05)')
@@ -2672,6 +2680,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
     if (printing) return
+    const pf = pontaFacho.current
+    if (tool === 'select' && pf && sel.length === 1 && sel[0] === 's' + pf.id) {
+      const [a, b] = toScreen(pf.x, pf.y, w, h)
+      ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#3b82f6'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(a, b, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+    }
     if (tool === 'select' && sel.length === 1 && sel[0][0] === 'd') { // alças nas pontas da cota
       const d = ed.dims.find(x => 'd' + x.id === sel[0])
       if (d) for (const [x, y] of [[d.ax, d.ay], [d.bx, d.by]]) { const [a, b] = toScreen(x, y, w, h); ctx.fillStyle = '#3b82f6'; ctx.fillRect(a - 4, b - 4, 8, 8) }
@@ -2937,6 +2950,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (k >= 0) { setSel(['s' + s.id]); gesture.current = { type: 'trilhoItem', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: k, moved: false }; return }
       }
     }
+    const pf = pontaFacho.current
+    if (pf && selRef.current.length === 1 && selRef.current[0] === 's' + pf.id && Math.hypot(pf.x - wx, pf.y - wy) <= 10 / view.current.scale) {
+      gesture.current = { type: 'alcance', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: pf.id, moved: false }; return
+    }
     if (selRef.current.length === 1 && selRef.current[0][0] === 'd') { // pontas da cota selecionada
       const d = edRef.current.dims.find(x => 'd' + x.id === selRef.current[0]), tol = 8 / view.current.scale
       const k = d ? [[d.ax, d.ay], [d.bx, d.by]].findIndex(([x, y]) => Math.abs(x - wx) <= tol && Math.abs(y - wy) <= tol) : -1
@@ -3049,6 +3066,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }) })
       return
     }
+    if (g?.type === 'alcance' && g.base) {
+      const pf = pontaFacho.current, m = modelRef.current
+      if (!pf || !m || (!g.moved && Math.hypot(px - g.x, py - g.y) < 3)) return
+      g.moved = true
+      const d = Math.round(Math.max(0.05, ((wx - pf.ox) * pf.nx + (wy - pf.oy) * pf.ny) * m.unitToMeters) * 100) / 100
+      setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id === g.dim ? { ...x, alcanceVista: d } : x)) })
+      return
+    }
     if (g?.type === 'dimponta' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
@@ -3086,7 +3111,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -3325,6 +3350,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (tool === 'copiar') return
     if (tool !== 'select') { setDraft([]); return }
     const { px, py, w, h } = pos(e)
+    const pf = pontaFacho.current
+    if (pf && selRef.current[0] === 's' + pf.id) { // duplo clique na bolinha: volta à medida automática
+      const [wx, wy] = toWorld(px, py, w, h)
+      if (Math.hypot(pf.x - wx, pf.y - wy) <= 10 / view.current.scale) { commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (x.id === pf.id ? { ...x, alcanceVista: undefined } : x)) }); setAviso('Alcance voltou ao medido no desenho.'); return }
+    }
     const hit = hitTest(...toWorld(px, py, w, h))
     if (hit && hit[0] === 'c' && edRef.current.cp.some(c => c.id === Number(hit.slice(1)) && modelRef.current?.objs[c.src]?.attdefs?.some(d => !d.constant))) {
       setSel([hit]); setTimeout(() => document.getElementById('attr-0')?.focus(), 60); return
