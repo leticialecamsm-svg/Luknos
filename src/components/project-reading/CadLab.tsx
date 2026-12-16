@@ -944,7 +944,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // desenha com uma vista própria e devolve a vista da tela em seguida (tudo síncrono)
     const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
     return buildPlotPdf({
-      info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha,
+      info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
         const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
@@ -2547,7 +2547,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.save()
       ctx.translate((P1[0] + P2[0]) / 2, (P1[1] + P2[1]) / 2); ctx.rotate(ta)
       ctx.font = `bold ${12 * ui}px sans-serif`; ctx.textAlign = 'center'
-      const label = fmtM(g.len * model.unitToMeters)
+      const label = fmtM(g.len * model.unitToMeters).replace(/\s*m$/, '') // na planta a cota sai sem o "m"
       ctx.lineWidth = 4; ctx.strokeStyle = bg; ctx.strokeText(label, 0, -4 * ui)
       ctx.fillStyle = color; ctx.fillText(label, 0, -4 * ui)
       ctx.restore()

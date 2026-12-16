@@ -324,6 +324,7 @@ export interface PlotInput {
   unitToMeters: number
   items: Item[]
   logo: ArrayBuffer | Uint8Array | null
+  temCotas?: boolean // a planta tem cotas: a prancha avisa que estão em metros
   /** Desenha a planta num "canvas" de w×h com `scale` pontos por unidade, centrado em (cx, cy). */
   drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, giro: number, folha: Folha) => void
   /** Itens da legenda de uma folha (sem isso, todos os itens do projeto, menos as fontes nas folhas sem fontes). */
@@ -402,7 +403,9 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   text('PLANTA DE LUMINÁRIAS', FRAME.x1 - 6, baseTit, 6.5, { align: 'right' })
   const variante = [folha.semFontes && 'SEM FONTES', folha.semCotas && 'SEM COTAS'].filter(Boolean).join(' · ')
   text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}${variante ? ` (${variante})` : ''}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
-  if (info.escala) text(`ESCALA ${L.rotuloEscala}`, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' }) // "ajustada" não aparece
+  // "ajustada" não aparece; as cotas saem sem o "m", então a unidade vai escrita aqui
+  const rodape = [info.escala ? `ESCALA ${L.rotuloEscala}` : '', p.temCotas && !folha.semCotas ? 'COTAS EM METROS' : ''].filter(Boolean).join(' · ')
+  if (rodape) text(rodape, FRAME.x1 - 6, baseTit + 16, 5.5, { align: 'right' })
 
   // aviso fixo das fontes: à esquerda, na altura do título da planta (editável por folha)
   if (items.some(i => i.kind === 'fonte')) {
