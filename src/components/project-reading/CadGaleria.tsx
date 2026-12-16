@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { Folder, FolderPlus, LayoutGrid, List, Trash2, FileImage, ChevronRight, Pencil, Copy } from 'lucide-react'
 import { createCadFolder, renameCadFolder, deleteCadFolder, moveCadFolder, moveCadDrawing, type CadDrawingRow, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { CadShareButton } from './CadShareButton'
+import { CadProjetoModal, type EscolhaProjeto } from './CadProjetoModal'
 
 interface Props {
   drawings: CadDrawingRow[]
@@ -14,13 +15,17 @@ interface Props {
   onRemove: (id: string, nome: string) => void
   refresh: () => void
   onError: (msg: string) => void
+  onProjeto: (tipo: 'pdf' | 'apresentacao', pasta: string, lista: EscolhaProjeto[], resumo: boolean) => void
 }
 
 const quando = (s: string) => new Date(s).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 
 // Galeria de desenhos com pastas (arrastar um desenho ou pasta pra dentro de outra pasta).
-export function CadGaleria({ drawings, folders, onOpen, onDuplicate, onRename, onRemove, refresh, onError }: Props) {
-  const [atual, setAtual] = useState<string | null>(null)
+export function CadGaleria({ drawings, folders, onOpen, onDuplicate, onRename, onRemove, refresh, onError, onProjeto }: Props) {
+  // a pasta aberta é lembrada ao voltar de um desenho
+  const [atual, setAtualEstado] = useState<string | null>(() => (typeof window !== 'undefined' ? sessionStorage.getItem('cad-pasta') : null))
+  const setAtual = (id: string | null) => { setAtualEstado(id); if (id) sessionStorage.setItem('cad-pasta', id); else sessionStorage.removeItem('cad-pasta') }
+  const [projeto, setProjeto] = useState<null | 'pdf' | 'apresentacao'>(null)
   const [vista, setVista] = useState<'galeria' | 'lista'>(() => (typeof window !== 'undefined' && localStorage.getItem('cad-vista') === 'lista' ? 'lista' : 'galeria'))
   const [arrastando, setArrastando] = useState<{ tipo: 'd' | 'p'; id: string } | null>(null)
   const [alvo, setAlvo] = useState<string | 'raiz' | null>(null)
@@ -93,6 +98,10 @@ export function CadGaleria({ drawings, folders, onOpen, onDuplicate, onRename, o
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-2">
+          {atual && visiveis.length > 0 && (<>
+            <button onClick={() => setProjeto('pdf')} className="text-xs font-semibold border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">PDF da pasta</button>
+            <button onClick={() => setProjeto('apresentacao')} className="text-xs font-semibold bg-brand-600 text-white rounded-lg px-2.5 py-1">Apresentação da pasta</button>
+          </>)}
           <button onClick={novaPasta} className="flex items-center gap-1 text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50"><FolderPlus className="w-3.5 h-3.5" /> Nova pasta</button>
           <div className="flex border border-gray-200 rounded-lg overflow-hidden">
             <button onClick={() => trocarVista('galeria')} title="Galeria" className={`p-1.5 ${vista === 'galeria' ? 'bg-brand-600 text-white' : 'text-gray-500 hover:bg-gray-50'}`}><LayoutGrid className="w-3.5 h-3.5" /></button>
@@ -100,6 +109,9 @@ export function CadGaleria({ drawings, folders, onOpen, onDuplicate, onRename, o
           </div>
         </div>
       </div>
+
+      {projeto && atual && <CadProjetoModal tipo={projeto} pasta={porId.get(atual)?.name ?? ''} desenhos={visiveis} onClose={() => setProjeto(null)}
+        onGerar={(lista, resumo) => { setProjeto(null); onProjeto(projeto, porId.get(atual)?.name ?? 'Projeto', lista, resumo) }} />}
 
       {subpastas.length === 0 && visiveis.length === 0 && (
         <p className="text-sm text-gray-400">{atual ? 'Pasta vazia. Arraste desenhos pra cá.' : 'Nenhum desenho salvo ainda. O que você abrir acima fica guardado aqui.'}</p>

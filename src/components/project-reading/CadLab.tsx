@@ -80,6 +80,7 @@ import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6
 import { CadShareButton } from './CadShareButton'
 import { CadApresentacaoEditor, type ApresState } from './CadApresentacaoEditor'
 import { ctxDePapel } from '@/lib/project-reading/cad-raster'
+import { juntarPdfs, juntarApresentacoes, somarItens } from '@/lib/project-reading/cad-projeto'
 import { CadGaleria } from './CadGaleria'
 import { CadEquipe } from './CadEquipe'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
@@ -942,14 +943,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const lista = fo.legendaCorte ? collectItems(m, recortarEdits(edRef.current, m, fo.area), m.unitToMeters) : items
     return fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
   }
-  async function montarPdf(): Promise<Uint8Array | null> {
-    const m = modelRef.current, area = plotRef.current.area
+  async function montarPdf(opt: { areaReserva?: [number, number, number, number]; semResumo?: boolean } = {}): Promise<Uint8Array | null> {
+    const m = modelRef.current, area = plotRef.current.area ?? opt.areaReserva
     if (!m || !area) return null
     const logo = await fetch('/cad/carimbo-logo.png').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
     // desenha com uma vista própria e devolve a vista da tela em seguida (tudo síncrono)
     const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
     return buildPlotPdf({
-      info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
+      info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
         const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
@@ -1023,11 +1024,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const apresCaminhos = useRef(new Map<string, string>()) // data URL → caminho no Storage
   async function abrirApresentacao() {
     setTool('select')
-    const base: ApresState = { titulo: drawing?.name ?? 'Projeto', cliente: plot.proprietario, endereco: plot.endereco }
-    if (!drawing?.id) { setApres(base); return }
+    setApres(await carregarApresentacao(drawing?.id, { titulo: drawing?.name ?? 'Projeto', cliente: plot.proprietario, endereco: plot.endereco }))
+  }
+  async function carregarApresentacao(id: string | null | undefined, base: ApresState): Promise<ApresState> {
+    if (!id) return base
     try {
-      const r = await getCadApresentacao(drawing.id)
-      if (!r.config) { setApres(base); return }
+      const r = await getCadApresentacao(id)
+      if (!r.config) return base
       const cfg = r.config, urls = r.urls ?? {}
       const baixa = async (path: string) => {
         const u = urls[path]; if (!u) return null
@@ -1041,8 +1044,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
       // imagem que não baixar continua com o caminho salvo, pra não se perder no próximo salvamento
       const paginas = await Promise.all((cfg.paginas ?? []).map(async p => ({ ...p, blocos: await Promise.all(p.blocos.map(async b => (b.tipo === 'imagem' ? { ...b, img: (await baixa(b.img)) ?? b.img } : b))) })))
-      setApres({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
-    } catch { setApres(base) }
+      return ({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
+    } catch { return base }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
     const did = drawing?.id
@@ -1069,7 +1072,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return !r.error
     } catch { return false }
   }
-  async function montarApresentacao(a: ApresState, ambs: AmbienteApres[]): Promise<Uint8Array> {
+  async function montarApresentacao(a: ApresState, ambs: AmbienteApres[], paginaInicial?: number): Promise<Uint8Array> {
     if (!modelRef.current) throw new Error('sem desenho')
     {
       const { logoAzul, logoBranca, fontes, fotoFinal } = await (apresAssets.current ??= (async () => {
@@ -1113,6 +1116,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       let bytes: Uint8Array
       try {
         bytes = await buildApresentacao({
+          paginaInicial,
           info: { ...plotRef.current, data: a.data ?? plotRef.current.data, proprietario: a.cliente, endereco: a.endereco, cores: 'ajustadas' }, titulo: a.titulo, ambientes: ambs, extras: a.paginas, logoAzul, logoBranca, fontes, fotoFinal, foto: fotoComoJpeg,
           imagemDoPlano: async (v, w, h, luz) => {
             let mp = imgsPlano.current.get(edRef.current); if (!mp) { mp = new Map(); imgsPlano.current.set(edRef.current, mp) }
@@ -1141,6 +1145,67 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     if (!manterAberto) { setPlotUi(false); setAviso('PDF gerado — está nos seus downloads.') }
   }
+  // ── projeto (pasta): abre cada desenho, gera com o que ele já tem e junta tudo ──
+  const [projetoBusy, setProjetoBusy] = useState<string | null>(null)
+  const atuais = useRef({ montarPdf, montarApresentacao, dadosApresentacao, carregarApresentacao, items })
+  atuais.current = { montarPdf, montarApresentacao, dadosApresentacao, carregarApresentacao, items }
+  const espera = (ms: number) => new Promise(ok => setTimeout(ok, ms))
+  async function abrirPraGerar(d: { id: string; nome: string }) {
+    await flushSave() // o desenho anterior pode ter algo pendente
+    await openSaved(d.id)
+    for (let i = 0; i < 100 && !(drawingRef.current?.id === d.id && modelRef.current); i++) await espera(100)
+    if (drawingRef.current?.id !== d.id || !modelRef.current) throw new Error(`não consegui abrir "${d.nome}"`)
+    await espera(600) // a tela precisa assentar antes de desenhar as páginas
+    return modelRef.current
+  }
+  async function gerarProjeto(tipo: 'pdf' | 'apresentacao', pasta: string, lista: { id: string; nome: string; soma: boolean }[], resumo: boolean) {
+    let erro: string | null = null
+    try {
+      let bytes: Uint8Array
+      const passo = (i: number) => setProjetoBusy(`Gerando ${i + 1} de ${lista.length}: ${lista[i].nome}`)
+      if (tipo === 'pdf') {
+        const partes: Uint8Array[] = [], somar: { nome: string; itens: typeof items }[] = []
+        let cab = plotPadrao()
+        for (let i = 0; i < lista.length; i++) {
+          passo(i)
+          const m = await abrirPraGerar(lista[i]), r = computeRegions(m)[0]
+          if (!i) cab = plotRef.current
+          const pdf = await atuais.current.montarPdf({ areaReserva: r ? [r.x0, r.y0, r.x1, r.y1] : undefined, semResumo: resumo })
+          if (!pdf) throw new Error(`"${lista[i].nome}" não tem nada pra imprimir`)
+          partes.push(pdf)
+          if (lista[i].soma) somar.push({ nome: lista[i].nome, itens: atuais.current.items })
+        }
+        bytes = await juntarPdfs(partes, resumo ? { info: { ...cab, pavimento: pasta }, itens: somarItens(somar) } : undefined)
+      } else {
+        let cliente = '', endereco = ''
+        bytes = await juntarApresentacoes(lista.length, async (i, paginaInicial) => {
+          passo(i)
+          const d = lista[i], m = await abrirPraGerar(d)
+          if (!i) { cliente = plotRef.current.proprietario; endereco = plotRef.current.endereco }
+          const salvo = await atuais.current.carregarApresentacao(d.id, { titulo: pasta, cliente, endereco })
+          const a = { ...salvo, titulo: pasta, cliente: salvo.cliente || cliente, endereco: salvo.endereco || endereco }
+          let ambs = atuais.current.dadosApresentacao(a)
+          if (!ambs.length) { // desenho sem ambiente marcado (vista, corte): entra inteiro, numa página
+            const r = computeRegions(m)[0], ocs: { key: string; x: number; y: number }[] = []
+            const todos = collectItems(m, edRef.current, m.unitToMeters, ocs).filter(it => !a.ocultos?.includes(it.key))
+            const num = new Map(todos.map((it, k) => [it.key, k + 1]))
+            if (r) ambs = [{ nome: d.nome, areaM2: 0, caixa: [r.x0, r.y0, r.x1, r.y1], luz: true, produtos: todos.map(it => ({ item: it, qtd: it.qty, metros: it.meters })), marcas: ocs.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })) }]
+          }
+          return atuais.current.montarApresentacao(a, ambs, paginaInicial)
+        })
+      }
+      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
+      const link = document.createElement('a'); link.href = url; link.download = `${pasta} - ${tipo === 'pdf' ? 'projeto' : 'apresentacao'}.pdf`; link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    } catch (e: any) {
+      erro = `Não gerei o arquivo da pasta: ${e?.message ?? 'falha'}`
+    }
+    // volta pra lista (sem o closeDrawing, que perguntaria sobre desenho não salvo)
+    await flushSave(); loadSeq.current++; resetEditor(); setLoading(false); setUrlDrawing(null); refreshDrawings()
+    setProjetoBusy(null)
+    if (erro) setError(erro)
+  }
+
   // ── Ambientes ────────────────────────────────────────────────────────────
   const CORES_AMB = ['#34d399', '#60a5fa', '#f472b6', '#fbbf24', '#a78bfa', '#fb923c']
   function finishRoom(points: number[][] = draft) {
@@ -3849,7 +3914,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </div>
           )}
           {equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
-            <CadGaleria drawings={drawings} folders={pastas} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
+            <CadGaleria drawings={drawings} folders={pastas} onProjeto={gerarProjeto} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
               refresh={refreshDrawings} onError={setError} />
           )}
         </section>
@@ -3858,6 +3923,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       {model && apres && (
         <CadApresentacaoEditor dataPadrao={plot.data} apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
           onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
+      )}
+
+      {projetoBusy && (
+        <div className="fixed inset-0 z-[80] bg-white/95 flex flex-col items-center justify-center gap-2">
+          <p className="text-sm font-semibold text-navy">{projetoBusy}</p>
+          <p className="text-xs text-gray-500">Não feche esta aba. O download começa quando terminar.</p>
+        </div>
       )}
 
       {model && plotUi && (

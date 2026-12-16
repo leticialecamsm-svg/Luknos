@@ -46,6 +46,8 @@ export const ENTRELINHA = 1.35
 
 export interface ApresentacaoInput {
   extras?: PaginaExtra[]
+  /** Número da capa (quando as páginas vão ser juntadas às de outro desenho). */
+  paginaInicial?: number
   info: PlotInfo
   titulo: string
   ambientes: AmbienteApres[]
@@ -159,7 +161,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     imgs.set(url, im); return im
   }
 
-  let nPag = 1
+  let nPag = p.paginaInicial ?? 1
   // cabeçalho do sistema: logo à esquerda; selo dourado + título azul à direita; filete azul
   const novaPagina = (selo: string, titulo: string, sub = '') => {
     const page = doc.addPage([W, H]); nPag++
