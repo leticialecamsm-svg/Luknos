@@ -4143,10 +4143,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {specModal && (() => {
                 const familia = specModal.block ? groupOfName.get(specModal.block.name)?.key ?? specModal.block.name : null
                 const jaTem = familia ? items.filter(i => i.kind === 'bloco' && i.block === specModal.block!.name) : []
+                // fita/perfil tem o efeito de luz: o modal abre pros lados, em colunas, em vez de virar uma tira comprida
+                const comLuz = !!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita')))
                 return (
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                    <form className="w-96 max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default" onSubmit={e => { e.preventDefault(); confirmSpec() }}>
+                    <form className={cn(comLuz ? 'w-full max-w-5xl' : 'w-96', 'max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default')} onSubmit={e => { e.preventDefault(); confirmSpec() }}>
                       <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Tag className="w-4 h-4 text-brand-500" /> Especificações — {specModal.title}</p>
+                      <div className={comLuz ? 'grid gap-4 items-start md:grid-cols-[17rem_minmax(0,1fr)]' : ''}>
+                      <div className="space-y-3 min-w-0">
                       {jaTem.length > 0 && (
                         <div>
                           <p className="text-[11px] text-gray-500 mb-1">Já no projeto (clique pra continuar somando no mesmo item):</p>
@@ -4170,12 +4174,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                             <select value={specModal.fita.volt} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, volt: Number(e.target.value) } })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white"><option value={12}>12 V</option><option value={24}>24 V</option></select></label>
                         </div>
                       )}
-                      {!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita'))) && (
-                        <LuzLinearFields perfil={specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
-                      )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">Cor no desenho <input type="color" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
                         {specModal.showPower && <label className="flex items-center gap-1"><input type="checkbox" checked={!specModal.form.color} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.checked ? '' : '#ff69b4' } })} /> cores originais do bloco</label>}
+                      </div>
+                      </div>
+                      {!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && (x.kind === 'perfil' || x.kind === 'fita'))) && (
+                        <LuzLinearFields largo perfil={specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} id={specModal.keys.join(',')} ll={specModal.form.luzLin} onChange={luzLin => setSpecModal({ ...specModal, form: { ...specModal.form, luzLin } })} />
+                      )}
                       </div>
                       <div className="flex gap-2">
                         <button type="submit" className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2">{specModal.block ? 'Colocar na planta' : 'Salvar'}</button>

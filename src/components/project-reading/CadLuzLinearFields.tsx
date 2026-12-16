@@ -8,7 +8,7 @@ import { IES_FITA } from '@/lib/project-reading/cad-ies-fabricantes'
 const num = (v: string, d = 0) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? d : n }
 
 /** Efeito de luz de fita/perfil (aplicação, fluxo, IES, lado). `wm` = W/m da fita, só pra sugerir o fluxo. */
-export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false }: { perfil?: boolean; id: string | number; ll: LuzLinear | undefined; onChange: (v: LuzLinear | undefined) => void; wm?: number }) {
+export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false, largo = false }: { largo?: boolean; perfil?: boolean; id: string | number; ll: LuzLinear | undefined; onChange: (v: LuzLinear | undefined) => void; wm?: number }) {
   const ef = ll && ll.lmm > 0 ? efeitoLinear(ll) : null
   const inp = (rotulo: string, chave: keyof LuzLinear, valor: number | undefined, ph: string) => (
     <label key={`${id}:${chave}:${valor}`} className="flex flex-col text-[10px] text-gray-500">{rotulo}
@@ -18,7 +18,7 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false }:
     </label>
   )
   return (
-                      <div className="border border-amber-200 bg-amber-50/50 rounded-lg p-2 space-y-1.5">
+                      <div className={`border border-amber-200 bg-amber-50/50 rounded-lg p-2 min-w-0 ${largo ? 'md:columns-2 md:gap-3 [&>*]:mb-1.5 [&>*]:break-inside-avoid' : 'space-y-1.5'}`}>
                         <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
                         <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, umLado: ll?.umLado, inclinado: ll?.inclinado, vista: ll?.vista, nicho: ll?.nicho, aplic: a } : undefined) }}
                           className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
