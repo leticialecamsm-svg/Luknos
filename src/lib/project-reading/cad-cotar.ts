@@ -40,3 +40,33 @@ export function tirarCotasDosPerfis(e: Edits, unitToMeters: number): Edits {
   const p = perfis(e)
   return { ...e, dims: e.dims.filter(d => !p.some(s => cotaDoPerfil(d, s, unitToMeters))) }
 }
+
+/**
+ * Redimensiona uma cota pelo valor digitado (em metros): a primeira ponta fica e
+ * a segunda anda na mesma direção. Se a cota é de um perfil, o perfil muda junto.
+ */
+export function redimensionarCota(e: Edits, id: number, metros: number, unitToMeters: number): { ed: Edits; perfil: boolean } {
+  const d = e.dims.find(x => x.id === id)
+  if (!d || !(metros > 0)) return { ed: e, perfil: false }
+  const L = Math.hypot(d.bx - d.ax, d.by - d.ay)
+  if (!L) return { ed: e, perfil: false }
+  const novo = metros / unitToMeters
+  const s = e.shapes.find(x => cotaDoPerfil(d, x, unitToMeters))
+  if (!s) {
+    const dims = e.dims.map(x => (x.id === id ? { ...x, bx: d.ax + ((d.bx - d.ax) / L) * novo, by: d.ay + ((d.by - d.ay) / L) * novo } : x))
+    return { ed: { ...e, dims }, perfil: false }
+  }
+  const [x0, y0, x1, y1] = s.pts
+  const fixaInicio = Math.hypot(d.ax - x0, d.ay - y0) <= Math.hypot(d.ax - x1, d.ay - y1)
+  const [fx, fy, mx, my] = fixaInicio ? [x0, y0, x1, y1] : [x1, y1, x0, y0]
+  const lp = Math.hypot(mx - fx, my - fy) || 1, nx = fx + ((mx - fx) / lp) * novo, ny = fy + ((my - fy) / lp) * novo
+  const pts = fixaInicio ? [fx, fy, nx, ny] : [nx, ny, fx, fy]
+  return {
+    perfil: true,
+    ed: {
+      ...e,
+      shapes: e.shapes.map(x => (x.id === s.id ? { ...x, pts, metros: undefined } : x)),
+      dims: e.dims.map(x => (x.id === id ? { ...x, ax: fx, ay: fy, bx: nx, by: ny, off: x.off } : x)),
+    },
+  }
+}

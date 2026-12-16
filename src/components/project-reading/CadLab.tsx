@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, ChevronsUpDown, CornerDownRight, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, ChevronsUpDown, CornerDownRight, Files, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -31,7 +31,7 @@ import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type 
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
-import { cotarPerfis, tirarCotasDosPerfis, todosCotados } from '@/lib/project-reading/cad-cotar'
+import { cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -87,10 +87,10 @@ import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getC
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
-const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
+const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
 const mul6 = (p: M6, q: M6): M6 => [
@@ -214,6 +214,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [centroA, setCentroA] = useState<Seg | null>(null)
   const [filletA, setFilletA] = useState<TracoFillet | null>(null)
   const [filletR, setFilletR] = useState('0')
+  const [copias, setCopias] = useState('1') // ferramenta copiar: quantas cópias por clique
+  const [cotaEdit, setCotaEdit] = useState<null | { id: number; value: string }>(null) // tamanho digitado na cota
   const [segHover, setSegHover] = useState<Seg | null>(null)
   // distribuir luz: pontos clicados e parâmetros
   const [verLuz, setVerLuz] = useState(true)
@@ -345,7 +347,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -1351,6 +1353,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(r.ed); setSel(r.keys)
   }
   function actDuplicate() { actCopy(); actPaste() }
+  /** Repetir cópia (COPY do AutoCAD): o 1º clique é o ponto base; cada clique seguinte coloca mais uma (ou N em linha). */
+  function copiarEmSerie(p: number[]) {
+    const keys = selRef.current
+    if (!draft.length) { setDraft([p]); return }
+    const dx = p[0] - draft[0][0], dy = p[1] - draft[0][1]
+    if (!dx && !dy) return
+    const n = Math.min(100, Math.max(1, Math.round(num(copias, 1)) || 1))
+    const origem = edRef.current
+    let acc = origem
+    for (let i = 1; i <= n; i++) acc = cloneItems(origem, keys, [1, 0, 0, 1, dx * i, dy * i], acc).ed
+    commit(acc) // a seleção continua no original, pra seguir copiando
+    setAviso(`${n} cópia(s) colocada(s). Clique pra mais, Esc termina.`)
+  }
+  function confirmarCota(cancel = false) {
+    const c = cotaEdit; if (!c) return
+    setCotaEdit(null)
+    const m = modelRef.current
+    if (cancel || !m) return
+    const v = num(c.value.replace(/m\s*$/i, ''), NaN)
+    const d = edRef.current.dims.find(x => x.id === c.id)
+    if (!d || !(v > 0) || Math.abs(v - dimGeom(d).len * m.unitToMeters) < 0.005) return
+    const r = redimensionarCota(edRef.current, c.id, v, m.unitToMeters)
+    commit(r.ed)
+    setAviso(r.perfil ? 'Cota e perfil redimensionados.' : 'Cota redimensionada.')
+  }
   function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill'>>) {
     const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
     const cids = new Set(patch.stroke ? selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))) : [])
@@ -2526,6 +2553,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
     if (printing) return
+    if (tool === 'select' && sel.length === 1 && sel[0][0] === 'd') { // alças nas pontas da cota
+      const d = ed.dims.find(x => 'd' + x.id === sel[0])
+      if (d) for (const [x, y] of [[d.ax, d.ay], [d.bx, d.by]]) { const [a, b] = toScreen(x, y, w, h); ctx.fillStyle = '#3b82f6'; ctx.fillRect(a - 4, b - 4, 8, 8) }
+    }
+    if (tool === 'copiar' && draft.length && cursor && sel.length) { // onde as cópias vão cair
+      const bb = unionBox(ed, sel)
+      if (bb) {
+        const p = mirar(cursor.x, cursor.y, shift).p, dx = p[0] - draft[0][0], dy = p[1] - draft[0][1]
+        const n = Math.min(100, Math.max(1, Math.round(num(copias, 1)) || 1))
+        ctx.strokeStyle = '#4ade80'; ctx.lineWidth = 1; ctx.setLineDash([5, 4])
+        for (let i = 1; i <= n; i++) { const [a, b] = toScreen(bb[0] + dx * i, bb[3] + dy * i, w, h), [c, d] = toScreen(bb[2] + dx * i, bb[1] + dy * i, w, h); ctx.strokeRect(a, b, c - a, d - b) }
+        const [a, b] = toScreen(draft[0][0], draft[0][1], w, h), [c, d] = toScreen(p[0], p[1], w, h)
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
+      }
+    }
     if (plotUi && plot.area) { // área escolhida pra plotagem
       const [a, b] = toScreen(plot.area[0], plot.area[3], w, h), [c, d] = toScreen(plot.area[2], plot.area[1], w, h)
       ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2; ctx.setLineDash([8, 5]); ctx.strokeRect(a, b, c - a, d - b); ctx.setLineDash([])
@@ -2776,6 +2818,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (k >= 0) { setSel(['s' + s.id]); gesture.current = { type: 'trilhoItem', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: k, moved: false }; return }
       }
     }
+    if (selRef.current.length === 1 && selRef.current[0][0] === 'd') { // pontas da cota selecionada
+      const d = edRef.current.dims.find(x => 'd' + x.id === selRef.current[0]), tol = 8 / view.current.scale
+      const k = d ? [[d.ax, d.ay], [d.bx, d.by]].findIndex(([x, y]) => Math.abs(x - wx) <= tol && Math.abs(y - wy) <= tol) : -1
+      if (d && k >= 0) { gesture.current = { type: 'dimponta', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: d.id, grip: k, moved: false }; return }
+    }
     if (selRef.current.length === 1) { // alça do perfil/fita selecionado tem prioridade
       const s = edRef.current.shapes.find(x => 's' + x.id === selRef.current[0])
       if (s && (isTape(s) || isRoom(s) || s.kind === 'trilho')) {
@@ -2883,6 +2930,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }) })
       return
     }
+    if (g?.type === 'dimponta' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      const d = g.base.dims.find(x => x.id === g.dim)!, snap = findSnap(wx, wy, new Set(['d' + d.id]))
+      let [tx, ty] = snap ? [snap.x, snap.y] : [wx, wy]
+      if (!snap && !e.shiftKey) { // sem ímã, a ponta corre na direção da própria cota
+        const [ox, oy] = g.grip === 0 ? [d.bx, d.by] : [d.ax, d.ay]
+        const gm = dimGeom(d), ux = gm.ny, uy = -gm.nx, t = (tx - ox) * ux + (ty - oy) * uy
+        tx = ox + ux * t; ty = oy + uy * t
+      }
+      setHover(snap)
+      setEd({ ...g.base, dims: g.base.dims.map(x => (x.id !== d.id ? x : g.grip === 0 ? { ...x, ax: tx, ay: ty } : { ...x, bx: tx, by: ty })) })
+      return
+    }
     if (g?.type === 'dimdrag' && g.base) {
       g.moved = true
       const d = g.base.dims.find(d => d.id === g.dim)!
@@ -2906,7 +2967,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -3028,6 +3089,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
     }
+    if (tool === 'copiar') {
+      if (!selRef.current.length) { const hit = hitTest(...toWorld(cx, cy, cw, ch)); if (hit) setSel([hit]); return }
+      copiarEmSerie(p); return
+    }
     if (tool === 'fillet') { const { px, py, w, h } = pos(e); filetar(...toWorld(px, py, w, h)); return }
     if (tool === 'aparar') { const { px, py, w, h } = pos(e); aparar(...toWorld(px, py, w, h), e.shiftKey); return }
     if (tool === 'offset') { const { px, py, w, h } = pos(e); offset(...toWorld(px, py, w, h)); return }
@@ -3126,6 +3191,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (tool === 'fita') { finishFita(); return }
     if (tool === 'trilho') { finishTrilho(); return }
     if (tool === 'ambiente') { finishRoom(); return }
+    if (tool === 'copiar') return
     if (tool !== 'select') { setDraft([]); return }
     const { px, py, w, h } = pos(e)
     const hit = hitTest(...toWorld(px, py, w, h))
@@ -3133,6 +3199,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setSel([hit]); setTimeout(() => document.getElementById('attr-0')?.focus(), 60); return
     }
     if (!hit) return
+    if (hit[0] === 'd' && modelRef.current) { // duplo clique na cota: digitar o tamanho
+      const d = edRef.current.dims.find(x => 'd' + x.id === hit)
+      if (d) { setSel([hit]); setCotaEdit({ id: d.id, value: (dimGeom(d).len * modelRef.current.unitToMeters).toFixed(2).replace('.', ',') }) }
+      return
+    }
     const room = edRef.current.shapes.find(x => 's' + x.id === hit && isRoom(x))
     if (room) { setSel([hit]); renameRoom(room); return }
     if (hit[0] === 'c' || (hit[0] === 's' && edRef.current.shapes.some(x => 's' + x.id === hit && (isTape(x) || x.kind === 'fonte')))) { setSel([hit]); openSpecs([hit]); return }
@@ -3394,6 +3465,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'x') setTool('aparar')
       else if (k === 'o') setTool('offset')
       else if (k === 'u') setTool('fillet')
+      else if (k === 'y') setTool('copiar')
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -3654,6 +3726,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
+              <TB id="copiar" icon={<Files className="w-3.5 h-3.5" />} label="Repetir cópia" k="Y" />
               <TB id="fillet" icon={<CornerDownRight className="w-3.5 h-3.5" />} label="Fillet (completar canto)" k="U" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
@@ -3717,6 +3790,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
               onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
+              {cotaEdit && (() => {
+                const d = ed.dims.find(x => x.id === cotaEdit.id); if (!d) return null
+                const el = wrapRef.current, g = dimGeom(d)
+                const [sx, sy] = toScreen((g.p1[0] + g.p2[0]) / 2, (g.p1[1] + g.p2[1]) / 2, el?.clientWidth ?? 0, el?.clientHeight ?? 0)
+                return (
+                  <div style={{ position: 'absolute', left: sx - 50, top: sy - 14 }} className="z-10 flex items-center gap-1 bg-white rounded border border-amber-400 shadow-lg px-1.5 py-1" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                    <input autoFocus value={cotaEdit.value} onFocus={e => e.target.select()} onChange={e => setCotaEdit({ id: d.id, value: e.target.value })} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') confirmarCota(); else if (e.key === 'Escape') confirmarCota(true) }} onBlur={() => confirmarCota()} className="w-16 text-xs text-gray-800 outline-none" />
+                    <span className="text-xs text-gray-500">m</span>
+                  </div>
+                )
+              })()}
               {textEdit && (() => {
                 const el = wrapRef.current
                 const [sx, sy] = toScreen(textEdit.x, textEdit.y, el?.clientWidth ?? 0, el?.clientHeight ?? 0)
@@ -3775,6 +3859,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'copiar' && (<span className="flex items-center gap-1.5">Repetir cópia:
+                    {!sel.length ? 'clique no item que vai copiar' : draft.length ? 'clique onde a cópia vai (Esc termina)' : 'clique no ponto base'} · quantas por clique
+                    <input value={copias} onChange={e => setCopias(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-10 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /></span>)}
                   {tool === 'fillet' && (<span className="flex items-center gap-1.5">Fillet: raio
                     <input value={filletR} onChange={e => setFilletR(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-14 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /> m ·
                     {filletA ? 'agora clique na SEGUNDA linha, no lado que fica' : 'clique na PRIMEIRA linha, no lado que fica'}</span>)}
