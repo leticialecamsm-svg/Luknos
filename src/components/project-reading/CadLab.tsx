@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, ChevronsUpDown, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, ChevronsUpDown, CornerDownRight, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -14,6 +14,7 @@ import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-c
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
+import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -85,7 +86,8 @@ import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
+type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho']
@@ -210,6 +212,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [plotPag, setPlotPag] = useState(1) // página que a prévia abre
   // centerline: primeira linha escolhida e a linha sob o cursor
   const [centroA, setCentroA] = useState<Seg | null>(null)
+  const [filletA, setFilletA] = useState<TracoFillet | null>(null)
+  const [filletR, setFilletR] = useState('0')
   const [segHover, setSegHover] = useState<Seg | null>(null)
   // distribuir luz: pontos clicados e parâmetros
   const [verLuz, setVerLuz] = useState(true)
@@ -757,6 +761,61 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setOffsetAlvo(null)
   }
   useEffect(() => { setOffsetAlvo(null) }, [tool])
+
+  // ── Fillet (completar canto) ─────────────────────────────────────────────
+  function tracoEm(wx: number, wy: number): TracoFillet | null {
+    let bd = 8 / view.current.scale, achado = null as TracoFillet | null
+    cadaTraco((q, alvo, k) => {
+      if (!alvo) return
+      const d = distSeg(wx, wy, q[0], q[1], q[2], q[3]); if (d < bd) { bd = d; achado = { q: [...q] as Seg4, alvo, k, clique: [wx, wy] } }
+    })
+    return achado
+  }
+  function filetar(wx: number, wy: number) {
+    const m = modelRef.current; if (!m) return
+    const b = tracoEm(wx, wy)
+    if (!b) { setAviso('Clique em cima da linha.'); return }
+    const a = filletA
+    if (!a) { setFilletA(b); setAviso(null); return }
+    const raio = num(filletR, 0) / m.unitToMeters
+    const f = fillet(a.q, a.clique, b.q, b.clique, raio > 0 ? raio : 0)
+    if (!f) { setAviso(raio > 0 ? 'Não coube: diminua o raio ou escolha linhas que não sejam paralelas.' : 'Essas linhas são paralelas: escolha duas que se cruzem.'); setFilletA(null); return }
+    let e1: Edits = edRef.current
+    let cor = '#e5e7eb', ok = true
+    const corDe = (t: TracoFillet) => {
+      if (t.alvo.t === 's') return e1.shapes.find(x => x.id === (t.alvo as { id: number }).id)?.stroke ?? cor
+      const i = m.objs[t.alvo.obj].s0 + t.k
+      return (m.segCol[i] ? m.palette[m.segCol[i]] : m.layers[m.segLayer[i]].color) || cor
+    }
+    const aplicar = (t: TracoFillet, aj: Ajuste) => {
+      cor = corDe(t)
+      if (t.alvo.t === 's') { // linha ou retângulo desenhado aqui
+        const id = t.alvo.id, sh = e1.shapes.find(x => x.id === id)
+        if (!sh) { ok = false; return }
+        const pts = sh.kind === 'rect' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.pts
+        const [p, resto] = ajustarPolilinha(pts, t.k, aj)
+        const shapes = e1.shapes.map(x => (x.id === id ? { ...x, kind: 'line' as const, pts: p, fill: null } : x))
+        if (resto) shapes.push({ ...sh, id: e1.next, kind: 'line', pts: resto, fill: null })
+        e1 = { ...e1, shapes, next: resto ? e1.next + 1 : e1.next }
+      } else if (t.alvo.t === 'o') { // linha do arquivo: some o traço antigo e entra o ajustado
+        const i = m.objs[t.alvo.obj].s0 + t.k
+        e1 = { ...e1, cut: [...(e1.cut ?? []), i], shapes: [...e1.shapes, { id: e1.next, kind: 'line', stroke: cor, fill: null, pts: [...aj.seg] }], next: e1.next + 1 }
+      } else { // cópia: o traço dela não muda, só ganha o complemento até o canto
+        const p = aj.ponta * 2
+        e1 = { ...e1, shapes: [...e1.shapes, { id: e1.next, kind: 'line', stroke: cor, fill: null, pts: [t.q[p], t.q[p + 1], aj.seg[p], aj.seg[p + 1]] }], next: e1.next + 1 }
+      }
+    }
+    const mesmaLinha = a.alvo.t === 's' && b.alvo.t === 's' && a.alvo.id === b.alvo.id
+    if (mesmaLinha && a.k === b.k) { setAviso('Clique em duas linhas diferentes.'); return }
+    // na mesma polilinha, ajusta primeiro o trecho do fim pra não mudar a contagem do outro
+    const pares: [TracoFillet, Ajuste][] = [[a, f.a], [b, f.b]]
+    if (mesmaLinha && a.k < b.k) pares.reverse()
+    for (const [t, aj] of pares) aplicar(t, aj)
+    if (f.arco) e1 = { ...e1, shapes: [...e1.shapes, { id: e1.next, kind: 'line', stroke: cor, fill: null, pts: f.arco }], next: e1.next + 1 }
+    if (ok) commit(e1)
+    setFilletA(null); setAviso(null)
+  }
+  useEffect(() => { setFilletA(null) }, [tool, model])
 
   // ── Aparar (trim) ────────────────────────────────────────────────────────
   type Alvo = { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number } | null
@@ -2399,8 +2458,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     // centerline: linhas escolhidas em destaque
-    if (!printing && tool === 'centro') {
-      for (const [seg, color] of [[centroA, '#fbbf24'], [segHover, '#4ade80']] as const) {
+    if (!printing && (tool === 'centro' || tool === 'fillet')) {
+      for (const [seg, color] of [[tool === 'centro' ? centroA : filletA?.q ?? null, '#fbbf24'], [segHover, '#4ade80']] as const) {
         if (!seg) continue
         const [a, b] = toScreen(seg[0], seg[1], w, h), [c, d] = toScreen(seg[2], seg[3], w, h)
         ctx.strokeStyle = color; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke()
@@ -2835,7 +2894,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const ar = arrasto.current
     if (ar && e.buttons & 1 && !draft.length && Math.hypot(px - ar.px, py - ar.py) > 8) setDraft([ar.p])
     if (g?.type === 'box') { setBox({ x0: g.x, y0: g.y, x1: px, y1: py }); return }
-    setSegHover(tool === 'centro' ? pickSegment(wx, wy) : null)
+    setSegHover(tool === 'centro' ? pickSegment(wx, wy) : tool === 'fillet' ? tracoEm(wx, wy)?.q ?? null : null)
     setCursor({ x: wx, y: wy })
     setShift(e.shiftKey)
     agendarReferencia(wx, wy)
@@ -2969,6 +3028,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
     }
+    if (tool === 'fillet') { const { px, py, w, h } = pos(e); filetar(...toWorld(px, py, w, h)); return }
     if (tool === 'aparar') { const { px, py, w, h } = pos(e); aparar(...toWorld(px, py, w, h), e.shiftKey); return }
     if (tool === 'offset') { const { px, py, w, h } = pos(e); offset(...toWorld(px, py, w, h)); return }
     if (tool === 'guia') {
@@ -3333,6 +3393,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'g') setTool('guia')
       else if (k === 'x') setTool('aparar')
       else if (k === 'o') setTool('offset')
+      else if (k === 'u') setTool('fillet')
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -3593,6 +3654,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
+              <TB id="fillet" icon={<CornerDownRight className="w-3.5 h-3.5" />} label="Fillet (completar canto)" k="U" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
               <TB id="distribuir" icon={<GripHorizontal className="w-3.5 h-3.5" />} label="Distribuir luz" k="D" />
@@ -3713,6 +3775,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'fillet' && (<span className="flex items-center gap-1.5">Fillet: raio
+                    <input value={filletR} onChange={e => setFilletR(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-14 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /> m ·
+                    {filletA ? 'agora clique na SEGUNDA linha, no lado que fica' : 'clique na PRIMEIRA linha, no lado que fica'}</span>)}
                   {tool === 'aparar' && 'Aparar: clique no pedaço de linha que deve sumir. Shift+clique apaga a linha inteira. Ctrl+Z desfaz.'}
                   {tool === 'offset' && (<span className="flex items-center gap-1.5">Offset: distância
                     <input value={offsetTxt} onChange={e => setOffsetTxt(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-14 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /> m ·
