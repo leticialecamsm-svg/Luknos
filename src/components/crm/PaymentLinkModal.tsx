@@ -12,6 +12,8 @@ export function PaymentLinkModal({ defaultClient, onClose, onInsert }: { default
   const [link, setLink] = useState('')
   const [client, setClient] = useState(defaultClient)
   const [value, setValue] = useState('')
+  const [installments, setInstallments] = useState(1)
+  const [interestFree, setInterestFree] = useState(true)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose() } }
@@ -22,7 +24,7 @@ export function PaymentLinkModal({ defaultClient, onClose, onInsert }: { default
   const url = normalizePaymentLink(link)
   const cents = parseBRLToCents(value)
   const amount = typeof cents === 'number' && cents > 0 ? formatCents(cents) : null
-  const message = url && amount && client.trim() ? paymentLinkMessage({ client, amount, link: url }) : null
+  const message = url && amount && client.trim() ? paymentLinkMessage({ client, amount, link: url, installments, interestFree }) : null
   const field = 'w-full border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-300'
 
   return (
@@ -41,16 +43,29 @@ export function PaymentLinkModal({ defaultClient, onClose, onInsert }: { default
         <label className="block text-xs font-medium text-gray-600 mb-1">Link</label>
         <input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="Cole aqui o link (Cielo…)" className={field} />
         {link.trim() && !url && <p className="text-xs text-red-600 mt-1">Esse link não parece válido.</p>}
-        <div className="grid grid-cols-[1fr_9rem] gap-2 mt-3">
-          <div>
-            <label className="block text-xs font-medium text-gray-600 mb-1">Cliente</label>
-            <input value={client} onChange={(e) => setClient(e.target.value)} className={field} />
-          </div>
+        <div className="mt-3">
+          <label className="block text-xs font-medium text-gray-600 mb-1">Cliente</label>
+          <input value={client} onChange={(e) => setClient(e.target.value)} className={field} />
+        </div>
+        <div className="grid grid-cols-2 gap-2 mt-3">
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Valor</label>
             <input value={value} onChange={(e) => setValue(e.target.value)} inputMode="decimal" placeholder="306,04" className={field} />
           </div>
+          <div>
+            <label className="block text-xs font-medium text-gray-600 mb-1">Parcelas</label>
+            <select value={installments} onChange={(e) => setInstallments(Number(e.target.value))} className={field}>
+              <option value={1}>Não se aplica</option>
+              {Array.from({ length: 11 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>Até {n}x</option>)}
+            </select>
+          </div>
         </div>
+        {installments > 1 && (
+          <label className="flex items-center gap-2 mt-2 text-xs text-gray-600">
+            <input type="checkbox" checked={interestFree} onChange={(e) => setInterestFree(e.target.checked)} />
+            Sem juros
+          </label>
+        )}
         {value.trim() && !amount && <p className="text-xs text-red-600 mt-1">Valor inválido. Ex.: 306,04</p>}
         {message && (
           <div className="mt-4 rounded-xl bg-[#D9FDD3] px-3 py-2 text-[14px] text-gray-900">
