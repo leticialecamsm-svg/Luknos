@@ -33,7 +33,6 @@ const STAGE_PILLS: { id: string; label: string; color: string; sectorId: string 
   { id: 'alocacao',   label: 'Alocação de pontos',   color: '#6366f1', sectorId: 'projetos'  }, // indigo-500
   { id: 'compra',     label: 'Compra',               color: '#f97316', sectorId: 'logistica' }, // orange-500
   { id: 'expedicao',  label: 'Separação e entrega',  color: '#c2410c', sectorId: 'logistica' }, // orange-700
-  { id: 'instalacao', label: 'Instalação',           color: '#38bdf8', sectorId: 'satisfacao'}, // sky-400
   { id: 'posVenda',   label: 'Pós-venda',            color: '#0284c7', sectorId: 'satisfacao'}, // sky-600
 ]
 
@@ -43,7 +42,7 @@ const SECTORS: Sector[] = [
   { id: 'comercial',  label: 'Setor Comercial',      color: '#cba455', stageIds: ['orcamento', 'negociacao'] },
   { id: 'projetos-alocacao', label: 'Setor de Projetos', color: '#818cf8', stageIds: ['alocacao'] },
   { id: 'logistica',  label: 'Setor de Logística',  color: '#f97316', stageIds: ['compra', 'expedicao'] },
-  { id: 'satisfacao', label: 'Setor de Satisfação', color: '#38bdf8', stageIds: ['instalacao', 'posVenda'] },
+  { id: 'satisfacao', label: 'Setor de Satisfação', color: '#38bdf8', stageIds: ['posVenda'] },
 ]
 
 

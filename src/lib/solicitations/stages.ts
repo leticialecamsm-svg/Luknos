@@ -10,7 +10,6 @@ export const STAGES: { id: string; label: string }[] = [
   { id: 'alocacao', label: 'Alocação de pontos' },
   { id: 'compra', label: 'Compra' },
   { id: 'expedicao', label: 'Separação e entrega' },
-  { id: 'instalacao', label: 'Instalação' },
   { id: 'posVenda', label: 'Pós-venda' },
 ]
 
@@ -140,7 +139,7 @@ export function computeStages(s: SolicitationView, now: Date = new Date()): Stag
 
 export type NextStep = { text: string; tab: string | null }
 
-// Próximo passo (determinístico, nesta ordem): 1) visita/instalação agendada
+// Próximo passo (determinístico, nesta ordem): 1) visita agendada
 // futura mais próxima; 2) item de compra a_pedir/pedido; 3) expedição não
 // entregue; 4) "Tudo em dia". `today` = data local YYYY-MM-DD.
 export function nextStep(s: SolicitationView, today: string, fmt: (d: string) => string = d => d): NextStep {
@@ -148,10 +147,6 @@ export function nextStep(s: SolicitationView, today: string, fmt: (d: string) =>
   for (const v of s.visits) {
     const d = v.scheduled_at ? String(v.scheduled_at).slice(0, 10) : null
     if (d && d >= today && v.status !== 'done' && v.status !== 'not_needed') upcoming.push({ date: d, text: `Visita em ${fmt(d)}`, tab: 'visita' })
-  }
-  for (const i of s.installationTrackings) {
-    const d = i.scheduled_date ? String(i.scheduled_date).slice(0, 10) : null
-    if (d && d >= today && (i.status === 'agendada' || i.status === 'em_andamento')) upcoming.push({ date: d, text: `Instalação em ${fmt(d)}`, tab: 'instalacao' })
   }
   if (upcoming.length) {
     upcoming.sort((a, b) => a.date.localeCompare(b.date))

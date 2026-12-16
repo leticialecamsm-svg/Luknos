@@ -84,6 +84,7 @@ import { CrmSolicitationModal, type SolicSelection, SOLIC_STAGES } from './CrmSo
 import { MediaComposer, type ComposedFile } from './MediaComposer'
 import { StickerPicker } from './StickerPicker'
 import { ScheduleButton, ScheduledBar } from './ScheduledMessages'
+import { readDraft, writeDraft } from '@/lib/crm/drafts'
 import { PaymentLinkModal } from './PaymentLinkModal'
 import { activeMention, applyMentionsToSend, buildMentionNames, filterMembers, memberLabel, renderMentions, type GroupMember, type MentionPick } from '@/lib/crm-mentions'
 import { parseContactCard, prettyPhone } from '@/lib/crm-contact-card'
@@ -202,22 +203,6 @@ function withMyReaction(chips: ReactionChip[], emoji: string): ReactionChip[] {
 }
 
 const MSG_FIELDS = ['id', 'direction', 'sender_user_id', 'from_phone', 'message_type', 'body', 'storage_path', 'file_name', 'mime_type', 'is_system', 'created_at', 'provider_message_id', 'reply_to_provider_id', 'reply_to_preview', 'deleted_at', 'edited_at', 'is_forwarded', 'drive_file_id', 'media_size', 'media_seconds', 'thumb', 'participant_name', 'participant_jid', 'signed', 'ad_context', 'team_sender_user_id'] as const
-
-const DRAFTS_KEY = 'crm-drafts'
-function readDrafts(): Record<string, string> {
-  try { return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? '{}') ?? {} } catch { return {} }
-}
-function readDraft(convId: string): string {
-  return readDrafts()[convId] ?? ''
-}
-function writeDraft(convId: string, text: string) {
-  try {
-    const all = readDrafts()
-    if (text.trim()) all[convId] = text
-    else delete all[convId]
-    localStorage.setItem(DRAFTS_KEY, JSON.stringify(all))
-  } catch { /* sem armazenamento: segue sem rascunho */ }
-}
 
 interface SystemUser { id: string; name: string; role: string; role_label?: string; has_crm?: boolean; avatar_url?: string | null; avatar_color?: string | null }
 

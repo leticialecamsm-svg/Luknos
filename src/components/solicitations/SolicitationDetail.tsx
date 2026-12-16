@@ -46,6 +46,7 @@ import { StageLinks } from '@/components/solicitations/StageLinks'
 import { ReceiptButton } from '@/components/solicitations/ReceiptButton'
 import { Select } from '@/components/ui/Select'
 import { SupplierLogo } from '@/components/pricing/SupplierLogo'
+import { GoogleReviewCard } from '@/components/solicitations/GoogleReview'
 
 type Team = SolicitationView['team']
 type CrmMsg = SolicitationView['crmMessages'][string][number]
@@ -244,7 +245,7 @@ export function SolicitationDetail({
   primaryQuoteActivities: any[]
 }) {
   const headBg = '#ffffff'
-  const STAGE_IDS = ['visita', 'projeto', 'orcamento', 'negociacao', 'alocacao', 'compra', 'expedicao', 'instalacao', 'posVenda']
+  const STAGE_IDS = ['visita', 'projeto', 'orcamento', 'negociacao', 'alocacao', 'compra', 'expedicao', 'posVenda']
   const doneMap = Object.fromEntries(STAGE_IDS.map(id => [id, isStageDone(id, solicitation)]))
   const doneCount = Object.values(doneMap).filter(Boolean).length
   // Denominador = só etapas com pelo menos um registro (solicitation.tabs).
@@ -268,13 +269,12 @@ export function SolicitationDetail({
   const allocations = splitPlannedDone('alocacao', allocationProjects)
   const purchases = splitPlannedDone('compra', solicitation.purchaseChecklistItems)
   const shipments = splitPlannedDone('expedicao', solicitation.shipments)
-  const installs = splitPlannedDone('instalacao', solicitation.installationTrackings)
   const postSales = splitPlannedDone('posVenda', solicitation.postSaleFollowups)
 
   // ── Conteúdo da Visão Geral ─────────────────────────────────────────────
   const overviewStages = STAGE_IDS.map(id => {
-    const label = { visita: 'Visita', projeto: 'Projeto para orçamento', orcamento: 'Orçamento', negociacao: 'Negociação', alocacao: 'Alocação de pontos', compra: 'Compra', expedicao: 'Separação e entrega', instalacao: 'Instalação', posVenda: 'Pós-venda' }[id] ?? id
-    const icons: Record<string, any> = { visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, alocacao: Crosshair, compra: ShoppingCart, expedicao: Package, instalacao: Wrench, posVenda: HeartPulse }
+    const label = { visita: 'Visita', projeto: 'Projeto para orçamento', orcamento: 'Orçamento', negociacao: 'Negociação', alocacao: 'Alocação de pontos', compra: 'Compra', expedicao: 'Separação e entrega', posVenda: 'Pós-venda' }[id] ?? id
+    const icons: Record<string, any> = { visita: MapPin, projeto: Ruler, orcamento: FileText, negociacao: HandCoins, alocacao: Crosshair, compra: ShoppingCart, expedicao: Package, posVenda: HeartPulse }
     const hasRecords = !!solicitation.tabs[id as keyof typeof solicitation.tabs] || (solicitation.crmMessages?.[id]?.length ?? 0) > 0
     const isDone = doneMap[id]
     return { id, label, icon: icons[id], hasRecords, isDone }
@@ -469,27 +469,12 @@ export function SolicitationDetail({
       )),
     },
     {
-      id: 'instalacao',
-      label: label('instalacao', 'Instalação'),
-      icon: Wrench,
-      badge: solicitation.installationTrackings.length,
-      content: withResponsibles('instalacao', 'Instalação', (
-        <StagePanel
-          stage="instalacao" solicitationId={sid}
-          planned={installs.planned.map(i => <InstallationRow key={i.id} item={i} solicitationId={sid} team={team} />)}
-          done={installs.done.map(i => <InstallationRow key={i.id} item={i} solicitationId={sid} team={team} />)}
-          emptyPlanned="Nenhuma instalação planejada." emptyDone="Nenhuma instalação concluída ainda."
-          addLabel="Agendar instalação"
-          renderAddForm={close => <AddInstallationForm solicitationId={sid} onClose={close} />}
-        />
-      )),
-    },
-    {
       id: 'posVenda',
       label: label('posVenda', 'Pós-venda'),
       icon: HeartPulse,
       badge: solicitation.postSaleFollowups.length,
-      content: withResponsibles('posVenda', 'Pós-venda', (
+      content: withResponsibles('posVenda', 'Pós-venda', (<div className="space-y-4">
+        <GoogleReviewCard clientId={solicitation.clientId} clientName={solicitation.clientName ?? ''} clientPhone={solicitation.clientPhone ?? null} />
         <StagePanel
           stage="posVenda" solicitationId={sid}
           planned={postSales.planned.map(i => <PostSaleRow key={i.id} item={i} solicitationId={sid} team={team} />)}
@@ -498,7 +483,7 @@ export function SolicitationDetail({
           addLabel="Registrar contato"
           renderAddForm={close => <AddPostSaleForm solicitationId={sid} onClose={close} />}
         />
-      )),
+      </div>)),
     },
     {
       id: 'tarefas',
@@ -1018,96 +1003,6 @@ function ShipmentRow({ shipment: s, team }: { shipment: any; team: Team }) {
       )}
     </RecordRow>
     {ConfirmDialog}
-    </>
-  )
-}
-
-// ── Instalação ────────────────────────────────────────────────────────────
-
-function AddInstallationForm({ solicitationId, onClose }: { solicitationId: string; onClose: () => void }) {
-  const [team, setTeam] = useState('')
-  const [date, setDate] = useState('')
-  const [status, setStatus] = useState<'agendada' | 'em_andamento' | 'concluida' | 'com_pendencia'>('agendada')
-  const [notes, setNotes] = useState('')
-  const [pending, startTransition] = useTransition()
-  return (
-    <Card>
-      <FormHeading icon={Wrench}>Nova instalação</FormHeading>
-      <div className="space-y-2">
-        <div className="flex flex-wrap gap-2">
-          <input value={team} onChange={e => setTeam(e.target.value)} placeholder="Equipe" className="input flex-1 min-w-[160px]" />
-          <input type="date" value={date} onChange={e => setDate(e.target.value)} className="input w-auto" />
-          <Select
-            value={status}
-            onChange={v => setStatus(v as any)}
-            options={Object.entries(INSTALLATION_STATUS_LABEL).map(([k, l]) => ({ value: k, label: l, tag: INSTALLATION_STATUS_COLOR[k] }))}
-          />
-        </div>
-        <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notas (opcional)" className="input" />
-        <div className="flex gap-2 pt-1">
-          <button type="button" disabled={pending} className="btn-primary px-4 py-1.5 text-sm"
-            onClick={() => startTransition(async () => {
-              await saveInstallationTracking({ solicitationId, team, scheduledDate: date || null, status, notes: notes || null })
-              onClose()
-            })}
-          ><Plus className="w-4 h-4" /> Agendar</button>
-          <button type="button" onClick={onClose} className="btn-secondary px-4 py-1.5 text-sm">Cancelar</button>
-        </div>
-      </div>
-    </Card>
-  )
-}
-
-function InstallationRow({ item, solicitationId, team }: { item: any; solicitationId: string; team: Team }) {
-  const [editing, setEditing] = useState(false)
-  const [crew, setCrew] = useState(item.team ?? '')
-  const [date, setDate] = useState(item.scheduled_date ? String(item.scheduled_date).slice(0, 10) : '')
-  const [notes, setNotes] = useState(item.notes ?? '')
-  const [pending, startTransition] = useTransition()
-  const { confirm, ConfirmDialog } = useConfirm()
-  const color = INSTALLATION_STATUS_COLOR[item.status] ?? INSTALLATION_STATUS_COLOR.agendada
-
-  async function handleDelete() {
-    const yes = await confirm('Excluir esta instalação? Essa ação não pode ser desfeita.', 'Excluir')
-    if (!yes) return
-    startTransition(async () => { await deleteInstallationTracking(item.id, solicitationId, item.team || undefined) })
-  }
-  function save(next?: string) {
-    startTransition(async () => {
-      await saveInstallationTracking({
-        id: item.id, solicitationId,
-        team: next ? item.team : crew, scheduledDate: next ? item.scheduled_date : (date || null),
-        status: (next ?? item.status) as any, notes: next ? item.notes : (notes || null),
-      })
-      setEditing(false)
-    })
-  }
-
-  return (
-    <>
-      <RecordRow
-        accent={color.accent} icon={Wrench} title={item.team || 'Equipe a definir'} date={item.scheduled_date ?? item.created_at}
-        finished={item.status === 'concluida'}
-        meta={metaLine(team, item.created_by, 'Instalação')}
-        status={<StatusSelect value={item.status} options={INSTALLATION_STATUS_LABEL} colors={INSTALLATION_STATUS_COLOR} disabled={pending} onChange={st => save(st)} />}
-        onEdit={() => setEditing(true)} onDelete={handleDelete} pending={pending}
-      >
-        {item.notes && !editing && <div className="text-sm mt-1.5 text-gray-700">{item.notes}</div>}
-        {editing && (
-          <InlineEdit>
-            <div className="flex flex-wrap gap-2">
-              <input value={crew} onChange={e => setCrew(e.target.value)} placeholder="Equipe" className="input flex-1 min-w-[160px]" />
-              <input type="date" value={date} onChange={e => setDate(e.target.value)} className="input w-auto" />
-            </div>
-            <input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Notas (opcional)" className="input" />
-            <div className="flex gap-2">
-              <button type="button" onClick={() => save()} disabled={pending} className="btn-primary px-4 py-1.5 text-sm">Salvar</button>
-              <button type="button" onClick={() => setEditing(false)} disabled={pending} className="btn-secondary px-4 py-1.5 text-sm">Cancelar</button>
-            </div>
-          </InlineEdit>
-        )}
-      </RecordRow>
-      {ConfirmDialog}
     </>
   )
 }

@@ -89,8 +89,6 @@ export async function loadSolicitationRows(userId: string): Promise<IndexRow[]> 
     if (sh.is_completed || sh.separation_status === 'delivered') mark(done, sh.solicitation_id, 'expedicao')
   }
   for (const i of (installs.data ?? []) as any[]) {
-    put(i.solicitation_id, 'instalacao', i.id, i.created_at, i.status ?? 'agendada', i.updated_at)
-    if (i.status === 'concluida') mark(done, i.solicitation_id, 'instalacao')
   }
   for (const pv of (postSales.data ?? []) as any[]) {
     put(pv.solicitation_id, 'posVenda', pv.id, pv.created_at, pv.resolution ? 'resolvido' : 'em_aberto', pv.created_at)

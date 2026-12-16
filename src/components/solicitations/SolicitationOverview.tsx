@@ -734,6 +734,22 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
     return () => { active = false }
   }, [archQuery])
 
+  // Cadastro rápido de cliente sem sair da solicitação
+  const [newClient, setNewClient] = useState<{ name: string; phone: string } | null>(null)
+  const [clientBusy, setClientBusy] = useState(false)
+  const [clientErr, setClientErr] = useState('')
+
+  async function createClientContact() {
+    const name = newClient?.name.trim()
+    if (!name) return
+    setClientBusy(true); setClientErr('')
+    const r: any = await createContact({ name, phone: newClient?.phone.trim() || undefined, type: 'client' })
+    setClientBusy(false)
+    const c = r?.data ?? r?.duplicateOf
+    if (!c) { setClientErr(r?.error ?? 'Não foi possível criar'); return }
+    setClientId(c.id); setClientLabel(c.name); setClientQuery(''); setNewClient(null)
+  }
+
   const [archBusy, setArchBusy] = useState(false)
   const [archRenaming, setArchRenaming] = useState(false)
   const [archNewName, setArchNewName] = useState('')
@@ -848,14 +864,14 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
                 <div className="relative">
                   <input
                     value={clientOpen ? clientQuery : clientLabel}
-                    placeholder="Buscar cliente…"
+                    placeholder="Buscar ou criar cliente…"
                     className="input w-full text-xs"
                     onChange={e => { setClientQuery(e.target.value); setClientOpen(true) }}
                     onFocus={() => { setClientQuery(''); setClientOpen(true) }}
                     onBlur={() => { setTimeout(() => setClientOpen(false), 150) }}
                   />
-                  {clientOpen && clientResults.length > 0 && (
-                    <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-40 overflow-y-auto">
+                  {clientOpen && clientQuery.trim().length >= 2 && (
+                    <div className="mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                       {clientResults.map((c: any) => (
                         <button key={c.id} type="button"
                           className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50"
@@ -863,9 +879,25 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
                           {c.name}
                         </button>
                       ))}
+                      <button type="button" onMouseDown={e => e.preventDefault()}
+                        onClick={() => { setNewClient({ name: clientQuery.trim(), phone: '' }); setClientErr(''); setClientOpen(false) }}
+                        className="w-full text-left px-3 py-2 text-xs text-violet-700 font-medium hover:bg-violet-50 border-t border-gray-100">
+                        + Criar cliente “{clientQuery.trim()}”
+                      </button>
                     </div>
                   )}
                 </div>
+                {newClient && (
+                  <div className="mt-1.5 space-y-1.5 rounded-lg border border-violet-200 bg-white p-2">
+                    <input value={newClient.name} onChange={e => setNewClient({ ...newClient, name: e.target.value })} className="input w-full text-xs" placeholder="Nome do cliente" />
+                    <input value={newClient.phone} onChange={e => setNewClient({ ...newClient, phone: e.target.value })} className="input w-full text-xs" placeholder="WhatsApp com DDD (opcional)" inputMode="tel" />
+                    <div className="flex gap-1.5">
+                      <button type="button" disabled={clientBusy || !newClient.name.trim()} onClick={createClientContact} className="btn-primary px-2.5 py-1 text-xs">{clientBusy ? '…' : 'Criar cliente'}</button>
+                      <button type="button" onClick={() => setNewClient(null)} className="btn-secondary px-2.5 py-1 text-xs">Cancelar</button>
+                    </div>
+                    {clientErr && <p className="text-[11px] text-red-600">{clientErr}</p>}
+                  </div>
+                )}
               </div>
               <div className="col-span-2" ref={archRef}>
                 <label className="text-[10px] uppercase tracking-wide text-gray-400 font-semibold block mb-1">Especificador</label>
@@ -879,10 +911,10 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
                   />
                   {architectId && archQuery === '' && (
                     <button type="button" onClick={() => { setArchitectId(null); setArchitectLabel(''); setArchQuery('') }}
-                      className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-xs">✕</button>
+                      className="absolute right-2 top-2 text-gray-400 hover:text-gray-600 text-xs">✕</button>
                   )}
                   {archOpen && archQuery.trim().length >= 2 && (
-                    <div className="absolute z-20 top-full left-0 right-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                    <div className="mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                       {archResults.map((c: any) => (
                         <button key={c.id} type="button"
                           className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50"

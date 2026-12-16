@@ -33,7 +33,6 @@ export async function currentStages(admin: ReturnType<typeof createAdminClient>,
   for (const r of (purchases.data ?? []) as any[]) { mark(started, r.solicitation_id, 'compra'); purchAll.set(r.solicitation_id, (purchAll.get(r.solicitation_id) ?? true) && r.status === 'recebido') }
   purchAll.forEach((all, sid) => { if (all) mark(done, sid, 'compra') })
   for (const r of (shipments.data ?? []) as any[]) { mark(started, r.solicitation_id, 'expedicao'); if (r.is_completed || r.separation_status === 'delivered') mark(done, r.solicitation_id, 'expedicao') }
-  for (const r of (installs.data ?? []) as any[]) { mark(started, r.solicitation_id, 'instalacao'); if (r.status === 'concluida') mark(done, r.solicitation_id, 'instalacao') }
   for (const r of (posts.data ?? []) as any[]) { mark(started, r.solicitation_id, 'posVenda'); if (r.resolution) mark(done, r.solicitation_id, 'posVenda') }
   const lastLink = new Map<string, string>()
   for (const r of (links.data ?? []) as any[]) if (!lastLink.has(r.solicitation_id)) lastLink.set(r.solicitation_id, r.stage)

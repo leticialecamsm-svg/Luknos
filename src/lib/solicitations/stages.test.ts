@@ -49,7 +49,7 @@ describe('computeStages', () => {
 describe('nextStep', () => {
   it('usa a data futura mais próxima', () => {
     const s = { ...base, visits: [{ status: 'scheduled', scheduled_at: '2026-10-20' }], installationTrackings: [{ status: 'agendada', scheduled_date: '2026-10-15' }] }
-    expect(nextStep(s, '2026-10-03').tab).toBe('instalacao')
+    expect(nextStep(s, '2026-10-03').tab).toBe('visita') // instalação foi desativada
   })
   it('cai em compra e depois em tudo em dia', () => {
     expect(nextStep({ ...base, purchaseChecklistItems: [{ status: 'a_pedir' }] }, '2026-10-03').tab).toBe('compra')
