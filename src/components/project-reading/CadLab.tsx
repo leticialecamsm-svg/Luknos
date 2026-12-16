@@ -2229,8 +2229,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           else { const ld = l.lado ?? 1; n = [(-(by - ay) / L) * ld, ((bx - ax) / L) * ld] }
           if (!n) continue
           const [nx, ny] = n
+          const fundo = l.nicho ? l.nicho / u : 0 // altura informada do nicho
           if (l.vista && comLuz) { // faixa só pro lado marcado, parando na prateleira seguinte
-            const N = 16, max = 1.2 / u, fim: [number, number][] = []
+            const N = 16, max = fundo || 1.2 / u, fim: [number, number][] = []
             let maior = 0
             for (let k = 0; k <= N; k++) {
               const t = 0.005 + (k / N) * 0.99, x = ax + (bx - ax) * t, y = ay + (by - ay) * t
@@ -2242,6 +2243,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             ctx.fillStyle = g; ctx.beginPath()
             ;[[ax, ay] as [number, number], ...fim, [bx, by] as [number, number]].forEach(([x, y], k) => { const [X, Y] = toScreen(x, y, w, h); if (k) ctx.lineTo(X, Y); else ctx.moveTo(X, Y) })
             ctx.closePath(); ctx.fill()
+            const e = l.nicho && i === 0 ? efeitoDe(efetiva(l, s.kind === 'perfil')).pico : 0
+            if (e > 0) {
+              const [tx, ty] = toScreen((ax + bx) / 2 + nx * maior * 0.8, (ay + by) / 2 + ny * maior * 0.8, w, h)
+              ctx.fillStyle = printing ? '#a16207' : '#fde047'; ctx.font = `${Math.round(10 * (printing ? 0.6 : 1))}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(`${Math.round(e)} lx`, tx, ty); ctx.textAlign = 'start'
+            }
           }
           ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = 1.2 * ui
           const qtd = Math.max(1, Math.round((L * u) / 0.5))
@@ -3650,7 +3656,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const q = pontoEm(s.pts, it.f)
         if (dentroP(q.x, q.y)) pontos.push({ x: q.x * u, y: q.y * u, luz: l, watts: par(sp?.power), aim: aimDoItem(it, q), ref: { tipo: 'trilho', id: s.id, k }, vizinho: doVizinho(q.x, q.y) })
       }
-      if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && !s.spec.luzLin.vista && s.spec.luzLin.lmm > 0) {
+      if ((s.kind === 'perfil' || s.kind === 'fita') && s.spec?.luzLin && !s.spec.luzLin.vista && !s.spec.luzLin.nicho && s.spec.luzLin.lmm > 0) {
         for (let i = 0; i + 3 < s.pts.length; i += 2) {
           const mxp = (s.pts[i] + s.pts[i + 2]) / 2, myp = (s.pts[i + 1] + s.pts[i + 3]) / 2
           const comp = Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]) || 1

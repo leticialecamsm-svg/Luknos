@@ -26,6 +26,7 @@ export interface LuzLinear {
   iesCompr?: number // comprimento do modelo medido no IES, m (1 por padrão)
   difusor?: number // perfil com difusor: fração do fluxo da fita que sai (0–1; padrão 0,8)
   inclinado?: number // perfil 45°: graus que o facho tomba pro lado `lado`
+  nicho?: number // altura do nicho/prateleira: da fita até a superfície iluminada, m
   vista?: 'baixo' | 'cima' | 'esquerda' | 'direita' // o desenho é uma vista/corte: a luz só vai pra esse lado
   umLado?: boolean // encostada na parede: a luz só vai pro lado do ambiente (a parede rebate a outra metade)
 }
@@ -75,14 +76,17 @@ const REFLEXO_PAREDE = 0.5
 export function luxLinear(l: LuzLinear, x: number): number {
   const p = l.plano ?? 0, pd = l.pd, alt = l.alt ?? 2.1
   if (l.umLado && x < 0 && l.aplic !== 'sanca' && l.aplic !== 'dilatacao') return 0 // atrás da parede
-  if (l.inclinado && (l.aplic === 'teto' || l.aplic === 'marc-baixo')) return tombada(l.lmm, (l.aplic === 'teto' ? pd : alt) - p, x, l.inclinado)
+  const noNicho = !!l.nicho && (l.aplic === 'teto' || l.aplic === 'marc-baixo') // lux na superfície do nicho, não no piso
+  if (l.inclinado && (l.aplic === 'teto' || l.aplic === 'marc-baixo')) return tombada(l.lmm, noNicho ? l.nicho! : (l.aplic === 'teto' ? pd : alt) - p, x, l.inclinado)
+  if (noNicho) return (l.ies ? diretaIes(cortePorMetro(l)!, l.nicho!, x) : direta(l.lmm, l.nicho!, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
   switch (l.aplic) {
     // encostada na parede: a parede devolve parte da luz que iria pro outro lado
     case 'teto': return (l.ies ? diretaIes(cortePorMetro(l)!, pd - p, x) : direta(l.lmm, pd - p, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
     case 'marc-baixo': return (l.ies ? diretaIes(cortePorMetro(l)!, alt - p, x) : direta(l.lmm, alt - p, x)) * (l.umLado ? 1 + REFLEXO_PAREDE : 1)
     case 'marc-cima': { const d = Math.max(0.1, pd - alt); return l.umLado ? faixa(0.5, l.lmm, pd - p, 2 * d, 0, x) : faixa(0.55, l.lmm, pd - p, 3 * d, -1.5 * d, x) } // espalha pros dois lados
-    case 'sanca': return faixa(0.5, l.lmm, pd - p, 1.2, 0, x)
-    case 'dilatacao': return faixa(0.45, l.lmm, (pd - p) * 0.45, 0.8, 0, x)
+    // perfil 45° joga a luz mais pra frente: a faixa refletida fica mais larga e sai mais dela (estimativa)
+    case 'sanca': return l.inclinado ? faixa(0.55, l.lmm, pd - p, 1.6, 0.15, x) : faixa(0.5, l.lmm, pd - p, 1.2, 0, x)
+    case 'dilatacao': return l.inclinado ? faixa(0.55, l.lmm, (pd - p) * 0.45, 1.1, 0.1, x) : faixa(0.45, l.lmm, (pd - p) * 0.45, 0.8, 0, x)
   }
 }
 
