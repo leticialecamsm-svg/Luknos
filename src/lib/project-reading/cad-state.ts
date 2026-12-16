@@ -24,7 +24,7 @@ export interface Shape {
   w?: number // espessura do perfil / largura da fonte (unidades do desenho)
   tapeColor?: string // cor da fita dentro do perfil
   wm?: number; volt?: number // fita: potência por metro e tensão
-  facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
+  facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; forca?: number /* facho em corte: potência da fita, W/m (9,6 se vazio) */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
   metros?: number // fita/perfil: metragem informada à mão (quando o desenho não mostra tudo)
   link?: number // fonte: id da fita/perfil que ela alimenta
   uniao?: number // perfis/fitas unidos: id do primeiro; a fita é uma só e a fonte liga nele

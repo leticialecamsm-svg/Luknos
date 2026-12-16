@@ -2215,7 +2215,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           if (comLuz) { // lava o nicho: cada raio vai até a parede ou prateleira que encontrar
             const leque = lequeNoNicho(x, y, Math.atan2(ey - y, ex - x), (Math.PI * 2) / 3, tracos(), 0.03 / u, 3 / u)
             const [mx, my] = toScreen(x + leque.maior, y, w, h), alc = Math.max(1, Math.abs(mx - cx))
-            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, alc); g.addColorStop(0, 'rgba(250,204,21,0.7)'); g.addColorStop(0.5, 'rgba(250,204,21,0.32)'); g.addColorStop(1, 'rgba(250,204,21,0.1)')
+            // fita mais forte: mais brilho e a luz chega mais longe antes de apagar
+            const k = Math.max(0.25, Math.min(1.4, Math.sqrt((s.forca ?? 9.6) / 9.6))), cor = (a: number) => `rgba(250,204,21,${Math.min(0.95, a).toFixed(3)})`
+            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, alc); g.addColorStop(0, cor(0.7 * k)); g.addColorStop(0.5, cor(0.32 * k * k)); g.addColorStop(1, cor(0.1 * k * k))
             ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy)
             for (const [px, py] of leque.pontas) { const [X, Y] = toScreen(px, py, w, h); ctx.lineTo(X, Y) }
             ctx.closePath(); ctx.fill()
@@ -4281,6 +4283,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 </div>
               </section>
             )}
+
+            {(() => { // facho em corte selecionado: força da fita
+              const fs = ed.shapes.filter(x => x.facho45 && sel.includes('s' + x.id))
+              if (!fs.length) return null
+              const atual = fs[0].forca ?? 9.6, todos = ed.shapes.filter(x => x.facho45)
+              const por = (forca: number, ids = new Set(fs.map(x => x.id))) => commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, forca } : x)) })
+              return (
+                <section className="border border-amber-200 rounded-xl bg-amber-50/50 p-3 space-y-2">
+                  <p className="text-xs font-bold text-amber-800 uppercase">{fs.length === 1 ? 'Facho 45°' : `${fs.length} fachos 45°`} · intensidade</p>
+                  <div className="flex gap-1">
+                    {([['Fraca', 4.8], ['Média', 9.6], ['Forte', 14.4]] as const).map(([n, v]) => (
+                      <button key={n} onClick={() => por(v)} className={cn('flex-1 text-xs rounded-lg border py-1.5', atual === v ? 'bg-brand-600 text-white border-brand-600' : 'bg-white border-gray-300 text-gray-700')}>{n}<span className="block text-[10px] opacity-70">{String(v).replace('.', ',')} W/m</span></button>
+                    ))}
+                  </div>
+                  <label className="block text-[11px] text-gray-600">Potência da fita: {String(atual).replace('.', ',')} W/m
+                    <input key={fs[0].id + ':' + atual} type="range" min={2} max={20} step={0.4} defaultValue={atual} onPointerUp={e => por(Number((e.target as HTMLInputElement).value))} onKeyUp={e => por(Number((e.target as HTMLInputElement).value))} className="w-full" /></label>
+                  {todos.length > fs.length && <button onClick={() => por(atual, new Set(todos.map(x => x.id)))} className="text-[11px] text-amber-800 underline">usar essa intensidade em todos os {todos.length} fachos</button>}
+                </section>
+              )
+            })()}
 
             {(() => { // driver selecionado: guardar dentro de uma luminária
               const d = sel.length === 1 ? ed.shapes.find(x => 's' + x.id === sel[0] && x.kind === 'fonte') : undefined
