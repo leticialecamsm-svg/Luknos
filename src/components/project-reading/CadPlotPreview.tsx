@@ -51,14 +51,16 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
   const nIt = nItensFolhas[ativa] ?? nItens
   /** Muda as opções só da folha aberta (a primeira fica nos campos de sempre, as outras em `extras`). */
   const setFolha = (p: Partial<Folha>) => setPlot(v => {
-    if (ativa === 0) return { ...v, ...p }
-    return { ...v, extras: (v.extras ?? []).map((x, i) => (i === ativa - 1 ? { ...x, ...p } : x)) }
+    // grava as outras páginas já resolvidas, pra mexer numa não mudar as demais
+    const extras = folhasDe(v).slice(1)
+    if (ativa === 0) return { ...v, ...p, extras }
+    return { ...v, extras: extras.map((x, i) => (i === ativa - 1 ? { ...x, ...p } : x)) }
   })
   const infoF = fo ? infoDaFolha(plot, fo) : plot
   const L = fo ? plotLayout(infoF, nIt, fo.area, unitToMeters) : null
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
-  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho, notaFontes(plot)].join('|')
+  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho, ...folhasDe(plot).map(x => notaFontes(infoDaFolha(plot, x)))].join('|')
   const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos, plot.semFontes, plot.semCotas, plot.legendaCorte, plot.extras])
   const textosAntes = useRef(textos)
   useEffect(() => {
@@ -124,9 +126,9 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
   // quanto a planta cresceria virada de lado (só faz sentido com escala livre)
   const ganho = L && fo && !plot.escala ? plotLayout({ ...infoF, giro: ((giro + 90) % 360) as Giro }, nIt, fo.area, unitToMeters).ptPorUnidade / L.ptPorUnidade : 1
   // quanto a planta cresceria com a legenda no outro lugar
-  const outraPos = plot.legendaPos === 'lado' ? 'baixo' : 'lado'
-  const ganhoLegenda = L && fo && !plot.escala && plot.legenda && nIt ? plotLayout({ ...infoF, legendaPos: outraPos }, nIt, fo.area, unitToMeters).ptPorUnidade / L.ptPorUnidade : 1
-  const porLegenda = (legendaPos: 'baixo' | 'lado') => setPlot(v => ({ ...v, legendaPos, zoom: 1, desloc: [0, 0], extras: (v.extras ?? []).map(x => ({ ...x, zoom: 1, desloc: [0, 0] })) }))
+  const outraPos = infoF.legendaPos === 'lado' ? 'baixo' : 'lado'
+  const ganhoLegenda = L && fo && !plot.escala && infoF.legenda && nIt ? plotLayout({ ...infoF, legendaPos: outraPos }, nIt, fo.area, unitToMeters).ptPorUnidade / L.ptPorUnidade : 1
+  const porLegenda = (legendaPos: 'baixo' | 'lado') => setFolha({ legendaPos, zoom: 1, desloc: [0, 0] })
   function soltar() {
     if (!arrasto || !canvasRef.current || !L) return
     if (!arrasto.dx && !arrasto.dy) { setArrasto(null); return }
@@ -198,7 +200,6 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
               <button onClick={() => set({ zoom: 1, desloc: [0, 0] })} className="flex-1 text-[11px] border border-gray-200 rounded py-1 text-gray-600">Ajustar e centralizar</button>
               <button onClick={() => onMarcar(naPlanta ? ativa : undefined)} className="flex-1 text-[11px] border border-brand-400 text-brand-600 rounded py-1">Marcar outra área</button>
             </div>
-            {nF > 1 && <p className="text-[11px] font-semibold text-navy">Página {ativa + 1} de {nF}</p>}
             {L && <p className={cn('text-[11px]', L.cabe ? 'text-gray-500' : 'text-red-600')}>Escala {L.rotuloEscala}{!L.cabe && ' — não cabe inteira: use uma folha maior ou outra escala'}{zoom > 1.001 && !plot.escala && ' — o que passar do quadro é cortado'}</p>}
           </div>
         )}
@@ -208,6 +209,32 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
             <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!fo.semFontes} onChange={e => setFolha({ semFontes: e.target.checked })} /> Sem as fontes</label>
             <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!fo.semCotas} onChange={e => setFolha({ semCotas: e.target.checked })} /> Sem as cotas</label>
             <label className="flex items-start gap-1.5 text-xs text-gray-600"><input type="checkbox" className="mt-0.5" checked={!!fo.legendaCorte} onChange={e => setFolha({ legendaCorte: e.target.checked })} /> <span>Legenda só com o que está neste recorte <span className="text-gray-400">({nIt} {nIt === 1 ? 'item' : 'itens'})</span></span></label>
+        {temFontes && (
+          <label className="block text-[11px] text-gray-500">Aviso das fontes (desta folha)
+            <textarea rows={2} value={notaFontes(infoF)} onChange={e => setFolha({ notaFontes: { ...infoF.notaFontes, [plot.pavimento]: e.target.value } })} onKeyDown={e => e.stopPropagation()} className={`${input} resize-none`} />
+            {notaFontes(infoF) !== NOTA_FONTES && <button type="button" onClick={() => { const n = { ...infoF.notaFontes }; delete n[plot.pavimento]; setFolha({ notaFontes: n }) }} className="text-brand-600 underline">voltar ao padrão</button>}
+          </label>
+        )}
+        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!infoF.luz} onChange={e => setFolha({ luz: e.target.checked })} /> Facho de luz das luminárias</label>
+        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!infoF.rotulos} onChange={e => setFolha({ rotulos: e.target.checked })} /> Nome e potência ao lado de cada luminária</label>
+        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={infoF.legenda} onChange={e => setFolha({ legenda: e.target.checked })} /> Legenda na prancha ({nIt} {nIt === 1 ? 'item' : 'itens'})</label>
+        {infoF.legenda && nIt > 0 && (
+          <div className="pl-5 space-y-1">
+            <div className="flex rounded-lg border border-gray-200 overflow-hidden text-[11px]">
+              {([['baixo', 'Embaixo'], ['lado', 'Lado direito']] as const).map(([v, nome]) => (
+                <button key={v} onClick={() => porLegenda(v)} className={cn('flex-1 py-1', (infoF.legendaPos ?? 'baixo') === v ? 'bg-brand-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50')}>{nome}</button>
+              ))}
+            </div>
+            {ganhoLegenda > 1.1 && <button onClick={() => porLegenda(outraPos)} className="w-full text-[11px] bg-amber-50 text-amber-700 rounded px-2 py-1 text-left">Com a legenda {outraPos === 'lado' ? 'ao lado' : 'embaixo'}, a planta fica {Math.round((ganhoLegenda - 1) * 100)}% maior. <u>Mudar</u></button>}
+          </div>
+        )}
+        {temAmbientes && <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={infoF.ambientes} onChange={e => setFolha({ ambientes: e.target.checked })} /> Escrever nome e área dos ambientes</label>}
+          <label className="block text-[11px] text-gray-500">Cores no papel
+            <select value={infoF.cores} onChange={e => setFolha({ cores: e.target.value as Cores })} className={input}>
+              <option value="ajustadas">Ajustadas pro papel (claras escurecem)</option>
+              <option value="originais">Originais da tela</option>
+              <option value="pb">Preto e branco</option>
+            </select></label>
             <div className="flex flex-col gap-1 pt-0.5">
               <button onClick={() => { setPlot(v => ({ ...v, extras: [...(v.extras ?? []), { ...fo, semFontes: true, semCotas: true }] })); setPagina(nF + 1) }} className="text-[11px] border border-gray-200 rounded py-1 text-gray-700 hover:bg-gray-50">+ Página igual a esta, sem fontes e sem cotas</button>
               <button onClick={() => onMarcar('nova')} className="text-[11px] border border-brand-400 text-brand-600 rounded py-1 hover:bg-brand-50">+ Página de outro recorte da planta</button>
@@ -215,36 +242,11 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
             </div>
           </div>
         )}
+        <p className="text-[11px] font-semibold text-navy pt-1">Vale pra todas as páginas</p>
         <div className="grid grid-cols-2 gap-2">
           <label className="text-[11px] text-gray-500">Folha<select value={plot.papel} onChange={e => set({ papel: e.target.value as Papel })} className={input}>{Object.keys(PAPEIS).map(p => <option key={p}>{p}</option>)}</select></label>
           <label className="text-[11px] text-gray-500">Escala<select value={plot.escala} onChange={e => set({ escala: Number(e.target.value) })} className={input}>{ESCALAS.map(v => <option key={v} value={v}>{v ? `1/${v}` : 'Ajustar à folha'}</option>)}</select></label>
-          <label className="col-span-2 text-[11px] text-gray-500">Cores no papel
-            <select value={plot.cores} onChange={e => set({ cores: e.target.value as Cores })} className={input}>
-              <option value="ajustadas">Ajustadas pro papel (claras escurecem)</option>
-              <option value="originais">Originais da tela</option>
-              <option value="pb">Preto e branco</option>
-            </select></label>
         </div>
-        {temFontes && (
-          <label className="block text-[11px] text-gray-500">Aviso das fontes (desta folha)
-            <textarea rows={2} value={notaFontes(plot)} onChange={e => set({ notaFontes: { ...plot.notaFontes, [plot.pavimento]: e.target.value } })} onKeyDown={e => e.stopPropagation()} className={`${input} resize-none`} />
-            {notaFontes(plot) !== NOTA_FONTES && <button type="button" onClick={() => { const n = { ...plot.notaFontes }; delete n[plot.pavimento]; set({ notaFontes: n }) }} className="text-brand-600 underline">voltar ao padrão</button>}
-          </label>
-        )}
-        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.luz} onChange={e => set({ luz: e.target.checked })} /> Facho de luz das luminárias</label>
-        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!plot.rotulos} onChange={e => set({ rotulos: e.target.checked })} /> Nome e potência ao lado de cada luminária</label>
-        <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={plot.legenda} onChange={e => set({ legenda: e.target.checked })} /> Legenda na prancha ({nItens} {nItens === 1 ? 'item' : 'itens'})</label>
-        {plot.legenda && nItens > 0 && (
-          <div className="pl-5 space-y-1">
-            <div className="flex rounded-lg border border-gray-200 overflow-hidden text-[11px]">
-              {([['baixo', 'Embaixo'], ['lado', 'Lado direito']] as const).map(([v, nome]) => (
-                <button key={v} onClick={() => porLegenda(v)} className={cn('flex-1 py-1', (plot.legendaPos ?? 'baixo') === v ? 'bg-brand-600 text-white font-medium' : 'text-gray-600 hover:bg-gray-50')}>{nome}</button>
-              ))}
-            </div>
-            {ganhoLegenda > 1.1 && <button onClick={() => porLegenda(outraPos)} className="w-full text-[11px] bg-amber-50 text-amber-700 rounded px-2 py-1 text-left">Com a legenda {outraPos === 'lado' ? 'ao lado' : 'embaixo'}, a planta fica {Math.round((ganhoLegenda - 1) * 100)}% maior. <u>Mudar</u></button>}
-          </div>
-        )}
-        {temAmbientes && <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={plot.ambientes} onChange={e => set({ ambientes: e.target.checked })} /> Escrever nome e área dos ambientes</label>}
         <label className={cn('flex items-start gap-1.5 text-xs rounded-lg border p-2 cursor-pointer', plot.resumo ? 'border-brand-400 bg-brand-50 text-navy' : 'border-gray-200 text-gray-600', !nItens && 'opacity-50')}>
           <input type="checkbox" className="mt-0.5" disabled={!nItens} checked={!!plot.resumo} onChange={e => { set({ resumo: e.target.checked }); setPagina(e.target.checked ? nF + 1 : 1) }} />
           <span><b className="block">Incluir resumo para o orçamentista</b>Página extra com quantidades por ambiente e total geral{!nItens && ' (adicione itens ao projeto)'}</span>

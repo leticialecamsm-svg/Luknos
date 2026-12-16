@@ -947,7 +947,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       info: plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
-        plotOverride.current = { semFontes: !!folha.semFontes, semCotas: !!folha.semCotas }
+        const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
+        plotOverride.current = { semFontes: !!semFontes, semCotas: !!semCotas, legenda, ambientes, luz: comLuz, rotulos, cores }
         try { comVista(v, () => paint({ ctx, w, h, giro })) } finally { plotOverride.current = null }
       },
       drawSymbol: (ctx, item, x, y, w, h) => comVista({ cx: 0, cy: 0, scale: 1 }, () => paint({ ctx, w: 0, h: 0, symbol: { item, x, y, w, h } })),

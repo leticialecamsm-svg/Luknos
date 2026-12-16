@@ -49,3 +49,14 @@ describe('PDF com várias páginas', () => {
     expect(vistas[2].area).toEqual([20, 0, 30, 8])
   })
 })
+
+describe('opções por página', () => {
+  it('cada página tem a sua legenda, facho e cores; o que não definir vem da primeira', () => {
+    const area = [0, 0, 1, 1] as [number, number, number, number]
+    const info = { ...plotPadrao(), area, legenda: true, semFontes: true, cores: 'pb' as const, extras: [{ area, legenda: false }, { area }] }
+    const [a, b, c] = folhasDe(info)
+    expect([a.legenda, b.legenda, c.legenda]).toEqual([true, false, true])
+    expect(infoDaFolha(info, b)).toMatchObject({ legenda: false, cores: 'pb' })
+    expect([b.semFontes, c.semFontes]).toEqual([false, false])
+  })
+})

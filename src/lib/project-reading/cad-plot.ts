@@ -31,21 +31,30 @@ export interface PlotInfo {
   notaFontes?: Record<string, string> // onde alocar as fontes, por folha (pavimento); sem texto = padrão
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
-/** Uma folha da planta no PDF: um recorte da planta com suas próprias opções. */
-export interface Folha {
+/** Opções que cada página do PDF decide por conta própria. */
+const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes'] as const
+type OpcoesPagina = Partial<Pick<PlotInfo, (typeof POR_PAGINA)[number]>>
+/** Uma página da planta no PDF: um recorte com suas próprias opções. */
+export interface Folha extends OpcoesPagina {
   area: [number, number, number, number]
   zoom?: number; desloc?: [number, number]; giro?: Giro
-  semFontes?: boolean // não desenha as fontes (nem o fio até a fita) e tira da legenda
-  semCotas?: boolean // não desenha nenhuma cota
-  legendaCorte?: boolean // a legenda só traz o que está dentro do recorte
 }
-/** As folhas do PDF: a primeira usa os campos de sempre; as outras ficam em `extras`. */
-export function folhasDe(info: Pick<PlotInfo, 'area' | 'zoom' | 'desloc' | 'giro' | 'semFontes' | 'semCotas' | 'legendaCorte' | 'extras'>): Folha[] {
+const opcoes = (o: OpcoesPagina): OpcoesPagina => Object.fromEntries(POR_PAGINA.filter(k => o[k] !== undefined).map(k => [k, o[k]]))
+/**
+ * As páginas do PDF, já com todas as opções resolvidas: a primeira usa os campos
+ * de sempre; as outras ficam em `extras` (o que não definirem vem da primeira).
+ */
+export function folhasDe(info: PlotInfo): Folha[] {
   if (!info.area) return []
-  return [{ area: info.area, zoom: info.zoom, desloc: info.desloc, giro: info.giro, semFontes: info.semFontes, semCotas: info.semCotas, legendaCorte: info.legendaCorte }, ...(info.extras ?? [])]
+  const base = opcoes(info)
+  return [
+    { ...base, area: info.area, zoom: info.zoom, desloc: info.desloc, giro: info.giro },
+    // semFontes/semCotas/legendaCorte nunca são herdados: são a "cara" de cada página
+    ...(info.extras ?? []).map(x => ({ ...base, semFontes: false, semCotas: false, legendaCorte: false, ...x })),
+  ]
 }
-/** O PlotInfo "enxergando" só esta folha (área, tamanho, posição e giro dela). */
-export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
+/** O PlotInfo "enxergando" só esta página (área, posição e opções dela). */
+export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, ...opcoes(f), area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
 export type Cores = 'ajustadas' | 'originais' | 'pb'
 export type Giro = 0 | 90 | 180 | 270
 export const NOTA_FONTES = 'Alocar fontes nas respectivas luminárias'
