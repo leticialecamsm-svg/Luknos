@@ -1,6 +1,7 @@
 // Legenda de um recorte da planta: só o que está dentro da área marcada.
 import type { CadModel } from './cad'
 import type { Edits } from './cad-state'
+import { coresDasFontes } from './cad-fontes'
 import { midOfPath } from './cad-rooms'
 
 type Area = [number, number, number, number]
@@ -25,5 +26,7 @@ export function recortarEdits(e: Edits, model: CadModel, area: Area): Edits {
     if (s.kind === 'fonte') return dentro(s.pts[0], s.pts[1]) || (s.link !== undefined && mantidos.has(s.link))
     return true
   })
-  return { ...e, cp, shapes }
+  // a cor do driver depende de todos os modelos do desenho: grava antes de recortar
+  const cores = coresDasFontes(e.shapes)
+  return { ...e, cp, shapes: shapes.map(s => (s.kind === 'fonte' ? { ...s, cor: cores.get(s.id) } : s)) }
 }

@@ -2,6 +2,7 @@
 // desenho), agrupados por variação, e o desenho da tabela de legenda.
 import type { CadModel } from './cad'
 import type { Edits, Shape, Spec, ProdutoLigado } from './cad-state'
+import { coresDasFontes } from './cad-fontes'
 import { tapeMeters } from './cad-tape'
 import { roomAt, midOfPath } from './cad-rooms'
 import { pontoEm, comprimento, TRILHO_NOME } from './cad-trilho'
@@ -62,6 +63,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
     const parte = (cur.porAmbiente[grupo] ??= { qty: 0, meters: 0 })
     parte.qty++; parte.meters += meters
   }
+  const cores = coresDasFontes(ed.shapes)
   for (const c of ed.cp) {
     const o = model.objs[c.src]
     if (!o || o.kind !== 'LIB') continue
@@ -95,7 +97,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
       // fonte guardada fora dos ambientes conta no ambiente da fita que ela alimenta
       const fita = ed.shapes.find(x => x.id === s.link)
       const onde: [number, number] = fita && !roomAt(ed.shapes, s.pts[0], s.pts[1]) ? midOfPath(fita.pts) : [s.pts[0], s.pts[1]]
-      add({ kind: 'fonte', name: sp?.name || 'Fonte', mounting: sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: s.stroke, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
+      add({ kind: 'fonte', name: sp?.name || 'Driver', mounting: sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: cores.get(s.id)!, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
     }
   }
   rooms.forEach((set, key) => { map.get(key)!.rooms = Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).join(', ') })

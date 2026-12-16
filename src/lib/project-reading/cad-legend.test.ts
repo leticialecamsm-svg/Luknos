@@ -53,7 +53,7 @@ suite('descrição na legenda', () => {
   })
   it('mostra potência e tensão junto do nome da fonte, sem repetir', () => {
     const fonte = collectItems(model, ed, 1).find(i => i.kind === 'fonte')!
-    expect(describe(fonte)).toBe('Fonte 48w 12v')
+    expect(describe(fonte)).toBe('Driver 48w 12v')
     expect(describe({ ...fonte, name: 'Fonte 48W' })).toBe('Fonte 48W 12v')
     expect(describe({ ...fonte, name: 'Fonte 148w' })).toBe('Fonte 148w 48w 12v')
   })

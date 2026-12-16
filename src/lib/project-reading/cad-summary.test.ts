@@ -29,7 +29,7 @@ describe('resumo para o orçamentista', () => {
     expect(r.ambientes.map(a => a.titulo)).toEqual(['Cozinha', 'Sala', SEM_AMBIENTE])
     const de = (t: string) => r.ambientes.find(a => a.titulo === t)!.linhas.map(l => `${l.qtd} ${l.un} ${l.descricao}`)
     expect(de('Cozinha')).toEqual(['1 un Spot PAR20'])
-    expect(de('Sala')).toEqual(['2 un Spot PAR20', '3,00 m Perfil Slim', '1 un Fonte 48w 12v'])
+    expect(de('Sala')).toEqual(['2 un Spot PAR20', '3,00 m Perfil Slim', '1 un Driver 48w 12v'])
     expect(de(SEM_AMBIENTE)).toEqual(['1 un Spot PAR20'])
     expect(r.total.linhas[0]).toMatchObject({ qtd: '4', un: 'un' })
     expect(r.total.linhas[1].detalhe).toBe('Fita COB 9,6: 3,00 m · 1 peça')

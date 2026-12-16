@@ -15,6 +15,7 @@ import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-readi
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
+import { coresDasFontes, padronizarFontes, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -156,7 +157,7 @@ function textPoly(s: Shape): number[] {
 }
 // retângulo da fonte (centrado no ponto)
 function fontePoly(s: Shape): number[] {
-  const hw = (s.w ?? 0.4) / 2, hh = hw * 0.5, [x, y] = s.pts
+  const hw = (s.w ?? 0.26) / 2, hh = hw * 0.68, [x, y] = s.pts
   return [x - hw, y - hh, x + hw, y - hh, x + hw, y + hh, x - hw, y + hh]
 }
 const polyOf = (s: Shape) => (s.kind === 'perfil' ? perfilPoly(s) : s.kind === 'fonte' ? fontePoly(s) : null)
@@ -603,8 +604,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const r = dimensionarFonte(unidos ? metrosDoGrupo(shapes, tape, u2m) : tapeMeters(medida, u2m), wm, m.watts || undefined)
       const antigas = shapes.filter(x => x.kind === 'fonte' && x.link === m.id)
       shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id))
-      // legível no zoom atual, sem passar de 90 cm (senão toma conta da folha impressa)
-      const w = Math.min(0.9 / u2m, Math.max(0.4 / u2m, 90 / view.current.scale))
+      const w = DRIVER_LARGURA / u2m
       const abaixo = tape.pts[1] - (tape.w ?? 0) / 2 - w * 0.8 // fora do perfil
       for (let i = 0; i < r.quantidade; i++) {
         const old = antigas[i]
@@ -1665,7 +1665,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     lastSaved.current = JSON.stringify(serializeState(m, edits, vis, libDefs.current, info))
     asLoaded.current = { ed: edits, vis, plot: info }
     needFit.current = true
-    setEd(edits); setLayerVis(vis); setModel(m)
+    setEd(padronizarFontes(edits, m.unitToMeters)); setLayerVis(vis); setModel(m)
   }
 
   // PDF vetorial (plotado do AutoCAD/Revit) vira DXF aqui mesmo e abre como desenho normal
@@ -1980,8 +1980,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       ctx.strokeStyle = it.color; ctx.lineWidth = 1.5
       if (it.kind === 'perfil') { ctx.globalAlpha = 0.5; ctx.fillStyle = it.color; ctx.fillRect(a, b - th / 2, c - a, th); ctx.globalAlpha = 1 }
-      if (it.kind === 'perfil' || it.kind === 'fonte') ctx.strokeRect(a, b - th / 2, c - a, th)
-      if (it.kind !== 'fonte') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color; ctx.lineWidth = 2; ctx.setLineDash([5 * ui, 3 * ui]); ctx.beginPath(); ctx.moveTo(a + 2 * ui, b); ctx.lineTo(c - 2 * ui, b); ctx.stroke(); ctx.setLineDash([]) }
+      if (it.kind === 'fonte') { // o mesmo bloco da planta, em miniatura
+        const lw = Math.min(c - a, th * 1.5), lh = Math.max(th, lw * 0.68), x0 = (a + c - lw) / 2, y0 = b - lh / 2
+        ctx.lineWidth = 1.6; ctx.strokeRect(x0, y0, lw, lh); ctx.lineWidth = 0.6; ctx.strokeRect(x0 + lw * 0.14, y0 + lh * 0.2, lw * 0.72, lh * 0.6)
+        return
+      }
+      if (it.kind === 'perfil') ctx.strokeRect(a, b - th / 2, c - a, th)
+      { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color; ctx.lineWidth = 2; ctx.setLineDash([5 * ui, 3 * ui]); ctx.beginPath(); ctx.moveTo(a + 2 * ui, b); ctx.lineTo(c - 2 * ui, b); ctx.stroke(); ctx.setLineDash([]) }
     }
     if (print?.symbol) {
       // coordenadas da folha: com vista neutra, o "mundo" (x, −y) cai no ponto (x, y)
@@ -2392,7 +2397,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (s.kind === 'fonte') {
         if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
-        const color = on ? SEL : s.stroke
+        const color = on ? SEL : naFolha(coresDasFontes(ed.shapes).get(s.id)!)
         if (tape) { // linha de conexão fonte → fita (acompanha quando qualquer uma se move)
           const [tx, ty] = nearestNoGrupo(ed.shapes, tape, s.pts[0], s.pts[1])
           const [a, b] = toScreen(s.pts[0], s.pts[1], w, h), [c, d] = toScreen(tx, ty, w, h)
@@ -2401,11 +2406,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         }
         const q = fontePoly(s)
         const [x0, y0] = toScreen(q[0], q[5], w, h), [x1, y1] = toScreen(q[2], q[1], w, h)
-        ctx.fillStyle = bg; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
-        ctx.globalAlpha = 0.25; ctx.fillStyle = s.stroke; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.globalAlpha = 1
-        ctx.strokeStyle = color; ctx.lineWidth = on ? 2.5 : 1.5; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
-        const px = Math.min((x1 - x0) / (Math.max(8, (s.text ?? '').length) * 0.58), (y1 - y0) * 0.55)
-        if (px >= minLegivel) { ctx.fillStyle = '#ffffff'; ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.save(); ctx.translate((x0 + x1) / 2, (y0 + y1) / 2); escrever(s.text ?? '', px, 0); ctx.restore(); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+        const cor = coresDasFontes(ed.shapes).get(s.id)!, lw = x1 - x0, lh = y1 - y0
+        ctx.fillStyle = bg; ctx.fillRect(x0, y0, lw, lh)
+        // bloco padrão: moldura grossa, filete por dentro e "Driver", tudo na cor do modelo
+        const b = lw * 0.09, i = lw * 0.14
+        ctx.fillStyle = naFolha(cor)
+        ctx.fillRect(x0, y0, lw, b); ctx.fillRect(x0, y1 - b, lw, b); ctx.fillRect(x0, y0, b, lh); ctx.fillRect(x1 - b, y0, b, lh)
+        ctx.strokeStyle = naFolha(cor); ctx.lineWidth = 1; ctx.strokeRect(x0 + i, y0 + i, lw - 2 * i, lh - 2 * i)
+        if (on) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.strokeRect(x0 - 2, y0 - 2, lw + 4, lh + 4) }
+        const px = lw * 0.2
+        if (px >= minLegivel) { ctx.fillStyle = naFolha(cor); ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
         continue
       }
       if (s.kind === 'text' || s.kind === 'arrow') {
@@ -4773,7 +4783,7 @@ function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
     const m = S / 2
     if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(4, m - 5, S - 8, 10); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.strokeRect(4, m - 5, S - 8, 10) }
     if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(5, m); ctx.lineTo(S - 5, m); ctx.stroke(); ctx.setLineDash([]) }
-    if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.strokeRect(6, m - 6, S - 12, 12); ctx.fillStyle = it.color || '#22d3ee'; ctx.font = 'bold 8px sans-serif'; ctx.fillText('F', m - 2.5, m + 3) }
+    if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.lineWidth = 3; ctx.strokeRect(5, m - 8, S - 10, 16); ctx.lineWidth = 0.8; ctx.strokeRect(9, m - 4.5, S - 18, 9) }
     if (it.kind === 'trilho' || it.kind === 'peca') { const ty = it.kind === 'peca' && it.block === 'spot' ? 4 : m; ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, ty); ctx.lineTo(S - 3, ty); ctx.stroke(); ctx.lineWidth = 1 }
     if (it.kind === 'peca') {
       ctx.strokeStyle = '#111827'; ctx.lineWidth = 1
