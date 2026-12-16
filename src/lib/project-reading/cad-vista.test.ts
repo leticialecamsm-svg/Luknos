@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalPara, ateObstaculo } from './cad-vista'
+import { normalPara, ateObstaculo, medirNicho } from './cad-vista'
 import { luxLinear, type LuzLinear } from './cad-luz-linear'
 
 describe('luz em vista', () => {
@@ -30,4 +30,13 @@ describe('nicho, sanca e dilatação', () => {
   it('perfil 45° muda o resultado na sanca e na dilatação', () => {
     for (const aplic of ['sanca', 'dilatacao'] as const) expect(luxLinear({ ...base, aplic, inclinado: 45 }, 1.3)).toBeGreaterThan(luxLinear({ ...base, aplic }, 1.3))
   })
+})
+
+describe('altura do nicho medida no desenho', () => {
+  it('uma fresta na ponta não muda a altura', () => {
+    const r = medirNicho([0.4, 0.4, 0.4, 0.4, 3], 3)
+    expect(r.altura).toBeCloseTo(0.4)
+    expect(r.cortadas[4]).toBeCloseTo(0.412)
+  })
+  it('sem prateleira, não há altura', () => { expect(medirNicho([3, 3, 3], 3).altura).toBeNull() })
 })

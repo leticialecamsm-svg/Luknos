@@ -26,3 +26,13 @@ export function ateObstaculo(x: number, y: number, ux: number, uy: number, linha
   }
   return melhor
 }
+
+/**
+ * Altura do nicho debaixo (ou do lado) de um trecho: a distância "do meio" entre
+ * as amostras, pra uma fresta na ponta da prateleira não contar. As amostras
+ * que passam dela são cortadas. `altura` é null quando não há prateleira.
+ */
+export function medirNicho(distancias: number[], max: number): { altura: number | null; cortadas: number[] } {
+  const ordem = [...distancias].sort((a, b) => a - b), meio = ordem[Math.floor(ordem.length / 2)] ?? max
+  return { altura: meio < max ? meio : null, cortadas: distancias.map(d => Math.min(d, meio * 1.03)) }
+}
