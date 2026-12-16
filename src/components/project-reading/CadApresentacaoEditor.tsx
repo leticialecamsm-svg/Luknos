@@ -34,6 +34,9 @@ interface Props {
   salvar: (a: ApresState) => Promise<boolean>
   onClose: () => void
   onBaixou: () => void
+  /** Projeto de vários desenhos: em vez de baixar, entrega o PDF e passa pro próximo. */
+  rotuloBaixar?: string
+  onConfirmar?: (bytes: Uint8Array) => void
   /** Páginas já desenhadas (vale enquanto o desenho não muda); sobrevive ao fechar e abrir de novo. */
   cachePaginas: Map<string, string>
 }
@@ -49,7 +52,7 @@ function CampoAdiado({ valor, aoMudar, className, ms = 600 }: { valor: string; a
 }
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
-export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gerar, salvar, onClose, onBaixou, cachePaginas }: Props) {
+export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gerar, salvar, onClose, onBaixou, rotuloBaixar, onConfirmar, cachePaginas }: Props) {
   const [paginas, setPaginas] = useState<string[]>([])
   const [mapa, setMapa] = useState<PaginaMapa[]>([])
   const [ambs, setAmbs] = useState<AmbienteApres[]>([])
@@ -208,6 +211,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
 
   const baixar = () => {
     if (!bytesRef.current) return
+    if (onConfirmar) { const b = bytesRef.current; void salvar(apresRef.current).then(() => onConfirmar(b)); return }
     const url = URL.createObjectURL(new Blob([bytesRef.current as BlobPart], { type: 'application/pdf' }))
     const l = document.createElement('a'); l.href = url; l.download = `Apresentação - ${apres.titulo}.pdf`; l.click()
     setTimeout(() => URL.revokeObjectURL(url), 60_000); onBaixou()
@@ -291,7 +295,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           {atualizando && <p className="text-[11px] text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando…</p>}
           {erro && <p className="text-[11px] text-red-600">{erro}</p>}
           <div className="flex flex-col gap-2 pt-1">
-            <button onClick={baixar} disabled={atualizando || !bytesRef.current} className="text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">Baixar PDF</button>
+            <button onClick={baixar} disabled={atualizando || !bytesRef.current} className="text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">{rotuloBaixar ?? 'Baixar PDF'}</button>
             <button onClick={onClose} className="text-xs text-gray-500 py-1">Fechar</button>
           </div>
         </div>

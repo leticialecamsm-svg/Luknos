@@ -22,12 +22,14 @@ interface Props {
   onDownload: (bytes: Uint8Array, manterAberto?: boolean) => void
   nomeArquivo: string
   onClose: () => void
+  rotuloBaixar?: string // num projeto de vários desenhos: o botão confirma e passa pro próximo
+  semResumo?: boolean // o resumo sai uma vez só, no fim do projeto
   onMarcar: (alvo?: 'nova' | number) => void // sem alvo: refaz o recorte da primeira folha
 }
 
 const input = 'w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white'
 
-export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolhas, paginaInicial, temAmbientes, temFontes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar }: Props) {
+export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolhas, paginaInicial, temAmbientes, temFontes, conteudo, build, onDownload, nomeArquivo, onClose, onMarcar, rotuloBaixar, semResumo }: Props) {
   // anexar começa desligado a cada vez; a solicitação escolhida fica guardada no desenho
   const [anexar, setAnexar] = useState(false)
   const [envio, setEnvio] = useState<null | { pct?: number; erro?: string; feito?: Anexo }>(null)
@@ -105,7 +107,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
   async function baixar() {
     const pdf = bytes.current
     if (!pdf || enviando) return
-    const alvo = anexar ? plot.anexo : undefined
+    const alvo = anexar && !rotuloBaixar ? plot.anexo : undefined
     onDownload(pdf, !!alvo)
     if (!alvo) return
     // data e hora no nome: cada envio fica como uma versão, sem se confundir com a anterior
@@ -247,17 +249,17 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
           <label className="text-[11px] text-gray-500">Folha<select value={plot.papel} onChange={e => set({ papel: e.target.value as Papel })} className={input}>{Object.keys(PAPEIS).map(p => <option key={p}>{p}</option>)}</select></label>
           <label className="text-[11px] text-gray-500">Escala<select value={plot.escala} onChange={e => set({ escala: Number(e.target.value) })} className={input}>{ESCALAS.map(v => <option key={v} value={v}>{v ? `1/${v}` : 'Ajustar à folha'}</option>)}</select></label>
         </div>
-        <label className={cn('flex items-start gap-1.5 text-xs rounded-lg border p-2 cursor-pointer', plot.resumo ? 'border-brand-400 bg-brand-50 text-navy' : 'border-gray-200 text-gray-600', !nItens && 'opacity-50')}>
+        {!semResumo && <label className={cn('flex items-start gap-1.5 text-xs rounded-lg border p-2 cursor-pointer', plot.resumo ? 'border-brand-400 bg-brand-50 text-navy' : 'border-gray-200 text-gray-600', !nItens && 'opacity-50')}>
           <input type="checkbox" className="mt-0.5" disabled={!nItens} checked={!!plot.resumo} onChange={e => { set({ resumo: e.target.checked }); setPagina(e.target.checked ? nF + 1 : 1) }} />
           <span><b className="block">Incluir resumo para o orçamentista</b>Página extra com quantidades por ambiente e total geral{!nItens && ' (adicione itens ao projeto)'}</span>
-        </label>
+        </label>}
         {area2('Endereço da obra', 'endereco', 'Condomínio, quadra, lote, cidade')}
         {area2('Proprietário', 'proprietario', 'Nome do cliente')}
         {area2('Escritório responsável', 'escritorio', 'Escritório e telefone')}
         <div className="grid grid-cols-3 gap-2">{campo('Data', 'data')}{campo('Pavimento', 'pavimento')}{campo('Desenho', 'desenho')}</div>
-        <CadAttach ativo={anexar} setAtivo={v => { setAnexar(v); setEnvio(null) }} anexo={plot.anexo} setAnexo={a => { set({ anexo: a }); setEnvio(null) }} />
-        <button onClick={baixar} disabled={!plot.area || busy || enviando || (anexar && !plot.anexo)} className="w-full text-sm font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-50">
-          {enviando ? `Anexando... ${envio!.pct}%` : busy && plot.area ? 'Preparando...' : !anexar ? 'Baixar PDF' : plot.anexo ? `Baixar e anexar em ${nomeDaEtapa(plot.anexo.etapa)}` : 'Escolha a solicitação'}
+        {!rotuloBaixar && <CadAttach ativo={anexar} setAtivo={v => { setAnexar(v); setEnvio(null) }} anexo={plot.anexo} setAnexo={a => { set({ anexo: a }); setEnvio(null) }} />}
+        <button onClick={baixar} disabled={!plot.area || busy || enviando || (!rotuloBaixar && anexar && !plot.anexo)} className="w-full text-sm font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-50">
+          {enviando ? `Anexando... ${envio!.pct}%` : busy && plot.area ? 'Preparando...' : rotuloBaixar ? rotuloBaixar : !anexar ? 'Baixar PDF' : plot.anexo ? `Baixar e anexar em ${nomeDaEtapa(plot.anexo.etapa)}` : 'Escolha a solicitação'}
         </button>
         {envio?.erro && <p className="text-xs text-red-600 bg-red-50 rounded px-2 py-1.5">O PDF foi baixado, mas não anexou: {envio.erro} Clique no botão pra tentar de novo.</p>}
         {envio?.feito && <AvisoAnexo anexo={envio.feito} />}

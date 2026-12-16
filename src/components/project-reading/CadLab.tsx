@@ -986,6 +986,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const m = modelRef.current; if (!m) return []
     const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
+    const inteiro = inteiroRef.current, regiao = inteiro && !e0.shapes.some(isRoom) ? computeRegions(m)[0] : null
+    if (inteiro && regiao) { // vista ou corte sem ambiente marcado: o desenho todo numa página
+      const todos = lista.filter(i => !a0?.ocultos?.includes(i.key)), num = new Map(todos.map((i, k) => [i.key, k + 1]))
+      return [{
+        nome: inteiro, areaM2: 0, caixa: [regiao.x0, regiao.y0, regiao.x1, regiao.y1] as [number, number, number, number], luz: !a0?.semLuz?.includes(inteiro),
+        produtos: todos.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.qty, metros: i.meters, titulo: a0?.nomes?.[i.key] })),
+        marcas: ocs.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
+        imagem: a0?.imgAmb?.[inteiro], marcasImagem: a0?.marcasImg?.[inteiro],
+      }]
+    }
     return e0.shapes.filter(isRoom).map(r => {
       const dentro = ocs.filter(o => pointInPoly(r.pts, o.x, o.y))
       const chaves = lista.filter(i => dentro.some(o => o.key === i.key) && !a0?.ocultos?.includes(i.key))
@@ -1145,10 +1155,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     if (!manterAberto) { setPlotUi(false); setAviso('PDF gerado — está nos seus downloads.') }
   }
-  // ── projeto (pasta): abre cada desenho, gera com o que ele já tem e junta tudo ──
+  // ── projeto (pasta): abre cada desenho na prévia de sempre; ao confirmar, passa pro próximo e junta tudo ──
   const [projetoBusy, setProjetoBusy] = useState<string | null>(null)
-  const atuais = useRef({ montarPdf, montarApresentacao, dadosApresentacao, carregarApresentacao, items })
-  atuais.current = { montarPdf, montarApresentacao, dadosApresentacao, carregarApresentacao, items }
+  const [passoProj, setPassoProj] = useState<null | { tipo: 'pdf' | 'apresentacao'; i: number; total: number; nome: string; semResumo: boolean; paginaInicial: number; titulo: string }>(null)
+  const confirmaProj = useRef<((b: Uint8Array | null) => void) | null>(null)
+  const inteiroRef = useRef<string | null>(null)
+  const atuais = useRef({ carregarApresentacao, items })
+  atuais.current = { carregarApresentacao, items }
   const espera = (ms: number) => new Promise(ok => setTimeout(ok, ms))
   async function abrirPraGerar(d: { id: string; nome: string }) {
     await flushSave() // o desenho anterior pode ter algo pendente
@@ -1158,48 +1171,55 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     await espera(600) // a tela precisa assentar antes de desenhar as páginas
     return modelRef.current
   }
+  async function esperaConfirmar() {
+    const b = await new Promise<Uint8Array | null>(ok => { confirmaProj.current = ok })
+    confirmaProj.current = null
+    setPlotUi(false); setApres(null); setTool('select')
+    if (!b) throw new Error('cancelado')
+    return b
+  }
   async function gerarProjeto(tipo: 'pdf' | 'apresentacao', pasta: string, lista: { id: string; nome: string; soma: boolean }[], resumo: boolean) {
     let erro: string | null = null
     try {
       let bytes: Uint8Array
-      const passo = (i: number) => setProjetoBusy(`Gerando ${i + 1} de ${lista.length}: ${lista[i].nome}`)
+      const passo = (i: number) => { setPassoProj(null); setProjetoBusy(`Abrindo ${i + 1} de ${lista.length}: ${lista[i].nome}`) }
+      const conferir = (i: number, paginaInicial = 1) => { setPassoProj({ tipo, i, total: lista.length, nome: lista[i].nome, semResumo: resumo, paginaInicial, titulo: pasta }); setProjetoBusy(null) }
       if (tipo === 'pdf') {
         const partes: Uint8Array[] = [], somar: { nome: string; itens: typeof items }[] = []
         let cab = plotPadrao()
         for (let i = 0; i < lista.length; i++) {
           passo(i)
           const m = await abrirPraGerar(lista[i]), r = computeRegions(m)[0]
+          if (r) setPlot(p => (p.area ? p : { ...p, area: [r.x0, r.y0, r.x1, r.y1] }))
+          await espera(100)
+          marcarFolha.current = null; setPlotPag(1); setPlotUi(true); conferir(i)
+          partes.push(await esperaConfirmar())
           if (!i) cab = plotRef.current
-          const pdf = await atuais.current.montarPdf({ areaReserva: r ? [r.x0, r.y0, r.x1, r.y1] : undefined, semResumo: resumo })
-          if (!pdf) throw new Error(`"${lista[i].nome}" não tem nada pra imprimir`)
-          partes.push(pdf)
           if (lista[i].soma) somar.push({ nome: lista[i].nome, itens: atuais.current.items })
         }
+        setPassoProj(null); setProjetoBusy('Juntando as páginas…')
         bytes = await juntarPdfs(partes, resumo ? { info: { ...cab, pavimento: pasta }, itens: somarItens(somar) } : undefined)
       } else {
         let cliente = '', endereco = ''
         bytes = await juntarApresentacoes(lista.length, async (i, paginaInicial) => {
           passo(i)
-          const d = lista[i], m = await abrirPraGerar(d)
+          const d = lista[i]
+          inteiroRef.current = d.nome
+          await abrirPraGerar(d)
           if (!i) { cliente = plotRef.current.proprietario; endereco = plotRef.current.endereco }
           const salvo = await atuais.current.carregarApresentacao(d.id, { titulo: pasta, cliente, endereco })
-          const a = { ...salvo, titulo: pasta, cliente: salvo.cliente || cliente, endereco: salvo.endereco || endereco }
-          let ambs = atuais.current.dadosApresentacao(a)
-          if (!ambs.length) { // desenho sem ambiente marcado (vista, corte): entra inteiro, numa página
-            const r = computeRegions(m)[0], ocs: { key: string; x: number; y: number }[] = []
-            const todos = collectItems(m, edRef.current, m.unitToMeters, ocs).filter(it => !a.ocultos?.includes(it.key))
-            const num = new Map(todos.map((it, k) => [it.key, k + 1]))
-            if (r) ambs = [{ nome: d.nome, areaM2: 0, caixa: [r.x0, r.y0, r.x1, r.y1], luz: true, produtos: todos.map(it => ({ item: it, qtd: it.qty, metros: it.meters })), marcas: ocs.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })) }]
-          }
-          return atuais.current.montarApresentacao(a, ambs, paginaInicial)
+          setApres({ ...salvo, titulo: pasta, cliente: salvo.cliente || cliente, endereco: salvo.endereco || endereco })
+          conferir(i, paginaInicial)
+          return esperaConfirmar()
         })
       }
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
       const link = document.createElement('a'); link.href = url; link.download = `${pasta} - ${tipo === 'pdf' ? 'projeto' : 'apresentacao'}.pdf`; link.click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (e: any) {
-      erro = `Não gerei o arquivo da pasta: ${e?.message ?? 'falha'}`
+      if (e?.message !== 'cancelado') erro = `Não gerei o arquivo da pasta: ${e?.message ?? 'falha'}`
     }
+    inteiroRef.current = null; setPassoProj(null); setPlotUi(false); setApres(null)
     // volta pra lista (sem o closeDrawing, que perguntaria sobre desenho não salvo)
     await flushSave(); loadSeq.current++; resetEditor(); setLoading(false); setUrlDrawing(null); refreshDrawings()
     setProjetoBusy(null)
@@ -3921,20 +3941,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       )}
 
       {model && apres && (
-        <CadApresentacaoEditor dataPadrao={plot.data} apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={montarApresentacao} salvar={salvarApresentacao} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
-          onClose={() => setApres(null)} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
+        <CadApresentacaoEditor dataPadrao={plot.data} apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={(a, l) => montarApresentacao(a, l, passoProj?.paginaInicial)}
+          salvar={a => salvarApresentacao(passoProj && a.titulo === passoProj.titulo ? { ...a, titulo: drawing?.name ?? a.titulo } : a)}
+          rotuloBaixar={passoProj ? (passoProj.i + 1 < passoProj.total ? 'Confirmar e ir pro próximo desenho' : 'Confirmar e baixar o arquivo da pasta') : undefined} onConfirmar={passoProj ? b => confirmaProj.current?.(b) : undefined} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
+          onClose={() => { setApres(null); confirmaProj.current?.(null) }} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
+      {passoProj && !projetoBusy && (
+        <div className="fixed bottom-4 left-4 z-[90] bg-navy text-white rounded-xl shadow-xl px-4 py-2.5 text-xs flex items-center gap-3">
+          <span><b>{passoProj.tipo === 'pdf' ? 'PDF' : 'Apresentação'} da pasta · {passoProj.i + 1} de {passoProj.total}</b><br />{passoProj.nome}</span>
+          {passoProj.tipo === 'pdf' && !plotUi && <button onClick={() => { setTool('select'); setPlotUi(true) }} className="underline">voltar à prévia</button>}
+          <button onClick={() => confirmaProj.current?.(null)} className="underline opacity-80">cancelar</button>
+        </div>
+      )}
       {projetoBusy && (
         <div className="fixed inset-0 z-[80] bg-white/95 flex flex-col items-center justify-center gap-2">
           <p className="text-sm font-semibold text-navy">{projetoBusy}</p>
-          <p className="text-xs text-gray-500">Não feche esta aba. O download começa quando terminar.</p>
+          <p className="text-xs text-gray-500">Não feche esta aba.</p>
         </div>
       )}
 
       {model && plotUi && (
         <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)} temFontes={items.some(i => i.kind === 'fonte')}
-          conteudo={ed} build={montarPdf} onDownload={baixarPdf} nomeArquivo={nomeDoPdf()} onClose={() => setPlotUi(false)}
+          conteudo={ed} build={() => montarPdf({ semResumo: passoProj?.semResumo })} semResumo={passoProj?.semResumo}
+          rotuloBaixar={passoProj ? (passoProj.i + 1 < passoProj.total ? 'Confirmar e ir pro próximo desenho' : 'Confirmar e baixar o arquivo da pasta') : undefined}
+          onDownload={(b, manter) => { if (passoProj) confirmaProj.current?.(b); else baixarPdf(b, manter) }} nomeArquivo={nomeDoPdf()} onClose={() => { setPlotUi(false); confirmaProj.current?.(null) }}
           nItensFolhas={nItensFolhas} paginaInicial={plotPag}
           onMarcar={alvo => { marcarFolha.current = alvo ?? null; setPlotUi(false); setTool('plotar') }} />
       )}
