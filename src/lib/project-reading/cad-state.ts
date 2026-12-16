@@ -24,7 +24,7 @@ export interface Shape {
   w?: number // espessura do perfil / largura da fonte (unidades do desenho)
   tapeColor?: string // cor da fita dentro do perfil
   wm?: number; volt?: number // fita: potência por metro e tensão
-  cor?: string; watts?: number // fonte
+  cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
   metros?: number // fita/perfil: metragem informada à mão (quando o desenho não mostra tudo)
   link?: number // fonte: id da fita/perfil que ela alimenta
   uniao?: number // perfis/fitas unidos: id do primeiro; a fita é uma só e a fonte liga nele

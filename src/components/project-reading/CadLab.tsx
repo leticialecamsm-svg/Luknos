@@ -15,7 +15,7 @@ import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-readi
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
-import { coresDasFontes, padronizarFontes, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
+import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -88,7 +88,7 @@ import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getC
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
@@ -481,7 +481,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const made = new Set(nk.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
     const fixed = shapes.map(s => {
       if (!made.has(s.id)) return s
-      if (s.kind === 'fonte' && s.link !== undefined && remap.has(s.link)) return { ...s, link: remap.get(s.link) }
+      if (s.kind === 'fonte') {
+        const i = s.dentro === undefined ? -1 : keys.indexOf('c' + s.dentro)
+        const dentro = i >= 0 && nk[i] ? Number(nk[i].slice(1)) : undefined
+        return { ...s, dentro, w: dentro === undefined && s.dentro !== undefined ? DRIVER_LARGURA / u2m : s.w, link: s.link !== undefined && remap.has(s.link) ? remap.get(s.link) : s.link }
+      }
       // união copiada inteira continua unida entre as cópias; copiada pela metade, a cópia fica solta
       if (s.uniao !== undefined) return remap.has(s.uniao) ? { ...s, uniao: remap.get(s.uniao) } : { ...s, uniao: undefined }
       return s
@@ -1366,6 +1370,25 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (let i = 1; i <= n; i++) acc = cloneItems(origem, keys, [1, 0, 0, 1, dx * i, dy * i], acc).ed
     commit(acc) // a seleção continua no original, pra seguir copiando
     setAviso(`${n} cópia(s) colocada(s). Clique pra mais, Esc termina.`)
+  }
+  // drivers dentro de luminárias acompanham a peça (arrasto, desfazer, apagar...)
+  useEffect(() => {
+    if (!model) return
+    const r = seguirLuminarias(ed, id => bboxOf(ed, 'c' + id), model.unitToMeters)
+    if (r !== ed) setEd(r)
+  }, [ed, model]) // eslint-disable-line react-hooks/exhaustive-deps
+  const alojando = useRef<number | null>(null) // fonte esperando o clique na luminária
+  function alojarNaLuminaria(wx: number, wy: number) {
+    const id = alojando.current, e0 = edRef.current, m = modelRef.current
+    if (id === null || !m) { setTool('select'); return }
+    const lum = [...e0.cp].reverse().find(c => {
+      if (m.objs[c.src]?.kind !== 'LIB') return false
+      const bb = bboxOf(e0, 'c' + c.id); return !!bb && wx >= bb[0] && wx <= bb[2] && wy >= bb[1] && wy <= bb[3]
+    })
+    if (!lum) { setAviso('Clique em cima de uma luminária.'); return }
+    commit({ ...e0, shapes: e0.shapes.map(x => (x.id === id ? { ...x, dentro: lum.id } : x)) })
+    alojando.current = null; setTool('select'); setSel(['s' + id])
+    setAviso('Driver colocado dentro da luminária.')
   }
   function confirmarCota(cancel = false) {
     const c = cotaEdit; if (!c) return
@@ -2404,6 +2427,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 4 * ui]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
           ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
         }
+        if (s.dentro !== undefined) { // dentro de uma luminária: anel em volta dela + etiqueta "D"
+          const cor = naFolha(coresDasFontes(ed.shapes).get(s.id)!), bb = bboxOf(ed, 'c' + s.dentro)
+          if (bb) {
+            const [cx, cy] = toScreen((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, w, h)
+            const r = (Math.max(bb[2] - bb[0], bb[3] - bb[1]) / 2) * scale * 1.3
+            ctx.strokeStyle = cor; ctx.lineWidth = 1.5; ctx.setLineDash([4 * ui, 2 * ui]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
+          }
+          const q = fontePoly(s), [x0, y0] = toScreen(q[0], q[5], w, h), [x1, y1] = toScreen(q[2], q[1], w, h)
+          ctx.fillStyle = bg; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
+          ctx.strokeStyle = on ? SEL : cor; ctx.lineWidth = on ? 2.5 : 1.5; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
+          const px = (y1 - y0) * 0.8
+          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('D', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+          continue
+        }
         const q = fontePoly(s)
         const [x0, y0] = toScreen(q[0], q[5], w, h), [x1, y1] = toScreen(q[2], q[1], w, h)
         const cor = coresDasFontes(ed.shapes).get(s.id)!, lw = x1 - x0, lh = y1 - y0
@@ -3100,6 +3137,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...c], stroke: '#f87171', fill: null, dash: true }], next: e0.next + 1 })
       setAviso(null); return
     }
+    if (tool === 'alojar') { alojarNaLuminaria(...toWorld(cx, cy, cw, ch)); return }
     if (tool === 'copiar') {
       if (!selRef.current.length) { const hit = hitTest(...toWorld(cx, cy, cw, ch)); if (hit) setSel([hit]); return }
       copiarEmSerie(p); return
@@ -3870,6 +3908,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
+                  {tool === 'alojar' && 'Clique na luminária onde o driver vai ficar (Esc cancela)'}
                   {tool === 'copiar' && (<span className="flex items-center gap-1.5">Repetir cópia:
                     {!sel.length ? 'clique no item que vai copiar' : draft.length ? 'clique onde a cópia vai (Esc termina)' : 'clique no ponto base'} · quantas por clique
                     <input value={copias} onChange={e => setCopias(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-10 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /></span>)}
@@ -4112,6 +4151,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 </div>
               </section>
             )}
+
+            {(() => { // driver selecionado: guardar dentro de uma luminária
+              const d = sel.length === 1 ? ed.shapes.find(x => 's' + x.id === sel[0] && x.kind === 'fonte') : undefined
+              if (!d) return null
+              return (
+                <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
+                  <p className="text-xs font-bold text-sky-800 uppercase">Driver {d.watts ?? 0}W {d.volt ?? 12}V</p>
+                  {d.dentro !== undefined && <p className="text-[11px] text-gray-600">Está dentro de uma luminária (anel em volta dela).</p>}
+                  <button onClick={() => { alojando.current = d.id; setTool('alojar') }} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">{d.dentro === undefined ? 'Colocar dentro de uma luminária' : 'Passar pra outra luminária'}</button>
+                  {d.dentro !== undefined && <button onClick={() => commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (x.id === d.id ? { ...x, dentro: undefined, w: DRIVER_LARGURA / u2m, pts: [x.pts[0] + 0.3 / u2m, x.pts[1] + 0.3 / u2m] } : x)) })} className="w-full text-xs border border-gray-300 bg-white text-gray-600 rounded-lg py-1.5 hover:bg-gray-50">Tirar de dentro da luminária</button>}
+                </section>
+              )
+            })()}
 
             {model && (() => { // luminárias selecionadas: mudar especificação ou trocar o bloco só delas
               const keys = ed.cp.filter(c => sel.includes('c' + c.id) && model.objs[c.src]?.kind === 'LIB').map(c => 'c' + c.id)

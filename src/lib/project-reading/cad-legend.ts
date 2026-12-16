@@ -97,7 +97,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
       // fonte guardada fora dos ambientes conta no ambiente da fita que ela alimenta
       const fita = ed.shapes.find(x => x.id === s.link)
       const onde: [number, number] = fita && !roomAt(ed.shapes, s.pts[0], s.pts[1]) ? midOfPath(fita.pts) : [s.pts[0], s.pts[1]]
-      add({ kind: 'fonte', name: sp?.name || 'Driver', mounting: sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: cores.get(s.id)!, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
+      add({ kind: 'fonte', name: sp?.name || 'Driver', mounting: s.dentro !== undefined ? 'Dentro da luminária' : sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: cores.get(s.id)!, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
     }
   }
   rooms.forEach((set, key) => { map.get(key)!.rooms = Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).join(', ') })
