@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { normalPara, ateObstaculo, medirNicho } from './cad-vista'
+import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from './cad-vista'
 import { luxLinear, type LuzLinear } from './cad-luz-linear'
 
 describe('luz em vista', () => {
@@ -39,4 +39,13 @@ describe('altura do nicho medida no desenho', () => {
     expect(r.cortadas[4]).toBeCloseTo(0.412)
   })
   it('sem prateleira, não há altura', () => { expect(medirNicho([3, 3, 3], 3).altura).toBeNull() })
+})
+
+describe('perfil 45° em corte', () => {
+  it('lava o nicho até as paredes, mesmo nascendo no canto', () => {
+    const caixa: [number, number, number, number][] = [[0, 0, 0.3, 0], [0.3, 0, 0.3, -1], [0.3, -1, 0, -1], [0, -1, 0, 0]]
+    const { pontas } = lequeNoNicho(0.001, -0.001, -Math.PI / 4, (Math.PI * 2) / 3, caixa, 0.02, 3)
+    for (const [x, y] of pontas) { expect(x).toBeLessThanOrEqual(0.3001); expect(y).toBeGreaterThanOrEqual(-1.001) }
+    expect(Math.min(...pontas.map(p => p[1]))).toBeCloseTo(-1, 1)
+  })
 })

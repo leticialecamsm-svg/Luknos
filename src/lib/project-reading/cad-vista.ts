@@ -36,3 +36,19 @@ export function medirNicho(distancias: number[], max: number): { altura: number 
   const ordem = [...distancias].sort((a, b) => a - b), meio = ordem[Math.floor(ordem.length / 2)] ?? max
   return { altura: meio < max ? meio : null, cortadas: distancias.map(d => Math.min(d, meio * 1.03)) }
 }
+
+/**
+ * Área que o perfil 45° (visto em corte) lava: um leque de `abertura` radianos
+ * em volta de `eixo`, onde cada raio vai até a primeira linha (parede do nicho,
+ * prateleira). Devolve as pontas dos raios e o mais comprido.
+ */
+export function lequeNoNicho(x: number, y: number, eixo: number, abertura: number, linhas: Seg4[], min: number, max: number, raios = 90) {
+  const pontas: [number, number][] = []
+  let maior = 0
+  for (let k = 0; k <= raios; k++) {
+    const a = eixo - abertura / 2 + (abertura * k) / raios, ux = Math.cos(a), uy = Math.sin(a)
+    const d = ateObstaculo(x, y, ux, uy, linhas, min, max)
+    maior = Math.max(maior, d); pontas.push([x + ux * d, y + uy * d])
+  }
+  return { pontas, maior }
+}

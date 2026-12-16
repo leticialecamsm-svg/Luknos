@@ -16,7 +16,7 @@ import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
-import { normalPara, ateObstaculo, medirNicho } from '@/lib/project-reading/cad-vista'
+import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -2212,12 +2212,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const [x, y, ex, ey] = s.pts, R = Math.hypot(ex - x, ey - y)
           const [cx, cy] = toScreen(x, y, w, h), [fx, fy] = toScreen(ex, ey, w, h), r = Math.hypot(fx - cx, fy - cy), a0 = Math.atan2(fy - cy, fx - cx)
           if (r < 2 || !R) continue
-          if (comLuz) {
-            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r); g.addColorStop(0, 'rgba(250,204,21,0.55)'); g.addColorStop(1, 'rgba(250,204,21,0.04)')
-            ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0 - Math.PI / 4, a0 + Math.PI / 4); ctx.closePath(); ctx.fill()
+          if (comLuz) { // lava o nicho: cada raio vai até a parede ou prateleira que encontrar
+            const leque = lequeNoNicho(x, y, Math.atan2(ey - y, ex - x), (Math.PI * 2) / 3, tracos(), 0.03 / u, 3 / u)
+            const [mx, my] = toScreen(x + leque.maior, y, w, h), alc = Math.max(1, Math.abs(mx - cx))
+            const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, alc); g.addColorStop(0, 'rgba(250,204,21,0.7)'); g.addColorStop(0.5, 'rgba(250,204,21,0.32)'); g.addColorStop(1, 'rgba(250,204,21,0.1)')
+            ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(cx, cy)
+            for (const [px, py] of leque.pontas) { const [X, Y] = toScreen(px, py, w, h); ctx.lineTo(X, Y) }
+            ctx.closePath(); ctx.fill()
           }
+          if (!printing && sel.length === 1 && sel[0] === 's' + s.id) pontaFacho.current = { id: s.id, ox: x, oy: y, nx: 0, ny: 0, x: ex, y: ey }
           ctx.strokeStyle = printing ? '#ca8a04' : '#fde047'; ctx.lineWidth = ui
-          for (const k of [-1, 0, 1]) { const a = a0 + (k * Math.PI) / 6; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * r * 0.75, cy + Math.sin(a) * r * 0.75); ctx.stroke() }
+          for (const k of [-1, 0, 1]) { const a = a0 + (k * Math.PI) / 6; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * Math.min(r, (0.14 / u) * scale), cy + Math.sin(a) * Math.min(r, (0.14 / u) * scale)); ctx.stroke() }
           const q = Math.max(3, (0.035 / u) * scale)
           ctx.strokeStyle = sel.includes('s' + s.id) && !printing ? SEL : naFolha(s.stroke); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, q, a0 - Math.PI / 4, a0 + Math.PI / 4); ctx.moveTo(cx + Math.cos(a0 - Math.PI / 4) * q, cy + Math.sin(a0 - Math.PI / 4) * q); ctx.lineTo(cx, cy); ctx.lineTo(cx + Math.cos(a0 + Math.PI / 4) * q, cy + Math.sin(a0 + Math.PI / 4) * q); ctx.stroke()
           continue
@@ -3070,6 +3075,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const pf = pontaFacho.current, m = modelRef.current
       if (!pf || !m || (!g.moved && Math.hypot(px - g.x, py - g.y) < 3)) return
       g.moved = true
+      if (g.base.shapes.find(x => x.id === g.dim)?.facho45) { // facho em corte: a bolinha aponta pra onde a luz vai
+        setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id === g.dim ? { ...x, pts: [x.pts[0], x.pts[1], wx, wy] } : x)) })
+        return
+      }
       const d = Math.round(Math.max(0.05, ((wx - pf.ox) * pf.nx + (wy - pf.oy) * pf.ny) * m.unitToMeters) * 100) / 100
       setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id === g.dim ? { ...x, alcanceVista: d } : x)) })
       return
@@ -4022,7 +4031,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
-                  {tool === 'facho' && (draft.length ? 'Agora clique pra onde a luz vai (a distância é o alcance)' : 'Perfil 45° em corte: clique no canto onde ele fica (Esc termina)')}
+                  {tool === 'facho' && (draft.length ? 'Agora clique pra onde a luz aponta, ex.: o canto oposto do nicho' : 'Perfil 45° em corte: clique no canto onde ele fica (Esc termina)')}
                   {tool === 'alojar' && 'Clique na luminária onde o driver vai ficar (Esc cancela)'}
                   {tool === 'copiar' && (<span className="flex items-center gap-1.5">Repetir cópia:
                     {!sel.length ? 'clique no item que vai copiar' : draft.length ? 'clique onde a cópia vai (Esc termina)' : 'clique no ponto base'} · quantas por clique
