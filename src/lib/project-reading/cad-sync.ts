@@ -5,8 +5,9 @@
 // tela pra outra.
 import type { CadModel, LibBlock } from './cad'
 import { cortesParaSalvar, cortesDeVolta, type Edits, type Shape, type Dim, type Cp, type M6, type Spec, type ItemModelo, type Corte } from './cad-state'
+import type { CamadaLuz } from './cad-camadas'
 
-type CpFio = { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }
+type CpFio = { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec; camada?: number }
 export interface Pacote {
   de: string
   shapes?: { up: Shape[]; del: number[] }
@@ -14,6 +15,7 @@ export interface Pacote {
   dims?: { up: Dim[]; del: number[] }
   ov?: [string, M6 | null | 0][] // 0 = voltou ao original
   next: number
+  camadas?: { lista: CamadaLuz[]; semOff: boolean }
   modelos?: ItemModelo[]
   cut?: Corte[] // lista completa dos traços apagados
   libs?: LibBlock[]
@@ -36,7 +38,7 @@ export function diferenca(model: CadModel, a: Edits, b: Edits, de: string, libDe
     p.cp = { del: c.del, up: c.up.map(x => {
       const o = model.objs[x.src]
       if (o.kind === 'LIB') { const d = libDefs.get(o.name); if (d) libs.set(o.name, d) }
-      return { id: x.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: x.xf, attrs: x.attrs, spec: x.spec }
+      return { id: x.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: x.xf, attrs: x.attrs, spec: x.spec, camada: x.camada }
     }) }
     if (libs.size) p.libs = Array.from(libs.values())
   }
@@ -46,9 +48,10 @@ export function diferenca(model: CadModel, a: Edits, b: Edits, de: string, libDe
     for (const k of Object.keys(a.ov)) if (!(Number(k) in b.ov)) ov.push([model.objs[Number(k)].h, 0])
     if (ov.length) p.ov = ov
   }
+  if (a.camadas !== b.camadas || a.semCamadaOff !== b.semCamadaOff) p.camadas = { lista: b.camadas ?? [], semOff: !!b.semCamadaOff }
   if (a.modelos !== b.modelos) p.modelos = b.modelos ?? []
   if (a.cut !== b.cut) p.cut = cortesParaSalvar(model, b.cut)
-  if (!p.shapes && !p.dims && !p.cp && !p.ov && !p.modelos && !p.cut && a.next === b.next) return null
+  if (!p.shapes && !p.dims && !p.cp && !p.ov && !p.modelos && !p.cut && !p.camadas && a.next === b.next) return null
   return p
 }
 
@@ -67,7 +70,7 @@ export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj
     const up: Cp[] = []
     for (const c of p.cp.up) {
       const src = 'lib' in c.ref ? obj(c.ref.lib) : porHandle.get(c.ref.h)
-      if (src !== undefined) up.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
+      if (src !== undefined) up.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec, camada: c.camada })
     }
     cp = junta(e.cp, { up, del: p.cp.del })
   }
@@ -76,5 +79,5 @@ export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj
     ov = { ...e.ov }
     for (const [h, xf] of p.ov) { const i = porHandle.get(h); if (i === undefined) continue; if (xf === 0) delete ov[i]; else ov[i] = xf }
   }
-  return { ...e, cp, ov, shapes: junta(e.shapes, p.shapes), dims: junta(e.dims, p.dims), next: Math.max(e.next, p.next), modelos: p.modelos ?? e.modelos, cut: p.cut && model ? cortesDeVolta(model, p.cut, porHandle) : e.cut }
+  return { ...e, ...(p.camadas ? { camadas: p.camadas.lista, semCamadaOff: p.camadas.semOff } : null), cp, ov, shapes: junta(e.shapes, p.shapes), dims: junta(e.dims, p.dims), next: Math.max(e.next, p.next), modelos: p.modelos ?? e.modelos, cut: p.cut && model ? cortesDeVolta(model, p.cut, porHandle) : e.cut }
 }
