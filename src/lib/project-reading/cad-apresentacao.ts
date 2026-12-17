@@ -24,6 +24,8 @@ export interface AmbienteApres {
   luz?: boolean
   /** O gráfico de iluminação ganha uma página só dele, grande. */
   luzSeparada?: boolean
+  /** Só a planta, grande, sem a lista de produtos (e sem números). */
+  semProdutos?: boolean
   /** Veredito do cálculo de iluminação do ambiente (card ao lado do gráfico). */
   avaliacao?: { nivel: 'ok' | 'aviso' | 'erro'; titulo: string; texto: string; metricas: { rotulo: string; valor: string }[] }
 }
@@ -86,7 +88,7 @@ export interface PaginaMapa { tipo: 'capa' | 'amb' | 'luz' | 'extra' | 'fim'; am
 export function mapaPaginas(ambs: AmbienteApres[], extras: PaginaExtra[] = []): PaginaMapa[] {
   const out: PaginaMapa[] = [{ tipo: 'capa' }]
   ambs.forEach((a, i) => {
-    const n = Math.max(1, Math.ceil(a.produtos.length / POR_PAGINA))
+    const n = a.semProdutos ? 1 : Math.max(1, Math.ceil(a.produtos.length / POR_PAGINA))
     for (let pg = 0; pg < n; pg++) out.push({ tipo: 'amb', amb: i, chaves: a.produtos.slice(pg * POR_PAGINA, (pg + 1) * POR_PAGINA).map(p => p.item.key) })
     if (a.luzSeparada) out.push({ tipo: 'luz', amb: i })
     for (const e of extras) if (e.amb === a.nome) out.push({ tipo: 'extra', amb: i, id: e.id })
@@ -242,13 +244,14 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
   // ── uma (ou mais) página por ambiente ──
   for (const amb of p.ambientes) {
     const [x0, y0, x1, y1] = amb.caixa
-    const { planta: PL, luz: QL } = quadros(amb.luz !== false)
+    const { planta: PL0, luz: QL } = quadros(amb.luz !== false)
+    const PL = amb.semProdutos ? { x: M, y: 104, w: W - 2 * M, h: PL0.h } : PL0
     const k = Math.min(PL.w / (x1 - x0), PL.h / (y1 - y0))
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2
-    const paginas = Math.max(1, Math.ceil(amb.produtos.length / POR_PAGINA))
+    const paginas = amb.semProdutos ? 1 : Math.max(1, Math.ceil(amb.produtos.length / POR_PAGINA))
     for (let pg = 0; pg < paginas; pg++) {
       await new Promise(r => setTimeout(r, 0)) // deixa a tela respirar entre páginas
-      const sub = [amb.areaM2 > 0 ? `${amb.areaM2.toFixed(2).replace('.', ',')} m²` : '', `${amb.produtos.length} ${amb.produtos.length === 1 ? 'produto' : 'produtos'}`].filter(Boolean).join('  ·  ')
+      const sub = [amb.areaM2 > 0 ? `${amb.areaM2.toFixed(2).replace('.', ',')} m²` : '', amb.semProdutos ? '' : `${amb.produtos.length} ${amb.produtos.length === 1 ? 'produto' : 'produtos'}`].filter(Boolean).join('  ·  ')
       const page = novaPagina(paginas > 1 ? `AMBIENTE  ·  PÁGINA ${pg + 1} DE ${paginas}` : 'AMBIENTE', amb.nome, sub)
 
       // planta recortada (ou a imagem escolhida no lugar dela), em moldura clara
@@ -278,7 +281,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         plan.restore(); plan.endClip()
       }
       // números sobre as peças: uma cor por produto (a mesma da lista)
-      for (const m of amb.marcas) {
+      for (const m of amb.semProdutos ? [] : amb.marcas) {
         const sx = rx + rw / 2 + (m.x - cx) * k, sy = ry + rh / 2 - (m.y - cy) * k
         if (sx < PL.x || sx > PL.x + PL.w || sy < PL.y || sy > PL.y + PL.h) continue
         // a bolinha fica afastada da peça (com um fio fino até ela) pra não cobrir o símbolo
@@ -298,6 +301,7 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         if (av) card(page, av, QL.x + QL.w - 146, QL.y, QL.h)
       }
 
+      if (!amb.semProdutos) {
       // produtos: título de seção com filete dourado, como nos ambientes do orçamento
       texto(page, 'PRODUTOS', LX, 104, 9.5, { bold: true, color: NAVY, trilha: 1.2 })
       const fatia = amb.produtos.slice(pg * POR_PAGINA, (pg + 1) * POR_PAGINA)
@@ -330,6 +334,8 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         texto(page, q, LX + LW, cyN - 8, 15, { bold: true, color: NAVY, align: 'right' })
         if (item.kind === 'perfil' || item.kind === 'fita' || item.kind === 'trilho') texto(page, `${qtd} ${qtd === 1 ? 'peça' : 'peças'}`, LX + LW, cyN + 8, 7, { color: CINZA, align: 'right' })
         else texto(page, qtd === 1 ? 'unidade' : 'unidades', LX + LW, cyN + 8, 7, { color: CINZA, align: 'right' })
+      }
+
       }
 
       rodape(page)

@@ -18,12 +18,13 @@ export interface ApresState {
   ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
   /** Ambientes em que o gráfico de iluminação vai numa página só dele. */
   luzSep?: string[]
+  semProdutos?: string[]
   paginas?: PaginaExtra[]
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | { k: 'pag'; id: string } | null
-type Layout = 'junto' | 'planta' | 'separada'
-const LAYOUTS: [Layout, string][] = [['junto', 'Planta + iluminação'], ['planta', 'Só a planta, grande'], ['separada', 'Iluminação em outra página']]
-const layoutDe = (a: ApresState, amb: string): Layout => (a.luzSep?.includes(amb) ? 'separada' : a.semLuz?.includes(amb) ? 'planta' : 'junto')
+type Layout = 'junto' | 'planta' | 'separada' | 'grande'
+const LAYOUTS: [Layout, string][] = [['junto', 'Planta + iluminação'], ['planta', 'Só a planta, grande'], ['separada', 'Iluminação em outra página'], ['grande', 'Planta grande sem produtos + iluminação em outra página']]
+const layoutDe = (a: ApresState, amb: string): Layout => (a.semProdutos?.includes(amb) ? 'grande' : a.luzSep?.includes(amb) ? 'separada' : a.semLuz?.includes(amb) ? 'planta' : 'junto')
 
 interface Props {
   dataPadrao: string
@@ -95,12 +96,13 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
   const mudarPagina = (id: string, fn: (p: PaginaExtra) => PaginaExtra) => setApres(a => ({ ...a, paginas: (a.paginas ?? []).map(p => (p.id === id ? fn(p) : p)) }))
   const mudarLayout = (nomes: string[], l: Layout) => setApres(p => {
     const sem = (p.semLuz ?? []).filter(x => !nomes.includes(x)), sep = (p.luzSep ?? []).filter(x => !nomes.includes(x))
-    return { ...p, semLuz: l === 'planta' ? [...sem, ...nomes] : sem, luzSep: l === 'separada' ? [...sep, ...nomes] : sep }
+    const sp = (p.semProdutos ?? []).filter(x => !nomes.includes(x))
+    return { ...p, semLuz: l === 'planta' ? [...sem, ...nomes] : sem, luzSep: l === 'separada' || l === 'grande' ? [...sep, ...nomes] : sep, semProdutos: l === 'grande' ? [...sp, ...nomes] : sp }
   })
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
+  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.semProdutos, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -121,7 +123,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           if (m.tipo === 'extra') return `extra:${m.id}` // desenhada na própria tela, não vem do PDF
           if (m.tipo === 'luz') { const am = lista[m.amb!]; return str(['luz', i, am.nome, am.areaM2, am.avaliacao]) }
           const am = lista[m.amb!]
-          return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
+          return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, am.semProdutos, am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
         })
         const imgs: string[] = new Array(doc.numPages).fill('')
         const cache = cachePag.current, aRender: number[] = []
