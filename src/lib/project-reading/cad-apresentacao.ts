@@ -368,8 +368,8 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
     }
   }
   logoEm(fim, logoBranca, 48, 40, 34)
-  frase(372, 72, [['A luz que', thin, CREME]])
-  frase(441, 72, [['define ', medium, CREME], ['o ', thin, CREME], ['espaço.', thinIt, CHAMPAGNE]])
+  frase(372, 72, [['A Luz do', thin, CREME]])
+  frase(441, 72, [['futuro ', medium, CREME], ['brilha ', thin, CREME], ['aqui', thinIt, CHAMPAGNE]])
   ;['Iluminação técnica e decorativa que abrilhanta o projeto', 'e traz destaque ao conceito do ambiente.'].forEach((l, i) => frase(482 + i * 18, 12, [[l, light, APOIO]]))
   frase(H - 30, 8, [['luknosiluminacao.com.br', light, CHAMPAGNE]])
   const cnpj = 'Luknos Iluminação  ·  CNPJ 45.118.870/0001-06'
