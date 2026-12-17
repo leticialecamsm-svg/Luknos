@@ -8,6 +8,7 @@ import type { PlotInfo } from './cad-plot'
 import type { Luz } from './cad-luz'
 import type { LuzLinear } from './cad-luz-linear'
 import type { CalcAmb, Aim } from './cad-calculo'
+import type { CamadaLuz } from './cad-camadas'
 
 export type M6 = [number, number, number, number, number, number]
 /** Especificação de um item do projeto (vai pra contagem e legenda). */
@@ -18,6 +19,8 @@ export interface Shape {
   spec?: Spec
   dash?: boolean // linha de eixo (traço-ponto)
   id: number
+  camada?: number // camada de luz (perfil, fita, trilho, fonte)
+  camadasOff?: number[] // ambiente: camadas de luz desligadas só aqui
   kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho'
   pts: number[]; stroke: string; fill: string | null
   text?: string; h?: number; rot?: number
@@ -36,14 +39,14 @@ export interface Shape {
   abertas?: number[] // ambiente: paredes integradas com o vizinho (parede i = ponto i → i+1)
 }
 export interface Dim { id: number; ax: number; ay: number; bx: number; by: number; off: number }
-export interface Cp { id: number; src: number; xf: M6; attrs?: Record<string, string>; spec?: Spec }
+export interface Cp { id: number; src: number; xf: M6; attrs?: Record<string, string>; spec?: Spec; camada?: number /* camada de luz */ }
 /** Item trazido de outro desenho, pronto pra colocar. */
 export interface ItemModelo {
   key: string; kind: 'bloco' | 'perfil' | 'fita'; nome: string; spec: Spec
   lib?: LibBlock; lin?: [number, number, number, number] // bloco: definição e giro/escala relativos ao tamanho real
   stroke?: string; tapeColor?: string; wm?: number; volt?: number; espessura?: number /* perfil, em metros */
 }
-export interface Edits { ov: Record<number, M6 | null>; cp: Cp[]; shapes: Shape[]; dims: Dim[]; next: number; modelos?: ItemModelo[]; /** traços do arquivo apagados um a um (índice do traço) */ cut?: number[] }
+export interface Edits { ov: Record<number, M6 | null>; cp: Cp[]; shapes: Shape[]; dims: Dim[]; next: number; modelos?: ItemModelo[]; /** traços do arquivo apagados um a um (índice do traço) */ cut?: number[]; camadas?: CamadaLuz[]; semCamadaOff?: boolean }
 export const EMPTY_EDITS: Edits = { ov: {}, cp: [], shapes: [], dims: [], next: 1 }
 
 /** Traço do arquivo: "handle" do objeto e posição do traço dentro dele. */
@@ -59,7 +62,9 @@ export interface SavedState {
   v: 1
   ov: [string, M6 | null][]
   ovg?: [M6 | null, string[]][] // mesmas alterações agrupadas por matriz (girar o desenho todo = 1 grupo)
-  cp: { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }[]
+  cp: { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec; camada?: number }[]
+  camadas?: CamadaLuz[] // camadas de luz
+  semCamadaOff?: boolean
   shapes: Shape[]
   dims: Dim[]
   next: number
@@ -112,13 +117,14 @@ export function serializeState(model: CadModel, ed: Edits, layerVis: boolean[], 
   const cp: SavedState['cp'] = ed.cp.map(c => {
     const o = model.objs[c.src]
     if (o.kind === 'LIB') used.add(o.name)
-    return { id: c.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: c.xf, attrs: c.attrs, spec: c.spec }
+    return { id: c.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: c.xf, attrs: c.attrs, spec: c.spec, camada: c.camada }
   })
   return {
     v: 1,
     ov: [],
     ovg: agruparOv(model, ed.ov),
     cp, shapes: ed.shapes, dims: ed.dims, next: ed.next, modelos: ed.modelos, cut: ed.cut?.length ? cortesParaSalvar(model, ed.cut) : undefined,
+    camadas: ed.camadas?.length ? ed.camadas : undefined, semCamadaOff: ed.semCamadaOff || undefined,
     libs: Array.from(used).map(n => libDefs.get(n)).filter((b): b is LibBlock => !!b),
     hidden: model.layers.filter((_, i) => !layerVis[i]).map(l => l.name),
     plot,
@@ -154,9 +160,9 @@ export function restoreState(base: CadModel, saved: SavedState) {
   const cp: Cp[] = []
   for (const c of saved.cp ?? []) {
     const src = 'lib' in c.ref ? libObj.get(c.ref.lib) : byHandle.get(c.ref.h)
-    if (src === undefined) lost++; else cp.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
+    if (src === undefined) lost++; else cp.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec, camada: c.camada })
   }
-  let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos, cut: saved.cut ? cortesDeVolta(base, saved.cut, byHandle) : undefined }
+  let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos, camadas: saved.camadas, semCamadaOff: saved.semCamadaOff, cut: saved.cut ? cortesDeVolta(base, saved.cut, byHandle) : undefined }
   // trabalho salvo antes da correção de unidade: ajusta o tamanho do que foi colocado
   const antes = base.declaredUnitToMeters
   if (saved.unit === undefined && antes !== undefined && antes !== unit) edits = refitSizes(model, edits, libDefs, antes)
