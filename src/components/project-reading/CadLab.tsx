@@ -970,7 +970,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (performance.now() - t0 > 3000) return undefined // limite: não trava a tela; os que faltam saem sem card e entram na próxima
       let v: AmbienteApres['avaliacao'] | null = null
       try {
-        const par: CalcAmb = { ...CALC_PADRAO, ...(r.calc ?? {}) }, res = calcularAmbiente(r, par, false)
+        const par: CalcAmb = { ...CALC_PADRAO, ...(r.calc ?? {}) }, res0 = calcularAmbiente(r, par, false)
+        // o mesmo número do laboratório: com a luz refletida (radiosidade), não só a estimativa rápida
+        let res = res0
+        if (res0 && res0.m.pecas) { try { res = { ...res0, m: resolver(res0.fontes.poly, res0.fontes.pontos, res0.fontes.lineares, par, { abertas: r.abertas }).m } } catch { res = res0 } }
         if (res && res.m.pecas) {
           const d = diagnostico(res.m, par)[0], i = d.texto.indexOf(':')
           const f1 = (n: number, c = 0) => n.toFixed(c).replace('.', ',')
