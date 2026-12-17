@@ -4,7 +4,7 @@
 // luminária está na imagem e voltar pra planta / foto do catálogo.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Loader2, X } from 'lucide-react'
-import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaExtra, type PaginaMapa } from '@/lib/project-reading/cad-apresentacao'
+import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaExtra, type PaginaMapa, quadrosDe, vistasDe, vistasSalvas, VISTA_PADRAO, type Vista } from '@/lib/project-reading/cad-apresentacao'
 import { CadPaginaLivre } from './CadPaginaLivre'
 import { Dica } from './Dica'
 import { describe } from '@/lib/project-reading/cad-legend'
@@ -19,12 +19,11 @@ export interface ApresState {
   /** Ambientes em que o gráfico de iluminação vai numa página só dele. */
   luzSep?: string[]
   semProdutos?: string[]
+  vistas?: Record<string, Vista[]>
   paginas?: PaginaExtra[]
 }
 type Alvo = { k: 'amb'; amb: string } | { k: 'prod'; key: string; nome: string } | { k: 'pag'; id: string } | null
-type Layout = 'junto' | 'planta' | 'separada' | 'grande'
-const LAYOUTS: [Layout, string][] = [['junto', 'Planta + iluminação'], ['planta', 'Só a planta, grande'], ['separada', 'Iluminação em outra página'], ['grande', 'Planta grande sem produtos + iluminação em outra página']]
-const layoutDe = (a: ApresState, amb: string): Layout => (a.semProdutos?.includes(amb) ? 'grande' : a.luzSep?.includes(amb) ? 'separada' : a.semLuz?.includes(amb) ? 'planta' : 'junto')
+const PARTES: [keyof Vista, string][] = [['planta', 'Planta'], ['produtos', 'Produtos'], ['luz', 'Iluminação']]
 
 interface Props {
   dataPadrao: string
@@ -94,15 +93,11 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
     setApres(p => ({ ...p, paginas: [...(p.paginas ?? []), { id, amb, selo: amb ? 'Ambiente' : 'Projeto', titulo: amb ?? 'Nova página', blocos: [{ id: id + 't', tipo: 'texto', x: 36, y: 120, w: 340, texto: '', tam: 14, negrito: false }] }] }))
   }
   const mudarPagina = (id: string, fn: (p: PaginaExtra) => PaginaExtra) => setApres(a => ({ ...a, paginas: (a.paginas ?? []).map(p => (p.id === id ? fn(p) : p)) }))
-  const mudarLayout = (nomes: string[], l: Layout) => setApres(p => {
-    const sem = (p.semLuz ?? []).filter(x => !nomes.includes(x)), sep = (p.luzSep ?? []).filter(x => !nomes.includes(x))
-    const sp = (p.semProdutos ?? []).filter(x => !nomes.includes(x))
-    return { ...p, semLuz: l === 'planta' ? [...sem, ...nomes] : sem, luzSep: l === 'separada' || l === 'grande' ? [...sep, ...nomes] : sep, semProdutos: l === 'grande' ? [...sp, ...nomes] : sp }
-  })
+  const mudarVistas = (nomes: string[], vistas: (antes: Vista[]) => Vista[]) => setApres(p => ({ ...p, vistas: { ...p.vistas, ...Object.fromEntries(nomes.map(n => [n, vistas(vistasSalvas(p, n))])) } }))
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.semProdutos, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
+  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.semProdutos, apres.vistas, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -121,9 +116,8 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           if (m.tipo === 'capa') return str(['capa', a.titulo, a.cliente, a.endereco, a.data, lista.length])
           if (m.tipo === 'fim') return str(['fim', i])
           if (m.tipo === 'extra') return `extra:${m.id}` // desenhada na própria tela, não vem do PDF
-          if (m.tipo === 'luz') { const am = lista[m.amb!]; return str(['luz', i, am.nome, am.areaM2, am.avaliacao]) }
           const am = lista[m.amb!]
-          return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, am.semProdutos, am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
+          return str([i, am.nome, am.areaM2, am.luz, am.avaliacao, am.imagem, am.marcasImagem, m.v, vistasDe(am)[m.v ?? 0], am.produtos.length, (m.chaves ?? []).map(k => { const p = am.produtos.find(x => x.item.key === k)!; return [k, p.qtd, p.metros, p.titulo, p.item.produto?.foto, describe(p.item)] })])
         })
         const imgs: string[] = new Array(doc.numPages).fill('')
         const cache = cachePag.current, aRender: number[] = []
@@ -222,8 +216,8 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
   }
 
   // ── clique na planta/imagem do ambiente ──
-  const cliqueQuadro = (e: React.MouseEvent<HTMLDivElement>, amb: AmbienteApres) => {
-    const url = apres.imgAmb?.[amb.nome], PL = quadros(amb.luz !== false).planta
+  const cliqueQuadro = (e: React.MouseEvent<HTMLDivElement>, amb: AmbienteApres, PL: { w: number; h: number }) => {
+    const url = apres.imgAmb?.[amb.nome]
     if (marcandoN && url && alvo?.k === 'amb' && alvo.amb === amb.nome) {
       const d = dims.current.get(url); if (!d) return
       const r = e.currentTarget.getBoundingClientRect()
@@ -357,20 +351,26 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
                   mudar={fn => mudarPagina(pg.id, fn)} adicionarImagem={escolherArquivo}
                   excluir={() => { setAlvo(null); setApres(a => ({ ...a, paginas: (a.paginas ?? []).filter(x => x.id !== pg.id) })) }} /></div>
               }
-              // seletor de layout em cima da primeira página de cada ambiente
-              const primeiraDoAmb = !!amb && mapa.findIndex(x => x.tipo === 'amb' && x.amb === m!.amb) === i
-              const PL = quadros(amb?.luz !== false).planta
+              // em cima da primeira folha de cada página do ambiente: o que entra nela
+              const k = m?.v ?? 0, vistas = amb ? vistasDe(amb) : [], vista = vistas[k] ?? VISTA_PADRAO
+              const primeira = !!amb && mapa.findIndex(x => x.tipo === 'amb' && x.amb === m!.amb && x.v === m!.v) === i
+              const { planta: PL, lx } = quadrosDe(vista), fx = lx + 30
               const urlAmb = amb ? apres.imgAmb?.[amb.nome] : undefined
               const d = urlAmb ? dims.current.get(urlAmb) : undefined
               return (
                 <div key={i}>
-                {primeiraDoAmb && (
-                  <div className="mx-auto mb-1.5 flex flex-wrap items-center gap-2" style={{ maxWidth: 1060 }}>
-                    <span className="text-xs font-semibold text-gray-700">Layout · {amb!.nome}</span>
-                    <div className="flex rounded-lg border border-gray-300 overflow-hidden bg-white">
-                      {LAYOUTS.map(([l, rotulo]) => <button key={l} onClick={() => mudarLayout([amb!.nome], l)} className={`text-xs px-2.5 py-1 ${layoutDe(apres, amb!.nome) === l ? 'bg-brand-600 text-white' : 'text-gray-700 hover:bg-gray-50'}`}>{rotulo}</button>)}
-                    </div>
-                    {nomesAmbs.length > 1 && <button onClick={() => mudarLayout(nomesAmbs, layoutDe(apres, amb!.nome))} className="text-[11px] text-gray-500 hover:underline">Usar em todos os ambientes</button>}
+                {primeira && (
+                  <div className="mx-auto mb-1.5 flex flex-wrap items-center gap-3" style={{ maxWidth: 1060 }}>
+                    <span className="text-xs font-semibold text-gray-700">{amb!.nome}{vistas.length > 1 ? ` · página ${k + 1} de ${vistas.length}` : ''}</span>
+                    {PARTES.map(([parte, rotulo]) => (
+                      <label key={parte} className="flex items-center gap-1 text-xs text-gray-700">
+                        <input type="checkbox" checked={vista[parte]} disabled={vista[parte] && PARTES.filter(([x]) => vista[x]).length === 1}
+                          onChange={e => { const on = e.target.checked; mudarVistas([amb!.nome], l => l.map((x, j) => (j === k ? { ...x, [parte]: on } : x))) }} />{rotulo}
+                      </label>
+                    ))}
+                    <button onClick={() => mudarVistas([amb!.nome], l => [...l.slice(0, k + 1), { ...l[k] }, ...l.slice(k + 1)])} className="text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar página</button>
+                    {vistas.length > 1 && <button onClick={() => mudarVistas([amb!.nome], l => l.filter((_, j) => j !== k))} className="text-[11px] text-red-600 hover:underline">Excluir página</button>}
+                    {nomesAmbs.length > 1 && <button onClick={() => mudarVistas(nomesAmbs, () => vistas.map(x => ({ ...x })))} className="text-[11px] text-gray-500 hover:underline">Usar em todos os ambientes</button>}
                   </div>
                 )}
                 <div className={`relative mx-auto shadow-md bg-white ${atualizando ? 'opacity-90' : ''}`} style={{ maxWidth: 1060, aspectRatio: `${W}/${H}` }}>
@@ -378,7 +378,8 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
                   <img src={src} alt={`Página ${i + 1}`} draggable={false} className="absolute inset-0 w-full h-full select-none" />
                   {amb && m?.chaves && (
                     <>
-                      <div onClick={e => cliqueQuadro(e, amb)} title="Trocar imagem do ambiente"
+                      {PL && (
+                      <div onClick={e => cliqueQuadro(e, amb, PL)} title="Trocar imagem do ambiente"
                         className={`absolute cursor-pointer hover:ring-2 hover:ring-brand-400/70 ${alvo?.k === 'amb' && alvo.amb === amb.nome ? 'ring-2 ring-brand-600' : ''} ${marcandoN && alvo?.k === 'amb' && alvo.amb === amb.nome ? '!cursor-crosshair' : ''}`}
                         style={{ left: pc(PL.x, W), top: pc(PL.y, H), width: pc(PL.w, W), height: pc(PL.h, H) }}>
                         {urlAmb && d && marcandoN && alvo?.k === 'amb' && alvo.amb === amb.nome && (apres.marcasImg?.[amb.nome] ?? []).map((mk, j) => {
@@ -387,19 +388,20 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
                             className="absolute rounded-full ring-2 ring-white/0 hover:ring-red-500 -translate-x-1/2 -translate-y-1/2" style={{ left: pc((PL.w - iw) / 2 + mk.fx * iw, PL.w), top: pc((PL.h - ih) / 2 + mk.fy * ih, PL.h), width: pc(18, PL.w), aspectRatio: '1' }} />
                         })}
                       </div>
+                      )}
                       {m.chaves.map((key, j) => {
                         const p = amb.produtos.find(x => x.item.key === key); if (!p) return null
                         const sel = alvo?.k === 'prod' && alvo.key === key
                         return <div key={key} onClick={() => { setAlvo({ k: 'prod', key, nome: describe(p.item) }); setMarcandoN(null); setAviso(null) }} title="Trocar foto do produto"
                           className={`absolute cursor-pointer hover:ring-2 hover:ring-brand-400/70 ${sel ? 'ring-2 ring-brand-600' : ''}`}
-                          style={{ left: pc(fotoX, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(fotoTam, W), height: pc(fotoTam, H) }} />
+                          style={{ left: pc(fx, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(fotoTam, W), height: pc(fotoTam, H) }} />
                         })}
                       {m.chaves.map((key, j) => {
                         const p = amb.produtos.find(x => x.item.key === key); if (!p) return null
-                        const nx = fotoX + fotoTam + 6
+                        const nx = fx + fotoTam + 6
                         return <div key={'n' + key} onClick={() => { setAlvo({ k: 'prod', key, nome: describe(p.item) }); setMarcandoN(null); setAviso(null) }} title="Editar título / ocultar"
                           className="absolute cursor-pointer hover:ring-2 hover:ring-brand-400/70 rounded"
-                          style={{ left: pc(nx, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(LAYOUT.LX + LAYOUT.LW - 60 - nx, W), height: pc(fotoTam, H) }} />
+                          style={{ left: pc(nx, W), top: pc(TOP + j * LH + fotoDy, H), width: pc(lx + quadrosDe(vista).lw - 60 - nx, W), height: pc(fotoTam, H) }} />
                       })}
                     </>
                   )}

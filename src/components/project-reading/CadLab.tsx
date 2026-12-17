@@ -83,7 +83,7 @@ import { ctxDePapel } from '@/lib/project-reading/cad-raster'
 import { juntarPdfs, juntarApresentacoes, somarItens } from '@/lib/project-reading/cad-projeto'
 import { CadGaleria } from './CadGaleria'
 import { CadEquipe } from './CadEquipe'
-import { buildApresentacao, PALETA_HEX, type AmbienteApres } from '@/lib/project-reading/cad-apresentacao'
+import { buildApresentacao, PALETA_HEX, type AmbienteApres, vistasSalvas, type Vista } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
@@ -985,7 +985,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return mp.get(r.id) ?? undefined
   }
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; luzSep?: string[]; semProdutos?: string[]; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; luzSep?: string[]; semProdutos?: string[]; vistas?: Record<string, Vista[]>; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
     const lista = collectItems(m, e0, m.unitToMeters, ocs)
@@ -993,7 +993,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (inteiro && regiao) { // vista ou corte sem ambiente marcado: o desenho todo numa página
       const todos = lista.filter(i => !a0?.ocultos?.includes(i.key)), num = new Map(todos.map((i, k) => [i.key, k + 1]))
       return [{
-        nome: inteiro, areaM2: 0, caixa: [regiao.x0, regiao.y0, regiao.x1, regiao.y1] as [number, number, number, number], luz: !a0?.semLuz?.includes(inteiro) && !a0?.luzSep?.includes(inteiro), luzSeparada: !!a0?.luzSep?.includes(inteiro), semProdutos: !!a0?.semProdutos?.includes(inteiro),
+        nome: inteiro, areaM2: 0, caixa: [regiao.x0, regiao.y0, regiao.x1, regiao.y1] as [number, number, number, number], vistas: vistasSalvas(a0, inteiro),
         produtos: todos.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.qty, metros: i.meters, titulo: a0?.nomes?.[i.key] })),
         marcas: ocs.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
         imagem: a0?.imgAmb?.[inteiro], marcasImagem: a0?.marcasImg?.[inteiro],
@@ -1007,7 +1007,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), mg = Math.max(x1 - x0, y1 - y0) * 0.1
       return {
         nome: r.text || 'Ambiente', areaM2: polyArea(r.pts) * m.unitToMeters ** 2, caixa: [x0 - mg, y0 - mg, x1 + mg, y1 + mg] as [number, number, number, number],
-        luz: !a0?.semLuz?.includes(r.text || 'Ambiente') && !a0?.luzSep?.includes(r.text || 'Ambiente'), luzSeparada: !!a0?.luzSep?.includes(r.text || 'Ambiente'), semProdutos: !!a0?.semProdutos?.includes(r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !!a0?.mostrarCard && !a0?.semAvaliacao && !a0?.semLuz?.includes(r.text || 'Ambiente') ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
+        vistas: vistasSalvas(a0, r.text || 'Ambiente'), avaliacao: chaves.length > 0 && !!a0?.mostrarCard && !a0?.semAvaliacao && vistasSalvas(a0, r.text || 'Ambiente').some(v => v.luz) ? avaliacaoDoAmbiente(r, t0) : undefined, imagem: a0?.imgAmb?.[r.text || 'Ambiente'] ?? null, marcasImagem: a0?.marcasImg?.[r.text || 'Ambiente'],
         produtos: chaves.map(i => ({ item: a0?.imgProd?.[i.key] ? { ...i, produto: { source: '', ref: '', nome: '', ...i.produto, foto: a0.imgProd[i.key] } } : i, qtd: i.porAmbiente[r.text ?? '']?.qty ?? dentro.filter(o => o.key === i.key).length, metros: i.porAmbiente[r.text ?? '']?.meters ?? 0, titulo: a0?.nomes?.[i.key] })),
         marcas: dentro.filter(o => num.has(o.key)).map(o => ({ n: num.get(o.key)!, x: o.x, y: o.y })),
       }
@@ -1057,7 +1057,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
       // imagem que não baixar continua com o caminho salvo, pra não se perder no próximo salvamento
       const paginas = await Promise.all((cfg.paginas ?? []).map(async p => ({ ...p, blocos: await Promise.all(p.blocos.map(async b => (b.tipo === 'imagem' ? { ...b, img: (await baixa(b.img)) ?? b.img } : b))) })))
-      return ({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], semProdutos: cfg.semProdutos ?? [], titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
+      return ({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], semProdutos: cfg.semProdutos ?? [], vistas: cfg.vistas, titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
     } catch { return base }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
@@ -1081,7 +1081,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (const b of pg.blocos) blocos.push(b.tipo === 'imagem' ? { ...b, img: (await sobe({ i: b.img })).i } : b)
         paginas.push({ ...pg, blocos })
       }
-      const r = await saveCadApresentacao(did, { data: a.data, titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], semProdutos: a.semProdutos ?? [], paginas })
+      const r = await saveCadApresentacao(did, { data: a.data, titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], semProdutos: a.semProdutos ?? [], vistas: a.vistas, paginas })
       return !r.error
     } catch { return false }
   }
@@ -4310,7 +4310,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           <p className="text-[11px] text-gray-500 mb-1">Já no projeto (clique pra continuar somando no mesmo item):</p>
                           <div className="flex flex-wrap gap-1">
                             {jaTem.map(i => (
-                              <button type="button" key={i.key} onClick={() => setSpecModal({ ...specModal, form: { name: i.name, mounting: i.mounting, power: i.power, light: i.light, color: i.color } })}
+                              <button type="button" key={i.key} onClick={() => setSpecModal({ ...specModal, form: { name: i.name, mounting: i.mounting, power: i.power, light: i.light, color: i.color, acabamento: i.acabamento as Spec['acabamento'] } })}
                                 className="flex items-center gap-1 text-[11px] border border-gray-200 rounded-full px-2 py-0.5 hover:border-brand-400 text-gray-700">
                                 <span className="w-2.5 h-2.5 rounded-sm border border-gray-300" style={{ background: i.color || 'transparent' }} />{i.name} {[i.mounting, i.power, i.light].filter(Boolean).join(' · ')} ({i.qty})
                               </button>

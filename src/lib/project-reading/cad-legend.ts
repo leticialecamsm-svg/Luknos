@@ -26,6 +26,7 @@ export interface Item {
   rooms: string // ambientes onde o item aparece
   tapeModel?: string // modelo da fita dentro do perfil
   produto?: ProdutoLigado // produto do catálogo ligado (foto na apresentação)
+  acabamento?: string // Branco ou Preto
   porAmbiente: Record<string, { qty: number; meters: number }> // chave '' = fora de ambiente
 }
 
@@ -42,8 +43,8 @@ export function guessSpec(name: string): Spec {
 }
 
 /** O que diferencia uma linha da legenda da outra. */
-export const chaveDoItem = (it: Pick<Item, 'kind' | 'block' | 'name' | 'mounting' | 'power' | 'light' | 'color' | 'tapeColor' | 'tapeModel'>) =>
-  [it.kind, it.block ?? '', it.name, it.mounting, it.power, it.light, it.color, it.tapeColor ?? '', it.tapeModel ?? ''].join('|').toLowerCase()
+export const chaveDoItem = (it: Pick<Item, 'kind' | 'block' | 'name' | 'mounting' | 'power' | 'light' | 'color' | 'tapeColor' | 'tapeModel' | 'acabamento'>) =>
+  [it.kind, it.block ?? '', it.name, it.mounting, it.power, it.light, it.color, it.tapeColor ?? '', it.tapeModel ?? '', it.acabamento ?? ''].join('|').toLowerCase()
 export const nomePadrao = (kind: 'perfil' | 'fita') => (kind === 'perfil' ? 'Perfil + Fita' : 'Fita LED')
 
 /** `ocs` (opcional) recebe cada peça colocada: a que linha da legenda pertence e onde está. */
@@ -69,7 +70,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
     if (!o || o.kind !== 'LIB') continue
     const s = c.spec ?? guessSpec(o.name)
     const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m = c.xf
-    add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color, produto: s.produto }, 'c' + c.id,
+    add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color, produto: s.produto, acabamento: s.acabamento }, 'c' + c.id,
       [m[0] * mx + m[2] * my + m[4], m[1] * mx + m[3] * my + m[5]], s.rooms)
   }
   for (const s of ed.shapes) {
@@ -79,18 +80,18 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
         kind: s.kind, name: sp?.name || nomePadrao(s.kind),
         mounting: sp?.mounting ?? '', power: s.wm ? `${String(s.wm).replace('.', ',')} W/m` : '', light: sp?.light ?? '',
         color: s.stroke, tapeColor: s.kind === 'perfil' ? s.tapeColor : undefined,
-        tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined, produto: sp?.produto,
+        tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined, produto: sp?.produto, acabamento: sp?.acabamento,
       }, 's' + s.id, midOfPath(s.pts), sp?.rooms, tapeMeters(s, unitToMeters))
       for (const it of s.itens ?? []) { // spots encaixados no perfil
         const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
-        add({ kind: 'peca', block: it.t, name: pp?.name || 'Spot de perfil', mounting: pp?.mounting || 'Perfil', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
+        add({ kind: 'peca', block: it.t, name: pp?.name || 'Spot de perfil', mounting: pp?.mounting || 'Perfil', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto, acabamento: pp?.acabamento }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
       }
     } else if (s.kind === 'trilho') {
       const sp = s.spec
-      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
+      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto, acabamento: sp?.acabamento }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
       for (const it of s.itens ?? []) {
         const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
-        add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
+        add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto, acabamento: pp?.acabamento }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
       }
     } else if (s.kind === 'fonte') {
       const sp = s.spec
@@ -110,7 +111,8 @@ export const qtyLabel = (it: Item) => (it.kind === 'perfil' || it.kind === 'fita
 // o nome digitado vale; o do bloco original e a espessura do perfil não aparecem.
 // Na fonte, potência e tensão vão junto do nome ("Fonte 18w 12v").
 export function describe(it: Item) {
-  if (it.kind !== 'fonte') return it.name
+  // o acabamento vai junto do nome em tudo (legenda, apresentação, resumo), sem repetir o que já foi digitado
+  if (it.kind !== 'fonte') return it.acabamento && !new RegExp(it.acabamento.slice(0, -1) + '[oa]', 'i').test(it.name) ? `${it.name} - ${it.acabamento}` : it.name
   const faltam = it.power.toLowerCase().split(' ').filter(p => p && !new RegExp(`(^|[^\\d.,])${p.replace(/([wv])$/, '\\s*$1')}(?![a-z])`, 'i').test(it.name))
   return [it.name, ...faltam].join(' ')
 }

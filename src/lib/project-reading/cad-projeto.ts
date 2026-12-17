@@ -7,7 +7,7 @@ import { addSummaryPages, type CabecalhoResumo } from './cad-summary'
 export function somarItens(desenhos: { nome: string; itens: Item[] }[]): Item[] {
   const soma = new Map<string, Item>()
   for (const d of desenhos) for (const it of d.itens) {
-    const k = [it.kind, it.name, it.mounting, it.power, it.light, it.block, it.tapeModel, it.tapeColor].join('|')
+    const k = [it.kind, it.name, it.mounting, it.power, it.light, it.block, it.tapeModel, it.tapeColor, it.acabamento].join('|')
     let a = soma.get(k)
     if (!a) { a = { ...it, key: k, qty: 0, meters: 0, keys: [], porAmbiente: {} }; soma.set(k, a) }
     a.qty += it.qty; a.meters += it.meters

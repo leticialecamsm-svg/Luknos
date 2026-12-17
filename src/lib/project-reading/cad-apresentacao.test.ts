@@ -29,8 +29,16 @@ describe('apresentação', () => {
       { id: 'g', amb: null, selo: 'Projeto', titulo: 'Observações', blocos: [{ id: 't', tipo: 'texto' as const, x: 36, y: 120, w: 300, texto: 'Primeira linha\n\nOutra linha com um texto bem comprido que precisa quebrar em várias.', tam: 14, negrito: false }] },
       { id: 's', amb: 'Sala', selo: 'Ambiente', titulo: 'Sala', blocos: [] },
     ]
-    expect(mapaPaginas(ambientes, extras).map(p => p.id ?? p.tipo)).toEqual(['capa', 'amb', 'luz', 's', 'amb', 'g', 'fim'])
+    expect(mapaPaginas(ambientes, extras).map(p => p.id ?? p.tipo)).toEqual(['capa', 'amb', 'amb', 's', 'amb', 'g', 'fim'])
     const bytes = await buildApresentacao({ info: plotPadrao(), titulo: 'X', logoAzul: null, logoBranca: null, foto: async () => null, drawPlan: () => {}, ambientes, extras })
+    expect((await PDFDocument.load(bytes)).getPageCount()).toBe(7)
+  })
+
+  it('cada página do ambiente tem a sua combinação', async () => {
+    const vistas = [{ planta: true, produtos: false, luz: false }, { planta: false, produtos: false, luz: true }, { planta: false, produtos: true, luz: false }, { planta: true, produtos: false, luz: true }]
+    const ambientes = [{ nome: 'Sala', areaM2: 20, caixa: [0, 0, 5, 4] as [number, number, number, number], produtos: Array.from({ length: 7 }, (_, i) => ({ item: item(i), qtd: 1, metros: 0 })), marcas: [], vistas }]
+    expect(mapaPaginas(ambientes).map(p => p.v ?? p.tipo)).toEqual(['capa', 0, 1, 2, 2, 3, 'fim'])
+    const bytes = await buildApresentacao({ info: plotPadrao(), titulo: 'X', logoAzul: null, logoBranca: null, foto: async () => null, drawPlan: () => {}, ambientes })
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(7)
   })
 })

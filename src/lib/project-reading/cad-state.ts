@@ -12,7 +12,7 @@ import type { CalcAmb, Aim } from './cad-calculo'
 export type M6 = [number, number, number, number, number, number]
 /** Especificação de um item do projeto (vai pra contagem e legenda). */
 export interface ProdutoLigado { source: string; ref: string; nome: string; foto: string | null; modelo?: string | null }
-export interface Spec { produto?: ProdutoLigado /* produto do catálogo (foto na apresentação) */; name: string; mounting: string; power: string; light: string; color: string; rooms?: string /* ambientes digitados; vazio = automático */; tapeModel?: string /* perfil: modelo da fita */; luz?: Luz /* facho: lâmpadas, fluxo/IES, pé-direito */; aim?: Aim /* luminária inclinada: ângulo e direção */; luzLin?: LuzLinear /* fita/perfil: efeito de luz (teto, marcenaria, sanca) */ }
+export interface Spec { produto?: ProdutoLigado /* produto do catálogo (foto na apresentação) */; name: string; mounting: string; power: string; light: string; color: string; acabamento?: 'Branco' | 'Preto'; rooms?: string /* ambientes digitados; vazio = automático */; tapeModel?: string /* perfil: modelo da fita */; luz?: Luz /* facho: lâmpadas, fluxo/IES, pé-direito */; aim?: Aim /* luminária inclinada: ângulo e direção */; luzLin?: LuzLinear /* fita/perfil: efeito de luz (teto, marcenaria, sanca) */ }
 export interface AreaMedida { id: number; nome: string; pts: number[]; meta: number; plano: number /* altura onde a luz é medida, m */ }
 export interface Shape {
   spec?: Spec

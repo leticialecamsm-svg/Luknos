@@ -33,6 +33,14 @@ export function CadSpecFields({ value, onChange, showPower = true, nameLabel = '
           <input list="cad-cores-luz" value={value.light} onChange={e => set({ light: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="ex. 3000K" className={campo} />
           <datalist id="cad-cores-luz">{CORES_LUZ.filter(Boolean).map(c => <option key={c} value={c} />)}</datalist></label>
       </div>
+      <label className="block text-[11px] text-gray-500">Cor do acabamento
+        <span className="flex gap-1.5 mt-0.5">
+          {([undefined, 'Branco', 'Preto'] as const).map(c => (
+            <button key={c ?? ''} type="button" onClick={() => set({ acabamento: c })} className={`flex-1 flex items-center justify-center gap-1.5 text-xs rounded border py-1 ${value.acabamento === c ? 'border-brand-600 bg-brand-50 text-gray-900 font-semibold' : 'border-gray-200 text-gray-600'}`}>
+              {c && <span className={`w-3 h-3 rounded-full border border-gray-400 ${c === 'Preto' ? 'bg-black' : 'bg-white'}`} />}{c ?? 'Não informado'}
+            </button>
+          ))}
+        </span></label>
       <ProdutoFields value={value.produto} onChange={produto => set({ produto, name: value.name.trim() || !produto ? value.name : produto.nome })} />
       {showPower && <LuzFields value={value.luz} nome={value.name} onChange={luz => set({ luz })} />}
       <label className="block text-[11px] text-gray-500">Ambientes
