@@ -281,10 +281,12 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
       for (const m of amb.marcas) {
         const sx = rx + rw / 2 + (m.x - cx) * k, sy = ry + rh / 2 - (m.y - cy) * k
         if (sx < PL.x || sx > PL.x + PL.w || sy < PL.y || sy > PL.y + PL.h) continue
-        const bx = sx + 7, by = sy - 7
-        page.drawCircle({ x: bx, y: H - by, size: 7.4, color: corDoItem(m.n), borderColor: BRANCO, borderWidth: 1.3 })
-        const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 7.6)
-        page.drawText(t, { x: bx - tw / 2, y: H - by - 2.7, size: 7.6, font: tipo.bold, color: BRANCO })
+        // a bolinha fica afastada da peça (com um fio fino até ela) pra não cobrir o símbolo
+        const bx = sx + 13, by = sy - 13, cor = corDoItem(m.n)
+        page.drawLine({ start: { x: sx + 2, y: H - (sy - 2) }, end: { x: bx - 3.2, y: H - (by + 3.2) }, thickness: 0.5, color: cor })
+        page.drawCircle({ x: bx, y: H - by, size: 4.6, color: cor, borderColor: BRANCO, borderWidth: 0.9 })
+        const t = String(m.n), tw = tipo.bold.widthOfTextAtSize(t, 5.4)
+        page.drawText(t, { x: bx - tw / 2, y: H - by - 1.9, size: 5.4, font: tipo.bold, color: BRANCO })
       }
       }
 
