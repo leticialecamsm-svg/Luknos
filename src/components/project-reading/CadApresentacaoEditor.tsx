@@ -36,6 +36,8 @@ interface Props {
   onBaixou: () => void
   /** Projeto de vários desenhos: em vez de baixar, entrega o PDF e passa pro próximo. */
   rotuloBaixar?: string
+  /** Projeto de vários desenhos: do segundo em diante, capa e página final são as do primeiro. */
+  semCapaFim?: boolean
   onConfirmar?: (bytes: Uint8Array) => void
   /** Páginas já desenhadas (vale enquanto o desenho não muda); sobrevive ao fechar e abrir de novo. */
   cachePaginas: Map<string, string>
@@ -52,7 +54,7 @@ function CampoAdiado({ valor, aoMudar, className, ms = 600 }: { valor: string; a
 }
 const pc = (v: number, tot: number) => `${(v / tot) * 100}%`
 
-export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gerar, salvar, onClose, onBaixou, rotuloBaixar, onConfirmar, cachePaginas }: Props) {
+export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gerar, salvar, onClose, onBaixou, rotuloBaixar, onConfirmar, semCapaFim, cachePaginas }: Props) {
   const [paginas, setPaginas] = useState<string[]>([])
   const [mapa, setMapa] = useState<PaginaMapa[]>([])
   const [ambs, setAmbs] = useState<AmbienteApres[]>([])
@@ -247,12 +249,13 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
         <div className="w-64 shrink-0 border-r border-gray-200 p-4 space-y-3 overflow-y-auto">
           <p className="text-sm font-bold text-navy flex items-center gap-1.5">Apresentação
             <Dica>É o PDF de verdade. Clique numa <b>foto de produto</b> ou na <b>imagem do ambiente</b> pra trocar: cole com <b>Ctrl+V</b>, escolha um arquivo ou volte pra original. Numa imagem do ambiente, depois de trocar, marque onde cada item está. Em cada produto também dá pra mudar o título ou ocultar da apresentação.</Dica></p>
-          {(['titulo', 'cliente', 'endereco'] as const).map(k => (
+          {semCapaFim && <p className="text-[11px] text-gray-500 bg-gray-50 rounded-lg px-2.5 py-2">A capa e a página final do projeto são as do primeiro desenho. Aqui você ajusta só as páginas.</p>}
+          {!semCapaFim && (['titulo', 'cliente', 'endereco'] as const).map(k => (
             <label key={k} className="block text-[11px] text-gray-500">{k === 'titulo' ? 'Título' : k === 'cliente' ? 'Cliente' : 'Endereço'}
               <CampoAdiado valor={apres[k]} aoMudar={v => setApres(p => ({ ...p, [k]: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
           ))}
-          <label className="block text-[11px] text-gray-500">Data
-            <CampoAdiado valor={apres.data ?? dataPadrao} aoMudar={v => setApres(p => ({ ...p, data: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
+          {!semCapaFim && <label className="block text-[11px] text-gray-500">Data
+            <CampoAdiado valor={apres.data ?? dataPadrao} aoMudar={v => setApres(p => ({ ...p, data: v }))} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>}
           <button onClick={() => { setNovaAberta(v => !v); setAmbNova(n => n || nomesAmbs[0] || '') }} className="w-full text-xs font-semibold border border-brand-600 text-brand-600 rounded-lg py-2 hover:bg-brand-50">+ Nova página</button>
           {novaAberta && (
             <div className="rounded-lg border border-gray-200 p-2 space-y-2">
@@ -344,6 +347,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
             {paginas.length === 0 && !erro && <p className="text-sm text-gray-500 flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Montando a apresentação…</p>}
             {paginas.map((src, i) => {
               const m = mapa[i], amb = m?.tipo === 'amb' && m.amb !== undefined ? ambs[m.amb] : undefined
+              if (semCapaFim && (m?.tipo === 'capa' || m?.tipo === 'fim')) return null
               if (m?.tipo === 'extra') {
                 const pg = apres.paginas?.find(x => x.id === m.id); if (!pg) return null
                 return <div key={pg.id} id={`pag-${pg.id}`}><CadPaginaLivre pagina={pg} numero={i + 1} selecionada={alvo?.k === 'pag' && alvo.id === pg.id}

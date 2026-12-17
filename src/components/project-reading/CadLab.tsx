@@ -3949,7 +3949,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       {model && apres && (
         <CadApresentacaoEditor dataPadrao={plot.data} apres={apres} setApres={fn => setApres(p => (p ? fn(p) : p))} dados={dadosApresentacao} gerar={(a, l) => montarApresentacao(a, l, passoProj?.paginaInicial)}
           salvar={a => salvarApresentacao(passoProj && a.titulo === passoProj.titulo ? { ...a, titulo: drawing?.name ?? a.titulo } : a)}
-          rotuloBaixar={passoProj ? (passoProj.i + 1 < passoProj.total ? 'Confirmar e ir pro próximo desenho' : 'Confirmar e baixar o arquivo da pasta') : undefined} onConfirmar={passoProj ? b => confirmaProj.current?.(b) : undefined} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
+          rotuloBaixar={passoProj ? (passoProj.i + 1 < passoProj.total ? 'Confirmar e ir pro próximo desenho' : 'Confirmar e baixar o arquivo da pasta') : undefined} onConfirmar={passoProj ? b => confirmaProj.current?.(b) : undefined} semCapaFim={!!passoProj && passoProj.i > 0} cachePaginas={(() => { let m = paginasApres.current.get(edRef.current); if (!m) { m = new Map(); paginasApres.current.set(edRef.current, m) } return m })()}
           onClose={() => { setApres(null); confirmaProj.current?.(null) }} onBaixou={() => { setApres(null); setAviso('Apresentação gerada — está nos seus downloads.') }} />
       )}
 
