@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -17,7 +17,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
-import { blocosMoveis, ehMovel, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
+import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
@@ -318,7 +318,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
-  const [menuMoveis, setMenuMoveis] = useState(false)
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
   const [libModalBusca, setLibModalBusca] = useState('')
@@ -4242,32 +4241,24 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 )}
               </div>
               <div className="relative">
-                <button onClick={() => setMenuPorta(v => !v)} title="Porta de giro ou de vidro" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'porta' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
-                  <DoorOpen className="w-3.5 h-3.5" /><span>Porta</span><ChevronDown className="w-3 h-3" />
+                <button onClick={() => setMenuPorta(v => !v)} title="Blocos: portas, janelas e móveis" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'porta' || tool === 'janela' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
+                  <LayoutGrid className="w-3.5 h-3.5" /><span>Blocos</span><ChevronDown className="w-3 h-3" />
                 </button>
-                {menuPorta && (
-                  <div className="absolute z-30 top-full left-0 mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuPorta(false)}>
-                    {([['giro', 0.7, 'Porta de giro 70 cm'], ['giro', 0.8, 'Porta de giro 80 cm'], ['giro', 0.9, 'Porta de giro 90 cm'], ['vidro', 0, 'Porta de vidro (folhas)']] as const).map(([tipo, larg, nome]) => (
-                      <button key={nome} onClick={() => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta'); setMenuPorta(false) }}
-                        className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50', tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg) && 'text-brand-700 font-semibold')}>{nome}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
-              <button onClick={() => { setDraft([]); setTool('janela') }} title="Janela: você escolhe o comprimento" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'janela' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
-                <AppWindow className="w-3.5 h-3.5" /><span>Janela</span>
-              </button>
-              <div className="relative">
-                <button onClick={() => setMenuMoveis(v => !v)} title="Móveis: cadeiras e poltrona" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary">
-                  <Armchair className="w-3.5 h-3.5" /><span>Móveis</span><ChevronDown className="w-3 h-3" />
-                </button>
-                {menuMoveis && (
-                  <div className="absolute z-30 top-full left-0 mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuMoveis(false)}>
-                    {blocosMoveis().map(b => (
-                      <button key={b.name} onClick={() => { colocarMovel(b); setMenuMoveis(false) }} className="w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50">{b.name.replace(PREFIXO_MOVEL, '')}</button>
-                    ))}
-                  </div>
-                )}
+                {menuPorta && (() => {
+                  const item = (nome: string, ativo: boolean, onClick: () => void) => <button key={nome} onClick={() => { onClick(); setMenuPorta(false) }} className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50', ativo && 'text-brand-700 font-semibold')}>{nome}</button>
+                  const titulo = (t: string) => <p key={'t' + t} className="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-400">{t}</p>
+                  const porta = (tipo: 'giro' | 'vidro', larg: number, nome: string) => item(nome, tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg), () => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta') })
+                  const moveis = blocosMoveis(), cats = Array.from(new Set(moveis.map(b => CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros')))
+                  return (
+                    <div className="absolute z-30 top-full left-0 mt-1 w-60 max-h-[70vh] overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuPorta(false)}>
+                      {titulo('Portas')}
+                      {porta('giro', 0.7, 'Porta de giro 70 cm')}{porta('giro', 0.8, 'Porta de giro 80 cm')}{porta('giro', 0.9, 'Porta de giro 90 cm')}{porta('vidro', 0, 'Porta de vidro (folhas)')}
+                      {titulo('Janelas')}
+                      {item('Janela (você escolhe o comprimento)', tool === 'janela', () => { setDraft([]); setTool('janela') })}
+                      {cats.map(c => (<div key={c}>{titulo(c)}{moveis.filter(b => (CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros') === c).map(b => item(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b)))}</div>))}
+                    </div>
+                  )
+                })()}
               </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
