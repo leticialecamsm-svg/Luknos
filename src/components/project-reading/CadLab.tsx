@@ -17,6 +17,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
+import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
@@ -1516,6 +1517,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         }
       }
     }
+    // parede feita de linhas soltas (e offset): preenche a faixa fechada por elas, como uma área própria
+    if ('fill' in patch) {
+      const linhas = e0.shapes.filter(x => ids.has(x.id) && x.kind === 'line' && !x.facho45 && x.pts.length >= 4)
+      const tira = new Set(linhas.map(x => x.id))
+      const velhas = e0.shapes.filter(x => x.kind === 'area' && x.fonte?.some(i => tira.has(i)))
+      if (linhas.length >= 2 || (velhas.length && !patch.fill)) {
+        const sem = e0.shapes.filter(x => !velhas.includes(x))
+        if (!patch.fill) { if (velhas.length) { commit({ ...e0, shapes: sem }); return } }
+        else {
+          const poly = faixaDeLinhas(linhas.map(x => x.pts), 0.002 / (m?.unitToMeters ?? 1))
+          if (!poly) { setAviso('Não consegui fechar a parede: as pontas das linhas precisam se tocar.'); return }
+          commit({ ...e0, shapes: [{ id: e0.next, kind: 'area', pts: poly, stroke: patch.fill, fill: patch.fill, fonte: linhas.map(x => x.id) }, ...sem], next: e0.next + 1 })
+          setAviso(null)
+          return
+        }
+      }
+    }
     commit({
       ...e0,
       shapes: e0.shapes.map(s => (ids.has(s.id) ? { ...s, ...patch, spec: s.spec && patch.stroke ? { ...s.spec, color: patch.stroke } : s.spec } : s)),
@@ -1567,6 +1585,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     for (const s of ed.shapes) {
       const key = 's' + s.id
+      if (s.kind === 'area') continue
       if (s.kind === 'circle') out.push({ x: s.pts[0], y: s.pts[1], kind: 'bloco', key })
       else for (let i = 0; i < s.pts.length; i += 2) {
         out.push({ x: s.pts[i], y: s.pts[i + 1], kind: 'ponta', key })
@@ -1694,7 +1713,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const poly = textPoly(s)
         d = inRings([Float64Array.from(poly)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, poly[i], poly[i + 1], poly[(i + 2) % 8], poly[(i + 3) % 8])))
         if (s.kind === 'arrow') d = Math.min(d, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]))
-      } else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
+      } else if (s.kind === 'area') { d = inRings([Float64Array.from(s.pts)], wx, wy) ? tol * 0.9 : Infinity } // área: só pega por último, sem atrapalhar as linhas em cima
+      else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
       else {
         for (let i = 0; i < 8; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[(i + 2) % 8], s.pts[(i + 3) % 8]))
@@ -2627,6 +2647,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       if (s.kind === 'line' && s.facho45) continue // desenhado junto da direção da luz
+      if (s.kind === 'area') { // parede preenchida: só a cor, por baixo das linhas
+        ctx.beginPath()
+        for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+        ctx.closePath(); ctx.fillStyle = s.fill ?? '#888'; ctx.fill('evenodd')
+        if (on) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.stroke() }
+        continue
+      }
       if (s.kind === 'fonte') {
         if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
@@ -4112,7 +4139,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <option value="">Contínuo</option><option value="tracejada">Tracejado</option><option value="pontilhada">Pontilhado</option>
                 </select></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
-                <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
+                <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
