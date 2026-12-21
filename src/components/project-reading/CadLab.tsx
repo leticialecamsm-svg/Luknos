@@ -251,8 +251,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const selRef = useRef(sel); selRef.current = sel
   const clip = useRef<{ ed: Edits; keys: string[] } | null>(null)
   const [draft, setDraft] = useState<number[][]>([]) // pontos já clicados da ferramenta atual
-  const [stroke, setStroke] = useState('#22d3ee')
-  const [fill, setFill] = useState('#f59e0b')
+  const [stroke, setStroke] = useState('#a9b0b2')
+  const [fill, setFill] = useState('#c7c5c2')
   const [useFill, setUseFill] = useState(false)
   const [padraoFill, setPadraoFill] = useState<Shape['padrao']>(undefined) // preenchimento das formas novas: liso ou madeira
   const [estiloLinha, setEstiloLinha] = useState<Shape['estilo']>(undefined) // traço das linhas novas
