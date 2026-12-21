@@ -36,6 +36,7 @@ import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type 
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
+import { cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
 import { cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
@@ -79,7 +80,7 @@ const efeitoDe = (l: LuzLinear) => { let f = efeitos.get(l); if (!f) { f = efeit
 const fachos = new WeakMap<Luz, ReturnType<typeof facho>>()
 const fachoDe = (l: Luz) => { let f = fachos.get(l); if (!f) { f = facho(l); fachos.set(l, f) } return f }
 import { modeloDaCaixa, acharIguais, descricaoAoLado, type Modelo, type Achado } from '@/lib/project-reading/cad-symbols'
-import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
+import { serializeState, restoreState, refitSizes, EMPTY_EDITS as EMPTY, type M6, type Shape, type Dim, type Cp, type Edits, type SavedState, type Spec, type ItemModelo, atualizarBlocos } from '@/lib/project-reading/cad-state'
 import { CadShareButton } from './CadShareButton'
 import { CadApresentacaoEditor, type ApresState } from './CadApresentacaoEditor'
 import { ctxDePapel } from '@/lib/project-reading/cad-raster'
@@ -319,6 +320,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
+  const [menuCotaLuz, setMenuCotaLuz] = useState(false)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
@@ -919,6 +921,40 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const alvo: Alvo = sh.kind === 'line' || sh.kind === 'rect' ? { t: 's', id: sh.id } : null
       for (let i = 0; i + 3 < pts.length; i += 2) cb([pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], alvo, i / 2)
     }
+  }
+  // ── Cotar luminárias ─────────────────────────────────────────────────────
+  const luminariasDe = (e0: Edits) => { const m = modelRef.current; return m ? e0.cp.filter(c => m.objs[c.src]?.kind === 'LIB' && !ehMovel(m.objs[c.src].name)) : [] }
+  /** modo: 'selecionadas' (só as marcadas), 'sem' (todas que ainda não têm cota) ou 'tirar' (tira as cotas das marcadas). */
+  function cotarLuminarias(modo: 'selecionadas' | 'sem' | 'tirar') {
+    const m = modelRef.current; if (!m) return
+    const e0 = edRef.current, u = m.unitToMeters, tolC = 0.05 / u
+    const marcadas = new Set(selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))))
+    const todas = luminariasDe(e0), centro = (c: Cp) => centroDoBloco(c.src, c.xf)
+    if (modo === 'tirar') {
+      const alvo = todas.filter(c => marcadas.has(c.id)).map(centro)
+      if (!alvo.length) { setAviso('Selecione as luminárias que perdem a cota.'); return }
+      const dims = e0.dims.filter(d => !alvo.some(c => Math.hypot(d.ax - c[0], d.ay - c[1]) <= tolC || Math.hypot(d.bx - c[0], d.by - c[1]) <= tolC))
+      commit({ ...e0, dims }); setAviso(`${e0.dims.length - dims.length} cota(s) de luminária retirada(s).`); return
+    }
+    const alvo = todas.filter(c => (modo === 'sem' ? true : marcadas.has(c.id)) && !temCota(centro(c), e0.dims, tolC))
+    if (!alvo.length) { setAviso(modo === 'sem' ? 'Todas as luminárias já têm cota.' : 'Selecione luminárias que ainda não têm cota.'); return }
+    // paredes e traços do desenho (sem as próprias luminárias e móveis); traço curto demais é detalhe, não parede
+    const segs: SegCota[] = [], minLen = 0.4 / u
+    cadaTraco((q, alvoT) => {
+      if (Math.hypot(q[2] - q[0], q[3] - q[1]) < minLen) return
+      if (alvoT?.t === 's' && e0.shapes.find(x => x.id === alvoT.id)?.dash) return // linha guia não é parede
+      segs.push(q)
+    })
+    let next = e0.next, sem = 0
+    const novas: Dim[] = []
+    for (const c of alvo) {
+      const ds = cotasDaLuminaria(centro(c), segs, 0.02 / u)
+      if (!ds.length) { sem++; continue }
+      for (const d of ds) novas.push({ ...d, id: next++ })
+    }
+    if (!novas.length) { setAviso('Não achei parede por perto dessas luminárias.'); return }
+    commit({ ...e0, dims: [...e0.dims, ...novas], next })
+    setAviso(`${novas.length} cota(s) em ${alvo.length - sem} luminária(s).${sem ? ` ${sem} sem parede por perto.` : ''}`)
   }
   function aparar(wx: number, wy: number, inteira = false) {
     const m = modelRef.current; if (!m) return
@@ -4375,6 +4411,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     </span>
                     Cotar perfis
                   </button>
+                )
+              })()}
+              {(() => {
+                const lumis = luminariasDe(ed), tolC = model ? 0.05 / model.unitToMeters : 0
+                const marcadas = lumis.filter(c => sel.includes('c' + c.id))
+                const semCota = model ? lumis.filter(c => !temCota(centroDoBloco(c.src, c.xf), ed.dims, tolC)) : []
+                const item = (nome: string, desabilitado: boolean, modo: 'selecionadas' | 'sem' | 'tirar') => (
+                  <button key={modo} disabled={desabilitado} onClick={() => { cotarLuminarias(modo); setMenuCotaLuz(false) }} className="w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-white">{nome}</button>
+                )
+                return (
+                  <div className="relative">
+                    <button onClick={() => setMenuCotaLuz(v => !v)} disabled={!lumis.length} title="Cota cada luminária até a parede mais próxima, nas duas direções" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40">
+                      Cotar luminárias<ChevronDown className="w-3 h-3" />
+                    </button>
+                    {menuCotaLuz && (
+                      <div className="absolute z-30 top-full left-0 mt-1 w-64 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuCotaLuz(false)}>
+                        {item(`Cotar as selecionadas${marcadas.length ? ` (${marcadas.length})` : ''}`, !marcadas.length, 'selecionadas')}
+                        {item(`Cotar todas que estão sem cota (${semCota.length})`, !semCota.length, 'sem')}
+                        {item('Tirar as cotas das selecionadas', !marcadas.length, 'tirar')}
+                      </div>
+                    )}
+                  </div>
                 )
               })()}
               <button onClick={() => fit(0)} title="Ajustar a planta na tela" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary"><Maximize className="w-3.5 h-3.5" /><span className="hidden 2xl:inline">Ajustar</span></button>
