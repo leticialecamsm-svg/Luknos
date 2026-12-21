@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -17,7 +17,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
-import { blocosMoveis, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
+import { blocosMoveis, ehMovel, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
@@ -1504,6 +1504,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const cx = (b[0] + b[2]) / 2, cy = (b[1] + b[3]) / 2
     commit(applyXf(edRef.current, selRef.current, h ? [-1, 0, 0, 1, 2 * cx, 0] : [1, 0, 0, -1, 0, 2 * cy]))
   }
+  // camadas: leva o que está selecionado pra frente ou pra trás dos outros (a ordem do desenho é a ordem da lista)
+  function mudarOrdem(frente: boolean) {
+    const e0 = edRef.current
+    const sids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
+    const cids = new Set(selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))))
+    if (!sids.size && !cids.size) return
+    const ordena = <T extends { id: number }>(l: T[], ids: Set<number>) => { const a = l.filter(x => ids.has(x.id)), b = l.filter(x => !ids.has(x.id)); return frente ? [...b, ...a] : [...a, ...b] }
+    commit({ ...e0, shapes: ordena(e0.shapes, sids), cp: ordena(e0.cp, cids) })
+  }
   function actDelete() {
     const cortes = recorteRef.current ?? []
     if (!selRef.current.length && !cortes.length) return
@@ -1663,6 +1672,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return out
   }, [ed, model])
 
+  /** Eixo central do que está selecionado (formas simples e blocos): o ponto que se agarra pra mover. */
+  function eixoCentral(e: Edits, keys: string[]): [number, number] | null {
+    const m = modelRef.current; if (!m || !keys.length) return null
+    const pts: [number, number][] = []
+    for (const k of keys) {
+      const id = Number(k.slice(1))
+      if (k[0] === 'c') { const c = e.cp.find(x => x.id === id); if (!c || m.objs[c.src]?.kind !== 'LIB') return null; pts.push(centroDoBloco(c.src, c.xf)) }
+      else if (k[0] === 's') {
+        const sh = e.shapes.find(x => x.id === id)
+        if (!sh || !['circle', 'rect', 'area', 'porta', 'janela', 'line', 'text', 'arrow'].includes(sh.kind) || sh.facho45) return null
+        if (sh.kind === 'circle') pts.push([sh.pts[0], sh.pts[1]])
+        else { const xs = sh.pts.filter((_, i) => i % 2 === 0), ys = sh.pts.filter((_, i) => i % 2 === 1); pts.push([(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]) }
+      } else return null
+    }
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1])
+    return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]
+  }
   function centroDoBloco(src: number, xf: M6): [number, number] {
     const [x0, y0, x1, y1] = model!.objs[src].bbox
     return ap6(xf, (x0 + x1) / 2, (y0 + y1) / 2)
@@ -1785,7 +1811,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       } else if (s.kind === 'porta') {
         const g = portaPontos(s)
         d = Math.min(distSeg(wx, wy, g.hx, g.hy, g.ex, g.ey), s.folhas ? Infinity : Math.min(distSeg(wx, wy, g.hx, g.hy, g.tx, g.ty), distSeg(wx, wy, g.ex, g.ey, g.tx, g.ty)))
-      } else if (s.kind === 'area') { d = inRings([Float64Array.from(s.pts)], wx, wy) ? tol * 0.9 : Infinity } // área: só pega por último, sem atrapalhar as linhas em cima
+      } else if (s.kind === 'area') { d = inRings([Float64Array.from(s.pts)], wx, wy) ? 0 : Infinity } // área: só pega por último, sem atrapalhar as linhas em cima
       else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
       else {
@@ -1793,7 +1819,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const miolo = s.anel ? e.shapes.find(x => x.id === s.anel) : undefined
         if (s.fill && inRings([Float64Array.from(s.pts)], wx, wy) && !(miolo && inRings([Float64Array.from(miolo.pts)], wx, wy))) d = 0
       }
-      if (d <= tol) consider('s' + s.id, d * 0.5)
+      if (d === 0 && s.fill && (s.kind === 'circle' || s.kind === 'rect' || s.kind === 'area')) consider('s' + s.id, tol * 1.01) // dentro de uma forma preenchida: só pega se não houver nada por cima (luminária, linha, borda)
+      else if (d <= tol) consider('s' + s.id, d * 0.5)
     }
     for (const c of e.cp) consider('c' + c.id, hitObj(c.src, c.xf, wx, wy, tol))
     for (let i = 0; i < model.objs.length; i++) {
@@ -2520,49 +2547,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     // 4) movidos e cópias
     for (const k of Object.keys(ed.ov)) { const v = ed.ov[Number(k)]; if (v) drawInst(Number(k), v, selSet.has('o' + k)) }
-    for (const c of ed.cp) drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
-    // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
-    if (printing ? plot.rotulos : verRotulos) {
-      // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
-      const px = printing ? (0.11 / model.unitToMeters) * scale : 11
-      if (px >= (printing ? 0.8 : 5)) for (const c of ed.cp) {
-        const o = model.objs[c.src]; if (!o || o.kind !== 'LIB' || !layerVis[o.layer]) continue
-        const sp = c.spec; const linhas = [sp?.name, sp?.power].map(t => (t ?? '').trim()).filter(Boolean)
-        if (!linhas.length) continue
-        const [bx0, by0, bx1, by1] = o.bbox, m = c.xf
-        if (!printing && Math.max(bx1 - bx0, by1 - by0) * Math.hypot(m[0], m[1]) * scale < 16) continue
-        const xs = [ap6(m, bx0, by0), ap6(m, bx1, by0), ap6(m, bx1, by1), ap6(m, bx0, by1)]
-        const gx = Math.max(...xs.map(q => q[0])), gy = (Math.max(...xs.map(q => q[1])) + Math.min(...xs.map(q => q[1]))) / 2
-        const [sx, sy] = toScreen(gx, gy, w, h)
-        const cor = printing ? '#1f2937' : selSet.has('c' + c.id) ? SEL : '#fde68a'
-        linhas.forEach((t, i) => drawText(t.length > 28 ? t.slice(0, 27) + '…' : t, sx + px * 0.4, sy + px * (0.35 + i * 1.15) - (linhas.length - 1) * px * 0.55, px, 0, cor))
-      }
-    }
-    // atributos dos blocos da biblioteca (texto de cada campo, no valor preenchido ou padrão)
-    for (const c of ed.cp) {
-      const defs = model.objs[c.src]?.attdefs
-      if (!defs || !layerVis[model.objs[c.src].layer]) continue
-      const sc = Math.hypot(c.xf[0], c.xf[1]), rot0 = Math.atan2(c.xf[1], c.xf[0])
-      for (const d of defs) {
-        const text = d.constant ? d.def : (c.attrs?.[d.tag] ?? d.def)
-        if (d.hidden || !text) continue
-        const [wx, wy] = ap6(c.xf, d.x, d.y)
-        const [x, y] = toScreen(wx, wy, w, h)
-        const px = d.h * sc * scale
-        if (px < 0.4 || px > 600 || x < -300 || x > w + 300 || y < -100 || y > h + 100) continue
-        ctx.save(); ctx.translate(x, y); ctx.rotate(-(d.rot + rot0))
-        const color = selSet.has('c' + c.id) ? SEL : naFolha(d.col)
-        ctx.fillStyle = color
-        if (px < minLegivel) { ctx.globalAlpha = 0.55; const bw = Math.max(2, text.length * px * 0.55); ctx.fillRect(d.ha === 1 || d.ha === 4 ? -bw / 2 : d.ha === 2 ? -bw : 0, -Math.max(1, px * 0.8), bw, Math.max(1, px * 0.8)); ctx.globalAlpha = 1 }
-        else {
-          ctx.font = `${px}px sans-serif`
-          ctx.textAlign = d.ha === 1 || d.ha === 4 ? 'center' : d.ha === 2 ? 'right' : 'left'
-          ctx.textBaseline = d.ha === 4 || d.va === 2 ? 'middle' : d.va === 3 ? 'top' : d.va === 1 ? 'bottom' : 'alphabetic'
-          escrever(text, px, -(d.rot + rot0))
-        }
-        ctx.restore()
-      }
-    }
     // seleção de objetos ainda no lugar
     for (const k of Array.from(selSet)) if (k[0] === 'o' && !dirty(Number(k.slice(1)))) drawInst(Number(k.slice(1)), ID6, true)
 
@@ -2903,6 +2887,61 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const nomes = mira.guias.map(g => g.tipo).filter(t => t !== 'reto')
       if (nomes.length) { const texto = Array.from(new Set(nomes)).join(' + '); ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(texto, mx + 10, my + 18); ctx.fillStyle = '#4ade80'; ctx.fillText(texto, mx + 10, my + 18) }
     }
+    // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
+    for (const c of [...ed.cp].sort((a, b) => Number(ehMovel(model.objs[b.src]?.name ?? '')) - Number(ehMovel(model.objs[a.src]?.name ?? '')))) drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
+    if (printing ? plot.rotulos : verRotulos) {
+      // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
+      const px = printing ? (0.11 / model.unitToMeters) * scale : 11
+      if (px >= (printing ? 0.8 : 5)) for (const c of ed.cp) {
+        const o = model.objs[c.src]; if (!o || o.kind !== 'LIB' || !layerVis[o.layer]) continue
+        const sp = c.spec; const linhas = [sp?.name, sp?.power].map(t => (t ?? '').trim()).filter(Boolean)
+        if (!linhas.length) continue
+        const [bx0, by0, bx1, by1] = o.bbox, m = c.xf
+        if (!printing && Math.max(bx1 - bx0, by1 - by0) * Math.hypot(m[0], m[1]) * scale < 16) continue
+        const xs = [ap6(m, bx0, by0), ap6(m, bx1, by0), ap6(m, bx1, by1), ap6(m, bx0, by1)]
+        const gx = Math.max(...xs.map(q => q[0])), gy = (Math.max(...xs.map(q => q[1])) + Math.min(...xs.map(q => q[1]))) / 2
+        const [sx, sy] = toScreen(gx, gy, w, h)
+        const cor = printing ? '#1f2937' : selSet.has('c' + c.id) ? SEL : '#fde68a'
+        linhas.forEach((t, i) => drawText(t.length > 28 ? t.slice(0, 27) + '…' : t, sx + px * 0.4, sy + px * (0.35 + i * 1.15) - (linhas.length - 1) * px * 0.55, px, 0, cor))
+      }
+    }
+    // atributos dos blocos da biblioteca (texto de cada campo, no valor preenchido ou padrão)
+    for (const c of ed.cp) {
+      const defs = model.objs[c.src]?.attdefs
+      if (!defs || !layerVis[model.objs[c.src].layer]) continue
+      const sc = Math.hypot(c.xf[0], c.xf[1]), rot0 = Math.atan2(c.xf[1], c.xf[0])
+      for (const d of defs) {
+        const text = d.constant ? d.def : (c.attrs?.[d.tag] ?? d.def)
+        if (d.hidden || !text) continue
+        const [wx, wy] = ap6(c.xf, d.x, d.y)
+        const [x, y] = toScreen(wx, wy, w, h)
+        const px = d.h * sc * scale
+        if (px < 0.4 || px > 600 || x < -300 || x > w + 300 || y < -100 || y > h + 100) continue
+        ctx.save(); ctx.translate(x, y); ctx.rotate(-(d.rot + rot0))
+        const color = selSet.has('c' + c.id) ? SEL : naFolha(d.col)
+        ctx.fillStyle = color
+        if (px < minLegivel) { ctx.globalAlpha = 0.55; const bw = Math.max(2, text.length * px * 0.55); ctx.fillRect(d.ha === 1 || d.ha === 4 ? -bw / 2 : d.ha === 2 ? -bw : 0, -Math.max(1, px * 0.8), bw, Math.max(1, px * 0.8)); ctx.globalAlpha = 1 }
+        else {
+          ctx.font = `${px}px sans-serif`
+          ctx.textAlign = d.ha === 1 || d.ha === 4 ? 'center' : d.ha === 2 ? 'right' : 'left'
+          ctx.textBaseline = d.ha === 4 || d.va === 2 ? 'middle' : d.va === 3 ? 'top' : d.va === 1 ? 'bottom' : 'alphabetic'
+          escrever(text, px, -(d.rot + rot0))
+        }
+        ctx.restore()
+      }
+    }
+    // eixo central do que está selecionado: a alça pra mover (arrasta por ele e o centro é que gruda nos pontos)
+    if (!printing && tool === 'select') {
+      const ce = eixoCentral(ed, Array.from(selSet))
+      if (ce) {
+        const [ex, ey] = toScreen(ce[0], ce[1], w, h)
+        ctx.save(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#111827'; ctx.fillStyle = '#fbbf24'
+        ctx.beginPath(); ctx.arc(ex, ey, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke()
+        ctx.beginPath(); ctx.moveTo(ex - 11, ey); ctx.lineTo(ex + 11, ey); ctx.moveTo(ex, ey - 11); ctx.lineTo(ex, ey + 11); ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.2; ctx.stroke()
+        ctx.restore()
+      }
+    }
     // 6) cotas
     const drawDim = (d: Dim, color: string, lw: number) => {
       const g = dimGeom(d)
@@ -3227,6 +3266,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const tol = 8 / view.current.scale
         const gi = gripsOf(s).findIndex(([gx, gy]) => Math.abs(gx - wx) <= tol && Math.abs(gy - wy) <= tol)
         if (gi >= 0) { gesture.current = { type: 'grip', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: gi, moved: false }; return }
+      }
+    }
+    { // eixo central da seleção: agarra e move com o centro grudando nos pontos
+      const ce = eixoCentral(edRef.current, selRef.current)
+      if (ce && Math.hypot(ce[0] - wx, ce[1] - wy) <= 10 / view.current.scale) {
+        gesture.current = { type: 'move', x: px, y: py, cx: 0, cy: 0, base: edRef.current, keys: selRef.current, start: [wx, wy], moved: false, centro: ce }; return
       }
     }
     const nome = e.shiftKey ? null : nomeDeAmbienteEm(wx, wy)
@@ -3916,6 +3961,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'u') setTool('fillet')
       else if (k === 'y') setTool('copiar')
       else if (k === 'q') setTool('facho')
+      else if (k === ']' && selRef.current.length) mudarOrdem(true)
+      else if (k === '[' && selRef.current.length) mudarOrdem(false)
       else if (k === 'i') setTool('identificar')
       else if (k === 'l') setTool('linha')
       else if (k === 'r') setTool('retangulo')
@@ -4269,6 +4316,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <AB onClick={() => { const a = parseFloat(angulo.replace(',', '.')); if (!isNaN(a)) actRotate(a) }} icon={<RotateCw className="w-3.5 h-3.5" />} label="Girar" disabled={!sel.length} />
               <AB onClick={() => actMirror(true)} icon={<FlipHorizontal className="w-3.5 h-3.5" />} label="Espelhar ↔" disabled={!sel.length} />
               <AB onClick={() => actMirror(false)} icon={<FlipVertical className="w-3.5 h-3.5" />} label="Espelhar ↕" disabled={!sel.length} />
+              <AB onClick={() => mudarOrdem(true)} icon={<BringToFront className="w-3.5 h-3.5" />} label="Trazer pra frente (]) " disabled={!sel.length} />
+              <AB onClick={() => mudarOrdem(false)} icon={<SendToBack className="w-3.5 h-3.5" />} label="Enviar pra trás ([)" disabled={!sel.length} />
               <AB onClick={actDelete} icon={<Trash2 className="w-3.5 h-3.5" />} label="Apagar" disabled={!sel.length} />
               <AB onClick={() => openSpecs(sel)} icon={<Tag className="w-3.5 h-3.5" />} label="Especificações" disabled={!specKeys(sel).length} />
               <span className="w-px h-5 bg-gray-200 mx-1" />
