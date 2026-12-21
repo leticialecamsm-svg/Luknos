@@ -37,4 +37,15 @@ describe('estado salvo do laboratório CAD', () => {
     expect(reopened.edits.dims).toEqual(edits.dims)
     expect(reopened.layerVis).toEqual(reopened.model.layers.map(l => l.name !== 'A'))
   })
+  it('guia salva com milhões de metros volta com tamanho normal, na mesma direção e ponto de origem', () => {
+    const base = buildCadModel(db([line('10', 0)]))
+    const guia = { id: 7, kind: 'line' as const, pts: [2585919.05, 4.1, -2585927.85, 4.1], stroke: '#22d3ee', fill: null, dash: true }
+    const normal = { id: 8, kind: 'line' as const, pts: [0, 0, 3, 0], stroke: '#22d3ee', fill: null, dash: true }
+    const r = restoreState(base, { v: 1, ov: [], cp: [], shapes: [guia, normal], dims: [], next: 9, libs: [], hidden: [] })
+    const g = r.edits.shapes[0].pts
+    expect(Math.hypot(g[2] - g[0], g[3] - g[1])).toBeLessThanOrEqual(1001)
+    expect(g[1]).toBeCloseTo(4.1); expect(g[3]).toBeCloseTo(4.1)
+    expect((g[0] + g[2]) / 2).toBeCloseTo(-4.4, 0)
+    expect(r.edits.shapes[1].pts).toEqual([0, 0, 3, 0])
+  })
 })

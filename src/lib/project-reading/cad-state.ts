@@ -26,6 +26,7 @@ export interface Shape {
   tapeColor?: string // cor da fita dentro do perfil
   wm?: number; volt?: number // fita: potência por metro e tensão
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
+  padrao?: 'madeira' /* preenchimento com veios de madeira (marcenaria); vazio = cor lisa */
   fonte?: number[] /* área (parede): ids das linhas que a formam */
   anel?: number /* retângulo preenchido só até o retângulo de dentro (id): parede entre os dois */
   facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; forca?: number /* facho em corte: potência da fita, W/m (9,6 se vazio) */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
@@ -161,6 +162,16 @@ export function restoreState(base: CadModel, saved: SavedState) {
     if (src === undefined) lost++; else cp.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
   }
   let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos, cut: saved.cut ? cortesDeVolta(base, saved.cut, byHandle) : undefined }
+  // guias (linhas ciano tracejadas) salvas com milhões de metros por causa de um traço perdido: reencurta em torno do ponto de origem
+  const maxGuia = 500 / unit
+  edits = { ...edits, shapes: edits.shapes.map(sh => {
+    if (sh.kind !== 'line' || !sh.dash || sh.stroke !== '#22d3ee' || sh.pts.length !== 4) return sh
+    const [x0, y0, x1, y1] = sh.pts, L = Math.hypot(x1 - x0, y1 - y0)
+    if (Number.isFinite(L) && L <= 2 * maxGuia) return sh
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, ux = (x1 - x0) / L, uy = (y1 - y0) / L
+    if (!Number.isFinite(cx + cy + ux + uy)) return sh
+    return { ...sh, pts: [cx - ux * maxGuia, cy - uy * maxGuia, cx + ux * maxGuia, cy + uy * maxGuia] }
+  }) }
   // trabalho salvo antes da correção de unidade: ajusta o tamanho do que foi colocado
   const antes = base.declaredUnitToMeters
   if (saved.unit === undefined && antes !== undefined && antes !== unit) edits = refitSizes(model, edits, libDefs, antes)

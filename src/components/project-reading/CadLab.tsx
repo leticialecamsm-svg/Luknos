@@ -190,6 +190,28 @@ function desenharPorta(ctx: CanvasRenderingContext2D, s: Pick<Shape, 'pts' | 'la
   }
   ctx.restore()
 }
+/** Veios de madeira discretos dentro do caminho atual (precisa estar com o caminho da forma montado). x0..y1 = caixa da forma na tela. */
+function veiosDeMadeira(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, passo: number, cor: string) {
+  const W = x1 - x0, H = y1 - y0; if (!(W > 2 && H > 2)) return
+  const horiz = W >= H, along = horiz ? W : H, across = horiz ? H : W
+  const sp = Math.max(passo, across / 70, 3)
+  if (sp > across) return
+  ctx.save(); ctx.clip()
+  ctx.strokeStyle = cor; ctx.lineWidth = 0.7; ctx.globalAlpha = 0.55; ctx.lineCap = 'round'
+  const n = Math.floor(across / sp)
+  for (let i = 1; i <= n; i++) {
+    const h1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1, h2 = Math.abs(Math.sin(i * 78.233) * 12345.678) % 1 // "aleatório" fixo por veio
+    const a0 = along * (h1 * 0.25), a1 = along * (1 - h2 * 0.3), amp = sp * (0.25 + 0.3 * h1), freq = (2 * Math.PI) / (along * (0.35 + 0.5 * h2)), ph = h1 * 6
+    ctx.beginPath()
+    for (let t = a0; t <= a1; t += Math.max(2, along / 40)) {
+      const off = i * sp + amp * Math.sin(t * freq + ph)
+      const x = horiz ? x0 + t : x0 + off, y = horiz ? y0 + off : y0 + t
+      if (t === a0) ctx.moveTo(x, y); else ctx.lineTo(x, y)
+    }
+    ctx.stroke()
+  }
+  ctx.restore()
+}
 /** Janela em planta: retângulo da espessura da parede com o vidro no meio. pts = [início, fim] do vão; w = espessura. */
 function desenharJanela(ctx: CanvasRenderingContext2D, s: Pick<Shape, 'pts' | 'w'>, P: (x: number, y: number) => [number, number], cor: string, lw: number) {
   const [x0, y0, x1, y1] = s.pts, L = Math.hypot(x1 - x0, y1 - y0) || 1e-9, nx = -(y1 - y0) / L * (s.w ?? 0) / 2, ny = (x1 - x0) / L * (s.w ?? 0) / 2
@@ -232,6 +254,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [stroke, setStroke] = useState('#22d3ee')
   const [fill, setFill] = useState('#f59e0b')
   const [useFill, setUseFill] = useState(false)
+  const [padraoFill, setPadraoFill] = useState<Shape['padrao']>(undefined) // preenchimento das formas novas: liso ou madeira
   const [estiloLinha, setEstiloLinha] = useState<Shape['estilo']>(undefined) // traço das linhas novas
   const [angulo, setAngulo] = useState('45')
   // medidas digitadas depois do primeiro clique (linha, retângulo, círculo), em metros
@@ -1540,7 +1563,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(r.ed)
     setAviso(r.perfil ? 'Cota e perfil redimensionados.' : 'Cota redimensionada.')
   }
-  function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill' | 'estilo'>>) {
+  function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill' | 'estilo' | 'padrao'>>) {
     const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
     const cids = new Set(patch.stroke ? selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))) : [])
     if (!ids.size && !cids.size) return
@@ -1569,7 +1592,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         else {
           const poly = faixaDeLinhas(linhas.map(x => x.pts), 0.002 / (m?.unitToMeters ?? 1))
           if (!poly) { setAviso('Não consegui fechar a parede: as pontas das linhas precisam se tocar.'); return }
-          commit({ ...e0, shapes: [{ id: e0.next, kind: 'area', pts: poly, stroke: patch.fill, fill: patch.fill, fonte: linhas.map(x => x.id) }, ...sem], next: e0.next + 1 })
+          commit({ ...e0, shapes: [{ id: e0.next, kind: 'area', pts: poly, stroke: patch.fill, fill: patch.fill, fonte: linhas.map(x => x.id), padrao: patch.padrao ?? padraoFill }, ...sem], next: e0.next + 1 })
           setAviso(null)
           return
         }
@@ -1577,7 +1600,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     commit({
       ...e0,
-      shapes: e0.shapes.map(s => (ids.has(s.id) ? { ...s, ...patch, spec: s.spec && patch.stroke ? { ...s.spec, color: patch.stroke } : s.spec } : s)),
+      shapes: e0.shapes.map(s => (ids.has(s.id) ? { ...s, ...patch, spec: s.spec && patch.stroke ? { ...s.spec, color: patch.stroke } : s.spec } : 'padrao' in patch && s.kind === 'area' && s.fonte?.some(i => ids.has(i)) ? { ...s, padrao: patch.padrao } : s)),
       cp: e0.cp.map(c => (cids.has(c.id) && m?.objs[c.src]?.kind === 'LIB' ? { ...c, spec: { ...(c.spec ?? guessSpec(m.objs[c.src].name)), color: patch.stroke! } } : c)),
     })
   }
@@ -2701,7 +2724,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (s.kind === 'area') { // parede preenchida: só a cor, por baixo das linhas
         ctx.beginPath()
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
-        ctx.closePath(); ctx.fillStyle = s.fill ?? '#888'; ctx.fill('evenodd')
+        ctx.closePath(); ctx.fillStyle = s.fill ?? '#888'
+        if (s.padrao === 'madeira') {
+          ctx.globalAlpha = 0.3; ctx.fill('evenodd'); ctx.globalAlpha = 1
+          let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
+          for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
+          veiosDeMadeira(ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill ?? '#888')
+        } else ctx.fill('evenodd')
         if (on) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.stroke() }
         continue
       }
@@ -2769,6 +2798,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (miolo) { // parede: o retângulo de fora menos o de dentro
           for (let i = 0; i < 8; i += 2) { const [x, y] = toScreen(miolo.pts[i], miolo.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
           ctx.closePath(); ctx.fill('evenodd'); shapePath(s)
+        } else if (s.padrao === 'madeira') {
+          ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1
+          let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
+          if (s.kind === 'circle') { const [cx, cy] = toScreen(s.pts[0], s.pts[1], w, h), r = s.pts[2] * scale; a0 = cx - r; a1 = cx + r; b0 = cy - r; b1 = cy + r }
+          else for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
+          veiosDeMadeira(ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill); shapePath(s)
         } else ctx.fill()
       }
       if (s.estilo === 'pontilhada') { ctx.lineCap = 'round'; ctx.setLineDash([0.1, 5]) } else if (s.estilo === 'tracejada') ctx.setLineDash([9, 5]); else if (s.dash) ctx.setLineDash([14, 4, 3, 4])
@@ -3428,11 +3463,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       nova = { kind: 'line', pts: [x0, y0, x1, y1], stroke, fill: null, estilo: estiloLinha }
     } else if (tool === 'retangulo') {
       if (Math.abs(x1 - x0) < 1e-9 || Math.abs(y1 - y0) < 1e-9) return
-      nova = { kind: 'rect', pts: [x0, y0, x1, y0, x1, y1, x0, y1], stroke, fill: useFill ? fill : null, estilo: estiloLinha }
+      nova = { kind: 'rect', pts: [x0, y0, x1, y0, x1, y1, x0, y1], stroke, fill: useFill ? fill : null, estilo: estiloLinha, padrao: padraoFill }
     } else {
       const r = Math.hypot(x1 - x0, y1 - y0)
       if (r < 1e-9) return
-      nova = { kind: 'circle', pts: [x0, y0, r], stroke, fill: useFill ? fill : null, estilo: estiloLinha }
+      nova = { kind: 'circle', pts: [x0, y0, r], stroke, fill: useFill ? fill : null, estilo: estiloLinha, padrao: padraoFill }
     }
     commit({ ...e0, shapes: [...e0.shapes, { ...nova, id: e0.next }], next: e0.next + 1 })
     setMedidas({ a: '', b: '' })
@@ -4282,6 +4317,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
                 <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+              <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Madeira: veios discretos, pra marcenaria (mesa, bancada)">Padrão
+                <select value={(selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
+                  const v = (e.target.value || undefined) as Shape['padrao']; setPadraoFill(v)
+                  if (v === 'madeira' && !selShapes.some(x => x.fill)) { setFill('#b08968'); setUseFill(true) }
+                  if (!selShapes.length) return
+                  const jaTem = selShapes.some(x => x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id)))
+                  setShapeStyle(jaTem ? { padrao: v } : { padrao: v, fill: v === 'madeira' ? '#b08968' : fill })
+                }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white"><option value="">Liso</option><option value="madeira">Madeira</option></select></label>
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
