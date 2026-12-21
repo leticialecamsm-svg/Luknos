@@ -8,7 +8,7 @@ import {
   ChevronDown, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
+import { isRoom, polyArea, roomLabel, roomAt, pointInPoly, midOfPath } from '@/lib/project-reading/cad-rooms'
 import { buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
 import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-commands'
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
@@ -20,6 +20,9 @@ import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/projec
 import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
+import { CadCamadasLuz } from './CadCamadasLuz'
+import { CadAmbientesLista } from './CadAmbientesLista'
+import { soLigadas, camadaDe, desligada, ehLuminariaLinear, SEM_CAMADA, CORES_CAMADA, type Onde } from '@/lib/project-reading/cad-camadas'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
@@ -204,6 +207,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ambientes
   const [roomModal, setRoomModal] = useState<null | { id?: number; pts?: number[]; name: string; color: string }>(null)
   const [verAmbientes, setVerAmbientes] = useState(true)
+  const [camadaAtiva, setCamadaAtiva] = useState(SEM_CAMADA) // camada de luz das próximas luminárias
   // plotagem: dados do carimbo (salvos junto com o desenho) e janela aberta
   const [plot, setPlot] = useState<PlotInfo>(plotPadrao)
   const plotRef = useRef(plot); plotRef.current = plot
@@ -368,6 +372,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
   // histórico
   function commit(next: Edits) {
+    next = naCamadaAtiva(edRef.current, next)
     past.current.push(edRef.current); future.current = []
     setEd(next)
   }
@@ -379,6 +384,32 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const f = future.current.pop(); if (!f) return
     past.current.push(edRef.current); setEd(f); setSel([])
   }
+
+  // ── Camadas de luz ───────────────────────────────────────────────────────
+  /** Luminária recém-colocada entra na camada ativa. */
+  function naCamadaAtiva(antes: Edits, depois: Edits): Edits {
+    if (!model || !depois.camadas?.some(c => c.id === camadaAtiva)) return depois
+    const cps = new Set(antes.cp.map(c => c.id)), formas = new Set(antes.shapes.map(x => x.id))
+    const novaCp = (c: Edits['cp'][number]) => !cps.has(c.id) && c.camada === undefined && model.objs[c.src]?.kind === 'LIB'
+    const novaForma = (x: Shape) => !formas.has(x.id) && x.camada === undefined && ehLuminariaLinear(x)
+    if (!depois.cp.some(novaCp) && !depois.shapes.some(novaForma)) return depois
+    return { ...depois, cp: depois.cp.map(c => (novaCp(c) ? { ...c, camada: camadaAtiva } : c)), shapes: depois.shapes.map(x => (novaForma(x) ? { ...x, camada: camadaAtiva } : x)) }
+  }
+  // onde cada luminária está, pra saber de que ambiente ela é
+  const ondeEsta: Onde = {
+    cp: c => (model?.objs[c.src] ? centroDoBloco(c.src, c.xf) : null),
+    shape: x => {
+      if (x.kind === 'fonte' || x.pts.length < 4) return [x.pts[0], x.pts[1]]
+      // fita encostada na parede: o ponto vai um pouco pro lado que ela ilumina
+      const [mx, my] = midOfPath(x.pts), L = Math.hypot(x.pts[2] - x.pts[0], x.pts[3] - x.pts[1]) || 1
+      const d = (0.03 / (model?.unitToMeters || 1)) * (x.spec?.luzLin?.lado ?? 1)
+      return [mx - ((x.pts[3] - x.pts[1]) / L) * d, my + ((x.pts[2] - x.pts[0]) / L) * d]
+    },
+  }
+  /** O desenho como aparece: sem as camadas desligadas. */
+  const visivel = (e: Edits) => (model ? soLigadas(e, ondeEsta) : e)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const edVis = useMemo(() => visivel(ed), [model, ed])
 
   // ── Geometria das chaves de seleção ──────────────────────────────────────
   // chaves: o<n> = objeto do arquivo, c<id> = cópia, s<id> = forma, d<id> = cota
@@ -1532,6 +1563,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // pontos de snap de coisas movidas/copiadas/desenhadas
   const dynPts = useMemo(() => {
     if (!model) return []
+    const ed = edVis
     const out: { x: number; y: number; kind: Snap['kind']; key: string }[] = []
     const inst = (src: number, xf: M6, key: string) => {
       const o = model.objs[src]
@@ -1560,7 +1592,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     return out
-  }, [ed, model])
+  }, [edVis, model])
 
   function centroDoBloco(src: number, xf: M6): [number, number] {
     const [x0, y0, x1, y1] = model!.objs[src].bbox
@@ -1644,7 +1676,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   function hitTest(wx: number, wy: number): string | null {
     if (!model) return null
-    const e = edRef.current
+    const e = visivel(edRef.current)
     const tol = 8 / view.current.scale
     let best: string | null = null, bestS = Infinity
     const consider = (k: string, s: number | null) => { if (s !== null && s < bestS) { bestS = s; best = k } }
@@ -1979,6 +2011,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // guias nem barrinhas no lugar de texto pequeno.
   function paint(print?: { ctx: CanvasRenderingContext2D; w: number; h: number; giro?: number; symbol?: { item: Item; x: number; y: number; w: number; h: number } }) {
     const printing = !!print
+    const ed = edVis // camadas de luz desligadas não são pintadas
     const plot = plotOverride.current ? { ...plotEstado, ...plotOverride.current } : plotEstado
     const el = wrapRef.current, canvas = canvasRef.current
     if (!print && (!el || !canvas)) return
@@ -3284,7 +3317,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (crossing ? touch : inside) keys.push(k)
       }
       for (let i = 0; i < model.objs.length; i++) if (layerVis[model.objs[i].layer] && model.objs[i].kind !== 'LIB') test('o' + i)
-      e0.cp.forEach(c => test('c' + c.id)); e0.shapes.forEach(s => { if (!(crossing && isRoom(s))) test('s' + s.id) }); e0.dims.forEach(d => test('d' + d.id))
+      const ligado = visivel(e0)
+      ligado.cp.forEach(c => test('c' + c.id)); ligado.shapes.forEach(s => { if (!(crossing && isRoom(s))) test('s' + s.id) }); e0.dims.forEach(d => test('d' + d.id))
       setSel(prev => (e?.shiftKey ? Array.from(new Set([...prev, ...keys])) : keys))
       // linhas dentro da caixa que fazem parte de um bloco maior (que não foi selecionado)
       const pegos = new Set(keys), apagados = new Set(e0.cut), dentro: number[] = []
@@ -3788,6 +3822,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function calcularAmbiente(calcRoom: Shape, calcPar: CalcAmb, comMapa = true) {
     if (!model) return null
     const u = model.unitToMeters, poly = calcRoom.pts.map(v => v * u)
+    const ed = edVis // o cálculo só conta o que está ligado
     const par = (s?: string) => { const r = /(\d+(?:[.,]\d+)?)/.exec(s ?? ''); return r ? Number(r[1].replace(',', '.')) : 0 }
     const pontos: FontePonto[] = [], lineares: FonteLinear[] = []
     const viz = vizinhosDe(ed.shapes, calcRoom.pts, 1 / u) // ambientes integrados: a luz deles entra aqui
@@ -3827,7 +3862,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return { ...r, coarse, pontos: pontos.filter(p => !p.vizinho).length, lineares: lineares.filter(f => !f.vizinho).length, fontes: { pontos, lineares, poly } }
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const calcRes = useMemo(() => (calcRoom ? calcularAmbiente(calcRoom, calcPar) : null), [model, calcRoom, ed.cp, ed.shapes, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
+  const calcRes = useMemo(() => (calcRoom ? calcularAmbiente(calcRoom, calcPar) : null), [model, calcRoom, edVis, calcPar.meta, calcPar.u0, calcPar.pd, calcPar.plano, calcPar.fm, calcPar.rt, calcPar.rp, calcPar.rpiso, calcPar.borda])
   function rodarRad() {
     if (!calcRes || !calcRoom) return
     setRadBusy(true)
@@ -3886,6 +3921,82 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const b = bboxOf(ed, k); if (b) roomOfKey.set(k, roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
   }
   const selShapes = ed.shapes.filter(s => sel.includes('s' + s.id))
+  // ── camadas de luz: contagem e ações ──
+  const camadas = ed.camadas ?? []
+  const todasCamadas = [{ id: SEM_CAMADA, nome: 'Sem camada', cor: '#9ca3af', off: !!ed.semCamadaOff }, ...camadas.map(c => ({ ...c, off: !!c.off }))]
+  const luminarias: { camada: number; p: [number, number] | null }[] = model ? [
+    ...ed.cp.filter(c => model.objs[c.src]?.kind === 'LIB').map(c => ({ camada: camadaDe(camadas, c), p: ondeEsta.cp(c) })),
+    ...ed.shapes.filter(x => ehLuminariaLinear(x) && x.kind !== 'fonte').map(x => ({ camada: camadaDe(camadas, x), p: ondeEsta.shape(x) })),
+  ] : []
+  const selLuminarias = sel.filter(k => (k[0] === 'c' && ed.cp.some(c => 'c' + c.id === k && model?.objs[c.src]?.kind === 'LIB')) || (k[0] === 's' && selShapes.some(x => 's' + x.id === k && ehLuminariaLinear(x))))
+  /** Grava ligar/desligar e solta da seleção o que sumiu. */
+  function mudarCamadas(next: Edits) {
+    commit(next); setRadRes(null)
+    const v = visivel(next), ficam = new Set([...v.cp.map(c => 'c' + c.id), ...v.shapes.map(x => 's' + x.id)])
+    setSel(p => p.filter(k => (k[0] !== 'c' && k[0] !== 's') || ficam.has(k)))
+  }
+  function ligarSo(quais: (id: number) => boolean) {
+    const e0 = edRef.current
+    mudarCamadas({
+      ...e0, semCamadaOff: !quais(SEM_CAMADA), camadas: e0.camadas?.map(c => ({ ...c, off: !quais(c.id) })),
+      shapes: e0.shapes.map(x => (x.camadasOff?.length ? { ...x, camadasOff: undefined } : x)),
+    })
+  }
+  function alternarCamada(id: number) {
+    const e0 = edRef.current
+    if (id === camadaAtiva && !todasCamadas.find(c => c.id === id)?.off) setCamadaAtiva(SEM_CAMADA)
+    mudarCamadas(id === SEM_CAMADA ? { ...e0, semCamadaOff: !e0.semCamadaOff } : { ...e0, camadas: e0.camadas?.map(c => (c.id === id ? { ...c, off: !c.off } : c)) })
+  }
+  function ativarCamada(id: number) {
+    setCamadaAtiva(id)
+    if (todasCamadas.find(c => c.id === id)?.off) alternarCamada(id) // não dá pra desenhar numa camada apagada
+  }
+  function novaCamada() {
+    const nome = window.prompt('Nome da camada de luz (ex.: Geral, Destaque, Marcenaria):', `Camada ${camadas.length + 1}`)?.trim()
+    if (!nome) return
+    const e0 = edRef.current, id = Math.max(0, ...(e0.camadas ?? []).map(c => c.id)) + 1 + Math.floor(Math.random() * 1e6)
+    commit({ ...e0, camadas: [...(e0.camadas ?? []), { id, nome, cor: CORES_CAMADA[camadas.length % CORES_CAMADA.length] }] })
+    setCamadaAtiva(id)
+  }
+  function renomearCamada(id: number) {
+    const e0 = edRef.current, atual = e0.camadas?.find(c => c.id === id); if (!atual) return
+    const nome = window.prompt('Nome da camada:', atual.nome)?.trim()
+    if (nome) commit({ ...e0, camadas: e0.camadas!.map(c => (c.id === id ? { ...c, nome } : c)) })
+  }
+  function apagarCamada(id: number) {
+    const e0 = edRef.current
+    if (!window.confirm('Apagar esta camada? As luminárias continuam na planta, em "Sem camada".')) return
+    if (camadaAtiva === id) setCamadaAtiva(SEM_CAMADA)
+    mudarCamadas({
+      ...e0, camadas: e0.camadas?.filter(c => c.id !== id),
+      cp: e0.cp.map(c => (c.camada === id ? { ...c, camada: undefined } : c)),
+      shapes: e0.shapes.map(x => (x.camada === id || x.camadasOff?.includes(id) ? { ...x, camada: x.camada === id ? undefined : x.camada, camadasOff: x.camadasOff?.filter(n => n !== id) } : x)),
+    })
+  }
+  function moverParaCamada(id: number) {
+    const e0 = edRef.current, keys = new Set(selLuminarias), camada = id === SEM_CAMADA ? undefined : id
+    mudarCamadas({ ...e0, cp: e0.cp.map(c => (keys.has('c' + c.id) ? { ...c, camada } : c)), shapes: e0.shapes.map(x => (keys.has('s' + x.id) ? { ...x, camada } : x)) })
+  }
+  function camadaNoAmbiente(sala: number, camada: number) {
+    const e0 = edRef.current
+    mudarCamadas({ ...e0, shapes: e0.shapes.map(x => (x.id !== sala ? x : { ...x, camadasOff: x.camadasOff?.includes(camada) ? x.camadasOff.filter(n => n !== camada) : [...(x.camadasOff ?? []), camada] })) })
+  }
+  // conteúdo de cada ambiente pra lista lateral
+  const linhasAmbientes = aba === 'ambientes' && model ? (() => {
+    const porSala = new Map<number, number[]>()
+    for (const l of luminarias) {
+      if (!l.p) continue
+      let sala: Shape | null = null, area = Infinity
+      for (const r of rooms) { if (!pointInPoly(r.pts, l.p[0], l.p[1])) continue; const a = polyArea(r.pts); if (a < area) { area = a; sala = r } }
+      if (sala) porSala.set(sala.id, [...(porSala.get(sala.id) ?? []), l.camada])
+    }
+    return rooms.map(r => ({
+      id: r.id, nome: r.text ?? 'Ambiente', cor: r.stroke, m2: polyArea(r.pts) * model.unitToMeters ** 2,
+      itens: items.map(i => ({ i, n: i.keys.filter(k => roomOfKey.get(k) === r.text).length })).filter(x => x.n > 0).map(({ i, n }) => `${n} × ${describe(i)}`),
+      camadas: camadas.length ? todasCamadas.map(c => ({ id: c.id, nome: c.nome, cor: c.cor, qtd: (porSala.get(r.id) ?? []).filter(n => n === c.id).length, off: desligada({ ...ed, semCamadaOff: false, camadas: [] }, c.id, r), offGeral: c.off })).filter(c => c.qtd > 0) : [],
+    }))
+  })() : []
+  const salaSel = sel.length === 1 ? rooms.find(r => 's' + r.id === sel[0])?.id ?? null : null
   const sobreNome = tool === 'select' && !!cursor && !!model && !!nomeDeAmbienteEm(cursor.x, cursor.y)
   const cursorCss = tool === 'pan' ? 'grab' : tool === 'select' ? (sobreNome ? 'move' : 'default') : 'crosshair'
 
@@ -4369,6 +4480,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   Tamanho ×
                   <input value={placeScale} onChange={e => setPlaceScale(e.target.value)} className="w-12 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" title="1 = tamanho do arquivo da biblioteca; 5 = cinco vezes maior" />
                 </div>
+              )}
+              {tool !== 'distribuir' && (
+                <CadCamadasLuz linhas={todasCamadas.map(c => ({ ...c, qtd: luminarias.filter(l => l.camada === c.id).length }))} ativa={camadaAtiva} nSelecionadas={selLuminarias.length}
+                  onAtivar={ativarCamada} onAlternar={alternarCamada} onSo={id => { setCamadaAtiva(id); ligarSo(n => n === id) }} onTodas={() => ligarSo(() => true)}
+                  onNova={novaCamada} onRenomear={renomearCamada} onApagar={apagarCamada} onMover={moverParaCamada} />
               )}
               {tool === 'select' && sel.length > 0 && <div className="absolute left-2 top-2 text-[11px] bg-sky-50 border border-sky-200 rounded px-2 py-0.5 text-sky-700">{sel.length} selecionado(s) — arraste pra mover, Shift pra somar, Delete apaga</div>}
             </div>
@@ -4969,38 +5085,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )
             })()}
             {aba === 'ambientes' && (
-            <section className="border border-gray-200 rounded-xl bg-white p-3">
+            <section className="border border-gray-200 rounded-xl bg-white p-3 flex flex-col shrink-0" style={{ height: rooms.length ? 'max(420px, calc(100vh - 250px))' : undefined }}>
               <div className="flex items-center gap-1 mb-1">
                 <p className="text-xs font-bold text-gray-500 uppercase flex items-center gap-1"><Shapes className="w-3.5 h-3.5" /> Ambientes ({rooms.length})</p>
                 {rooms.length > 0 && <label className="ml-auto flex items-center gap-1 text-[10px] text-gray-500"><input type="checkbox" checked={verAmbientes} onChange={e => setVerAmbientes(e.target.checked)} /> mostrar</label>}
               </div>
               <div className="flex flex-col gap-1.5 mb-2">
-                <button onClick={detectarAmbientes} className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Detectar ambientes automaticamente</button>
+                <button onClick={detectarAmbientes} title="A detecção usa as paredes das camadas visíveis e os nomes escritos na planta. Se um cômodo não fechar, esconda hachuras de piso e cotas na aba Desenho original." className="w-full text-xs font-medium bg-brand-600 text-white rounded-lg py-1.5">Detectar ambientes automaticamente</button>
                 <div className="flex gap-1.5">
                   <button onClick={() => { setTool('ambiente'); ambClique.current = true }} className={cn('flex-1 text-[11px] border rounded-lg py-1', tool === 'ambiente' && ambClique.current ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-200 hover:bg-gray-50')}>Clicar dentro de um cômodo</button>
                   <button onClick={() => { setTool('ambiente'); ambClique.current = false }} className={cn('flex-1 text-[11px] border rounded-lg py-1', tool === 'ambiente' && !ambClique.current ? 'border-brand-500 bg-brand-50 text-brand-700' : 'border-gray-200 hover:bg-gray-50')}>Desenhar contorno</button>
                 </div>
-                <p className="text-[10px] text-gray-400">A detecção usa as paredes das camadas visíveis e os nomes escritos na planta. Se um cômodo não fechar, esconda hachuras de piso e cotas na aba "Desenho original".</p>
+                {!rooms.length && <p className="text-[10px] text-gray-400">A detecção usa as paredes das camadas visíveis e os nomes escritos na planta. Se um cômodo não fechar, esconda hachuras de piso e cotas na aba "Desenho original".</p>}
               </div>
-              <div className="max-h-52 overflow-y-auto divide-y divide-gray-100">
-                {rooms.map(r => {
-                  const dentro = items.map(i => ({ i, n: i.keys.filter(k => roomOfKey.get(k) === r.text).length })).filter(x => x.n > 0)
-                  return (
-                    <div key={r.id} className={cn('py-1', sel.includes('s' + r.id) && 'bg-sky-50 rounded')}>
-                      <div className="flex items-center gap-1.5 text-xs">
-                        <span className="w-3 h-3 rounded-sm shrink-0" style={{ background: r.stroke }} />
-                        <button onClick={() => setSel(['s' + r.id])} className="flex-1 min-w-0 truncate text-left font-medium text-gray-800">{r.text}</button>
-                        <span className="text-[10px] text-gray-400 whitespace-nowrap">{(polyArea(r.pts) * model.unitToMeters ** 2).toFixed(2).replace('.', ',')} m²</span>
-                        <button onClick={() => { setCalcId(calcId === r.id ? null : r.id); setMapaLux(true) }} className={cn('text-[10px] underline', calcId === r.id ? 'text-amber-700 font-semibold' : 'text-brand-600')}>calcular luz</button>
-                        <button onClick={() => renameRoom(r)} className="text-[10px] text-brand-600 underline">editar</button>
-                        <button onClick={() => { setAbrirId(r.id); setTool('abrir'); setSel(['s' + r.id]) }} title="Marcar paredes integradas com outro ambiente" className={cn('text-[10px] underline', tool === 'abrir' && abrirId === r.id ? 'text-sky-700 font-semibold' : 'text-brand-600')}>integrar</button>
-                        <button onClick={() => { commit(deleteKeys(ed, ['s' + r.id])); setSel([]) }} title="Apagar ambiente" className="text-gray-300 hover:text-red-500"><Trash2 className="w-3 h-3" /></button>
-                      </div>
-                      {dentro.map(({ i, n }) => <p key={i.key} className="text-[10px] text-gray-500 pl-4.5 ml-3 truncate">{n} × {describe(i)}</p>)}
-                    </div>
-                  )
-                })}
-              </div>
+              {rooms.length > 0 && (
+                <CadAmbientesLista salas={linhasAmbientes} selecionado={salaSel} calculando={calcId} integrando={tool === 'abrir' ? abrirId : null}
+                  onSelecionar={id => setSel(['s' + id])}
+                  onCalcular={id => { setCalcId(calcId === id ? null : id); setMapaLux(true) }}
+                  onEditar={id => { const r = rooms.find(x => x.id === id); if (r) renameRoom(r) }}
+                  onIntegrar={id => { setAbrirId(id); setTool('abrir'); setSel(['s' + id]) }}
+                  onApagar={id => { commit(deleteKeys(ed, ['s' + id])); setSel([]) }}
+                  onCamada={camadaNoAmbiente} />
+              )}
             </section>
             )}
             {aba === 'original' && (<>
