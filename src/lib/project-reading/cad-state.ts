@@ -26,6 +26,7 @@ export interface Shape {
   tapeColor?: string // cor da fita dentro do perfil
   wm?: number; volt?: number // fita: potência por metro e tensão
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
+  caixaW?: number /* texto/seta: largura da caixa (quebra em linhas); vazio = automática */; opac?: number /* texto/seta: opacidade do balão (fundo = fill) */; borda?: boolean /* texto/seta: contorno do balão */
   padrao?: 'madeira' /* preenchimento com veios de madeira (marcenaria); vazio = cor lisa */
   fonte?: number[] /* área (parede): ids das linhas que a formam */
   anel?: number /* retângulo preenchido só até o retângulo de dentro (id): parede entre os dois */
@@ -95,7 +96,7 @@ export function refitSizes(model: CadModel, ed: Edits, libDefs: Map<string, LibB
     }),
     shapes: ed.shapes.map(s => {
       if (s.kind === 'perfil' || s.kind === 'fonte' || s.kind === 'janela') return { ...s, w: (s.w ?? 0) * k }
-      if (s.kind === 'text' || s.kind === 'arrow') return { ...s, h: (s.h ?? 0) * k }
+      if (s.kind === 'text' || s.kind === 'arrow') return { ...s, h: (s.h ?? 0) * k, caixaW: s.caixaW ? s.caixaW * k : undefined }
       return s
     }),
   }

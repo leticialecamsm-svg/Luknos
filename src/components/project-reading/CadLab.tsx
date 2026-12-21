@@ -18,6 +18,7 @@ import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
+import { caixaDoTexto, ESPACO_LINHA } from '@/lib/project-reading/cad-texto'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
@@ -148,16 +149,16 @@ function dimGeom(d: Dim) {
   const nx = -dy / len, ny = dx / len
   return { len, nx, ny, p1: [d.ax + nx * d.off, d.ay + ny * d.off] as [number, number], p2: [d.bx + nx * d.off, d.by + ny * d.off] as [number, number] }
 }
-// caixa (polígono) do texto de uma forma 'text' (ancorado no ponto) ou 'arrow' (texto na cauda, do lado oposto à ponta)
-function textPoly(s: Shape): number[] {
-  const h = s.h ?? 0.1, w = Math.max(1, (s.text ?? '').length) * h * 0.55
+// caixa (polígono) do texto de uma forma 'text' (ancorado no ponto) ou 'arrow' (texto na cauda, do lado oposto à ponta); pad abre a caixa (balão)
+function textPoly(s: Shape, pad = 0): number[] {
+  const h = s.h ?? 0.1, { w, alto, linhas } = caixaDoTexto(s)
   if (s.kind === 'text') {
-    const r = s.rot ?? 0, c = Math.cos(r), sn = Math.sin(r), x = s.pts[0], y = s.pts[1]
-    return [[0, -0.3 * h], [w, -0.3 * h], [w, 1.1 * h], [0, 1.1 * h]].flatMap(([a, b]) => [x + a * c - b * sn, y + a * sn + b * c])
+    const r = s.rot ?? 0, c = Math.cos(r), sn = Math.sin(r), x = s.pts[0], y = s.pts[1], base = -0.3 * h - (linhas.length - 1) * h * ESPACO_LINHA
+    return [[-pad, base - pad], [w + pad, base - pad], [w + pad, 1.1 * h + pad], [-pad, 1.1 * h + pad]].flatMap(([a, b]) => [x + a * c - b * sn, y + a * sn + b * c])
   }
   const left = s.pts[0] < s.pts[2], gap = h * 0.3
-  const x0 = left ? s.pts[0] - gap - w : s.pts[0] + gap, x1 = x0 + w, y = s.pts[1]
-  return [x0, y - 0.6 * h, x1, y - 0.6 * h, x1, y + 0.6 * h, x0, y + 0.6 * h]
+  const x0 = (left ? s.pts[0] - gap - w : s.pts[0] + gap) - pad, x1 = x0 + w + 2 * pad, y = s.pts[1], yb = y - alto / 2 - pad, yt = y + alto / 2 + pad
+  return [x0, yb, x1, yb, x1, yt, x0, yt]
 }
 // retângulo da fonte (centrado no ponto)
 function fontePoly(s: Shape): number[] {
@@ -336,7 +337,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [placeScale, setPlaceScale] = useState('1') // multiplicador do tamanho ao colocar bloco
   const [scaleBy, setScaleBy] = useState('2') // fator do botão Escalar
   const [textH, setTextH] = useState('0.15') // altura do texto em metros
-  const [textEdit, setTextEdit] = useState<null | { kind: 'text' | 'arrow'; x: number; y: number; tip?: number[]; id?: number; value: string }>(null)
+  const [setaDobras, setSetaDobras] = useState(false) // seta com dobras (L, inclinada...): vários cliques, duplo clique termina
+  const [balaoCor, setBalaoCor] = useState('#fde68a')
+  const [textEdit, setTextEdit] = useState<null | { kind: 'text' | 'arrow'; x: number; y: number; tip?: number[]; via?: number[]; id?: number; value: string }>(null)
   const textEditRef = useRef(textEdit); textEditRef.current = textEdit
   // biblioteca
   const [lib, setLib] = useState<CadLibRow[]>([])
@@ -417,7 +420,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance' | 'caixa'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -1672,6 +1675,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return out
   }, [ed, model])
 
+  /** Alças da caixa de texto selecionada: largura (meio da direita) e tamanho do texto (canto de baixo à direita). */
+  function alcasDaCaixa(e: Edits, keys: string[]): { id: number; larg: [number, number]; tam: [number, number] } | null {
+    if (keys.length !== 1 || keys[0][0] !== 's') return null
+    const sh = e.shapes.find(x => 's' + x.id === keys[0])
+    if (!sh || (sh.kind !== 'text' && sh.kind !== 'arrow') || !(sh.text ?? '').trim()) return null
+    const p = textPoly(sh, sh.fill ? 0.25 * (sh.h ?? 0.1) : 0)
+    return { id: sh.id, larg: [(p[2] + p[4]) / 2, (p[3] + p[5]) / 2], tam: [p[2], p[3]] }
+  }
   /** Eixo central do que está selecionado (formas simples e blocos): o ponto que se agarra pra mover. */
   function eixoCentral(e: Edits, keys: string[]): [number, number] | null {
     const m = modelRef.current; if (!m || !keys.length) return null
@@ -1805,7 +1816,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       } else if (s.kind === 'text' || s.kind === 'arrow') {
         const poly = textPoly(s)
         d = inRings([Float64Array.from(poly)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, poly[i], poly[i + 1], poly[(i + 2) % 8], poly[(i + 3) % 8])))
-        if (s.kind === 'arrow') d = Math.min(d, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]))
+        if (s.kind === 'arrow') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       } else if (s.kind === 'janela') {
         d = Math.max(0, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]) - (s.w ?? 0) / 2)
       } else if (s.kind === 'porta') {
@@ -2762,19 +2773,32 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (s.kind === 'text' || s.kind === 'arrow') {
         const color = on ? SEL : s.stroke
         const px = (s.h ?? 0.1) * scale
-        if (s.kind === 'text') { const [x, y] = toScreen(s.pts[0], s.pts[1], w, h); drawText(s.text ?? '', x, y, px, s.rot ?? 0, color); continue }
-        const [tx, ty] = toScreen(s.pts[0], s.pts[1], w, h), [ax, ay] = toScreen(s.pts[2], s.pts[3], w, h)
+        const { linhas: lns, alto: altoTxt } = caixaDoTexto(s)
+        if (s.fill && (s.text ?? '').trim()) { // balão: fundo com transparência e, se quiser, contorno
+          const bp = textPoly(s, 0.25 * (s.h ?? 0.1))
+          ctx.beginPath(); for (let i = 0; i < bp.length; i += 2) { const [x, y] = toScreen(bp[i], bp[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+          ctx.closePath(); ctx.globalAlpha = s.opac ?? 0.35; ctx.fillStyle = s.fill; ctx.fill(); ctx.globalAlpha = 1
+          if (s.borda) { ctx.strokeStyle = on ? SEL : naFolha(s.stroke); ctx.lineWidth = on ? 2 : 1; ctx.lineJoin = 'round'; ctx.stroke(); ctx.lineJoin = 'miter' }
+        }
+        if (s.kind === 'text') {
+          const r = s.rot ?? 0, c = Math.cos(r), sn = Math.sin(r), hh = s.h ?? 0.1
+          lns.forEach((ln, i) => { const [x, y] = toScreen(s.pts[0] + i * ESPACO_LINHA * hh * sn, s.pts[1] - i * ESPACO_LINHA * hh * c, w, h); drawText(ln, x, y, px, r, color) })
+          continue
+        }
+        const [tx, ty] = toScreen(s.pts[0], s.pts[1], w, h), [ax, ay] = toScreen(s.pts[s.pts.length - 2], s.pts[s.pts.length - 1], w, h), [bx, by] = toScreen(s.pts[s.pts.length - 4], s.pts[s.pts.length - 3], w, h)
         ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = on ? 2.5 : 1.5
-        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(ax, ay); ctx.stroke()
-        const ang = Math.atan2(ay - ty, ax - tx), L = Math.max(7 * ui, px * 0.9)
+        ctx.beginPath(); for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) } ctx.stroke()
+        const ang = Math.atan2(ay - by, ax - bx), L = Math.max(7 * ui, px * 0.9)
         ctx.beginPath(); ctx.moveTo(ax, ay)
         ctx.lineTo(ax - L * Math.cos(ang - 0.35), ay - L * Math.sin(ang - 0.35)); ctx.lineTo(ax - L * Math.cos(ang + 0.35), ay - L * Math.sin(ang + 0.35)); ctx.closePath(); ctx.fill()
         if (s.text) {
           const left = s.pts[0] < s.pts[2], gap = px * 0.3
-          ctx.save(); ctx.translate(tx + (left ? -gap : gap), ty)
-          if (px < minLegivel) { ctx.globalAlpha = 0.55; const bw = Math.max(2, s.text.length * px * 0.55); ctx.fillRect(left ? -bw : 0, -Math.max(1, px * 0.4), bw, Math.max(1, px * 0.8)); ctx.globalAlpha = 1 }
-          else { ctx.font = `${px}px sans-serif`; ctx.textAlign = left ? 'right' : 'left'; ctx.textBaseline = 'middle'; escrever(s.text, px, 0) }
-          ctx.restore()
+          lns.forEach((ln, i) => {
+            ctx.save(); ctx.translate(tx + (left ? -gap : gap), ty - altoTxt * scale / 2 + (i + 0.5) * ESPACO_LINHA * px)
+            if (px < minLegivel) { ctx.globalAlpha = 0.55; const bw = Math.max(2, ln.length * px * 0.55); ctx.fillRect(left ? -bw : 0, -Math.max(1, px * 0.4), bw, Math.max(1, px * 0.8)); ctx.globalAlpha = 1 }
+            else { ctx.font = `${px}px sans-serif`; ctx.textAlign = left ? 'right' : 'left'; ctx.textBaseline = 'middle'; escrever(ln, px, 0) }
+            ctx.restore()
+          })
         }
         continue
       }
@@ -2931,6 +2955,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.restore()
       }
     }
+    if (!printing && tool === 'select') { // alças da caixa de texto: quadrado = largura, losango = tamanho das letras
+      const al = alcasDaCaixa(ed, Array.from(selSet))
+      if (al) {
+        const [lx, ly] = toScreen(al.larg[0], al.larg[1], w, h), [tx2, ty2] = toScreen(al.tam[0], al.tam[1], w, h)
+        ctx.save(); ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#111827'; ctx.lineWidth = 1.2
+        ctx.fillRect(lx - 4, ly - 4, 8, 8); ctx.strokeRect(lx - 4, ly - 4, 8, 8)
+        ctx.beginPath(); ctx.moveTo(tx2, ty2 - 6); ctx.lineTo(tx2 + 6, ty2); ctx.lineTo(tx2, ty2 + 6); ctx.lineTo(tx2 - 6, ty2); ctx.closePath(); ctx.fill(); ctx.stroke()
+        ctx.restore()
+      }
+    }
     // eixo central do que está selecionado: a alça pra mover (arrasta por ele e o centro é que gruda nos pontos)
     if (!printing && tool === 'select') {
       const ce = eixoCentral(ed, Array.from(selSet))
@@ -3032,7 +3066,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const L = Math.hypot(x2 - x1, y2 - y1) || 1, k = 1e4 / L
         ctx.beginPath(); ctx.moveTo(x1 - (x2 - x1) * k, y1 - (y2 - y1) * k); ctx.lineTo(x1 + (x2 - x1) * k, y1 + (y2 - y1) * k); ctx.stroke()
       })
-      if (tool === 'seta') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
+      if (tool === 'seta') guide(() => { ctx.beginPath(); [...draft, cur].forEach((q, i) => { const [x, y] = toScreen(q[0], q[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
       if (tool === 'retangulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.strokeRect(x1, y1, x2 - x1, y2 - y1) })
       if (tool === 'circulo') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h); ctx.beginPath(); ctx.arc(x1, y1, Math.hypot(cur[0] - draft[0][0], cur[1] - draft[0][1]) * scale, 0, Math.PI * 2); ctx.stroke() })
       if (tool === 'escalar') drawDim({ id: 0, ax: draft[0][0], ay: draft[0][1], bx: cur[0], by: cur[1], off: 0 }, '#f97316', 1.25)
@@ -3268,6 +3302,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (gi >= 0) { gesture.current = { type: 'grip', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: s.id, grip: gi, moved: false }; return }
       }
     }
+    { // alças da caixa de texto
+      const al = alcasDaCaixa(edRef.current, selRef.current), tol = 9 / view.current.scale
+      if (al) {
+        const sh = edRef.current.shapes.find(x => x.id === al.id)!
+        const hitL = Math.hypot(al.larg[0] - wx, al.larg[1] - wy) <= tol, hitT = Math.hypot(al.tam[0] - wx, al.tam[1] - wy) <= tol
+        if (hitL || hitT) {
+          gesture.current = { type: 'caixa', x: px, y: py, cx: Math.hypot(al.tam[0] - sh.pts[0], al.tam[1] - sh.pts[1]) || 1, cy: 0, base: edRef.current, dim: al.id, grip: hitT ? 1 : 0, moved: false }; return
+        }
+      }
+    }
     { // eixo central da seleção: agarra e move com o centro grudando nos pontos
       const ce = eixoCentral(edRef.current, selRef.current)
       if (ce && Math.hypot(ce[0] - wx, ce[1] - wy) <= 10 / view.current.scale) {
@@ -3373,6 +3417,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }) })
       return
     }
+    if (g?.type === 'caixa' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      const sh0 = g.base.shapes.find(x => x.id === g.dim); if (!sh0) return
+      const h0 = sh0.h ?? 0.1
+      if (g.grip === 1) { // tamanho das letras (e da caixa junto): proporcional à distância do cursor ao ponto do texto
+        const r = Math.max(0.2, Math.min(8, Math.hypot(wx - sh0.pts[0], wy - sh0.pts[1]) / g.cx))
+        setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id === g.dim ? { ...x, h: h0 * r, caixaW: x.caixaW ? x.caixaW * r : undefined } : x)) })
+      } else { // largura da caixa: o texto quebra em linhas
+        const dir: [number, number] = sh0.kind === 'text' ? [Math.cos(sh0.rot ?? 0), Math.sin(sh0.rot ?? 0)] : [sh0.pts[0] < sh0.pts[2] ? -1 : 1, 0]
+        const gap = sh0.kind === 'arrow' ? h0 * 0.3 : 0, pad = sh0.fill ? 0.25 * h0 : 0
+        const larg = Math.max(h0 * 0.55 * 2, (wx - sh0.pts[0]) * dir[0] + (wy - sh0.pts[1]) * dir[1] - gap - pad)
+        setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id === g.dim ? { ...x, caixaW: larg } : x)) })
+      }
+      return
+    }
     if (g?.type === 'alcance' && g.base) {
       const pf = pontaFacho.current, m = modelRef.current
       if (!pf || !m || (!g.moved && Math.hypot(px - g.x, py - g.y) < 3)) return
@@ -3422,7 +3482,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance' || g.type === 'caixa') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -3624,7 +3684,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     if (tool === 'seta') {
       if (!draft.length) { setDraft([p]); return }
-      if (Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) < 1e-9) return
+      const ult = draft[draft.length - 1]
+      if (Math.hypot(p[0] - ult[0], p[1] - ult[1]) < 4 / view.current.scale) return // mesmo ponto (ex.: os dois cliques de um duplo clique)
+      if (setaDobras) { setDraft([...draft, p]); return } // com dobras: cada clique é uma dobra; duplo clique, Enter ou botão direito termina
       setTextEdit({ kind: 'arrow', x: p[0], y: p[1], tip: draft[0], value: '' }); setDraft([]); return
     }
     if (tool === 'inserir') {
@@ -3670,7 +3732,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tool])
 
+  // seta com dobras: o último ponto clicado é onde fica o texto; os do meio viram as dobras do traço
+  function finishSeta() {
+    if (draft.length < 2) { setDraft([]); return }
+    const ult = draft[draft.length - 1], meio = draft.slice(1, -1).reverse().flat()
+    setTextEdit({ kind: 'arrow', x: ult[0], y: ult[1], tip: draft[0], via: meio, value: '' }); setDraft([])
+  }
   function onDbl(e: React.MouseEvent) {
+    if (tool === 'seta') { finishSeta(); return }
     if (tool === 'fita') { finishFita(); return }
     if (tool === 'trilho') { finishTrilho(); return }
     if (tool === 'ambiente') { finishRoom(); return }
@@ -3716,7 +3785,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!value) return
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'text', pts: [te.x, te.y], text: value, h, rot: 0, stroke, fill: null }], next: e0.next + 1 })
     } else {
-      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'arrow', pts: [te.x, te.y, te.tip![0], te.tip![1]], text: value, h, stroke, fill: null }], next: e0.next + 1 })
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'arrow', pts: [te.x, te.y, ...(te.via ?? []), te.tip![0], te.tip![1]], text: value, h, stroke, fill: null }], next: e0.next + 1 })
     }
   }
 
@@ -3936,7 +4005,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setLib(l => l.filter(x => x.id !== id))
   }
   const toolRef = useRef(tool); toolRef.current = tool
-  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : finishFita
+  const setaDobrasRef = useRef(setaDobras); setaDobrasRef.current = setaDobras
+  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : finishFita
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
@@ -3948,7 +4018,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'v') { ev.preventDefault(); actPaste(); return }
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
       if (mod) return
-      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho')) { ev.preventDefault(); finishRef.current(); return }
+      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
       if (k === 'escape') { setRecorte(null); limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
@@ -4333,6 +4403,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted" title="Altura das letras em metros">Texto
                 <input value={textH} onChange={e => { setTextH(e.target.value); const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) { const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1)))); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) && (x.kind === 'text' || x.kind === 'arrow') ? { ...x, h: v / u2m } : x)) }) } }}
                   className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />m</label>
+              {selShapes.some(x => x.kind === 'text' || x.kind === 'arrow') && (() => {
+                const st = selShapes.filter(x => x.kind === 'text' || x.kind === 'arrow'), t1 = st[0]
+                const trocar = (patch: Partial<Shape>) => { const ids = new Set(st.map(x => x.id)); commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, ...patch } : x)) }) }
+                return (
+                  <span className="flex items-center gap-1.5 text-[11px] text-navy-muted ml-1 px-2 py-0.5 rounded-lg bg-violet-50 border border-violet-200">
+                    <b className="text-violet-700">Texto</b>
+                    <label className="flex items-center gap-1" title="Largura da caixa: o texto quebra em linhas. Vazio = automática. Também dá pra arrastar o quadradinho amarelo da caixa.">Caixa
+                      <input key={'cx' + t1.id + (t1.caixaW ?? 0)} defaultValue={t1.caixaW ? String(Math.round(t1.caixaW * u2m * 100) / 100).replace('.', ',') : ''} placeholder="auto" onBlur={e => { const v = num(e.target.value, NaN); trocar({ caixaW: v > 0 ? v / u2m : undefined }) }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" />m</label>
+                    <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={!!t1.fill} onChange={e => trocar({ fill: e.target.checked ? balaoCor : null })} />Balão</label>
+                    {!!t1.fill && <>
+                      <input type="color" value={t1.fill} onChange={e => { setBalaoCor(e.target.value); trocar({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" />
+                      <label className="flex items-center gap-1" title="Quanto o fundo do balão deixa ver o que está atrás">Opac.<input type="range" min={10} max={100} step={5} value={Math.round((t1.opac ?? 0.35) * 100)} onChange={e => trocar({ opac: Number(e.target.value) / 100 })} className="w-16" /></label>
+                      <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={!!t1.borda} onChange={e => trocar({ borda: e.target.checked })} />Borda</label>
+                    </>}
+                  </span>
+                )
+              })()}
               {(tool === 'janela' || selShapes.some(x => x.kind === 'janela')) && (() => {
                 const sj = selShapes.filter(x => x.kind === 'janela'), j1 = sj[0]
                 const trocar = (patch: Partial<Shape>) => { const ids = new Set(sj.map(x => x.id)); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, ...patch } : x)) }) }
@@ -4386,7 +4473,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
-              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else setDraft([]) }}>
+              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
               {cotaEdit && (() => {
                 const d = ed.dims.find(x => x.id === cotaEdit.id); if (!d) return null
@@ -4456,7 +4543,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'abrir' && 'Clique nas paredes integradas (azul pontilhado = aberta; clique de novo pra fechar). Esc termina.'}
                   {tool === 'ambiente' && (ambClique.current && !draft.length ? 'Clique dentro de um cômodo: o contorno sai pelas paredes (Esc termina)' : draft.length < 3 ? 'Ambiente: clique nos cantos (sai reto; Shift solta)' : 'Continue nos cantos — clique no 1º ponto, Enter ou duplo clique pra fechar')}
                   {tool === 'texto' && 'Clique onde o texto começa e digite (Enter confirma). Duplo clique num texto edita.'}
-                  {tool === 'seta' && (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
+                  {tool === 'seta' && (<span className="flex items-center gap-2">
+                    {setaDobras ? (draft.length ? 'Clique nas dobras; duplo clique (ou Enter) no ponto do texto' : 'Seta com dobras: clique na PONTA da seta') : (draft.length ? 'Clique onde o texto da seta vai ficar' : 'Seta com texto: clique na PONTA da seta')}
+                    <label className="flex items-center gap-1 cursor-pointer text-gray-700" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}><input type="checkbox" checked={setaDobras} onChange={e => { setSetaDobras(e.target.checked); setDraft([]) }} />Com dobras</label></span>)}
                   {tool === 'inserir' && (placing ? `Inserindo "${placing.spec.name}" — clique pra colocar (Esc termina)` : '')}
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
                   {tool === 'facho' && (draft.length ? 'Agora clique pra onde a luz aponta, ex.: o canto oposto do nicho' : 'Perfil 45° em corte: clique no canto onde ele fica (Esc termina)')}
