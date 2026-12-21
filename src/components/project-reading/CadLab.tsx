@@ -3484,8 +3484,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       // "infinita": atravessa o desenho todo com folga pros dois lados
       const m = modelRef.current!
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
-      for (let i = 0; i < m.segs.length; i += 2) { const x = m.segs[i], y = m.segs[i + 1]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
-      const ext = Math.max(Math.hypot(x1 - x0, y1 - y0), 50 / m.unitToMeters)
+      for (let i = 0; i < m.segs.length; i += 2) { const x = m.segs[i], y = m.segs[i + 1]; if (!Number.isFinite(x) || !Number.isFinite(y)) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+      // um traço perdido bem longe (ou coordenada inválida) não pode esticar a guia a ponto de ela sumir
+      const diag = Math.hypot(x1 - x0, y1 - y0), minExt = 50 / m.unitToMeters, maxExt = 500 / m.unitToMeters
+      const ext = Number.isFinite(diag) ? Math.min(Math.max(diag, minExt), maxExt) : minExt
       const ux = dx / L, uy = dy / L, [ax, ay] = draft[0]
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [ax - ux * ext, ay - uy * ext, ax + ux * ext, ay + uy * ext], stroke: '#22d3ee', fill: null, dash: true }], next: e0.next + 1 })
       setDraft([]); return
