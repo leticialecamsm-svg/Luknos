@@ -63,7 +63,7 @@ const vizinhosDe = (shapes: Shape[], pts: number[], metro?: number) => {
   return vizinhos(pts, abertas, outras, metro ?? (Math.max(...xs) - Math.min(...xs)) / 4).map(i => outras[i])
 }
 /** Linha escolhida pro comando offset. */
-type LinhaOffset = { pts: number[]; fechada: boolean; circulo?: boolean; stroke: string; dash?: boolean }
+type LinhaOffset = { pts: number[]; fechada: boolean; circulo?: boolean; stroke: string; dash?: boolean; estilo?: Shape['estilo'] }
 /** Coordenadas de um traço do arquivo onde ele está agora (`xf` = o quanto o objeto dele foi movido/girado). */
 const tracoNoLugar = (m: CadModel, i: number, xf?: M6 | null): [number, number, number, number] => {
   const a: [number, number] = [m.segs[i * 4], m.segs[i * 4 + 1]], b: [number, number] = [m.segs[i * 4 + 2], m.segs[i * 4 + 3]]
@@ -194,6 +194,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [stroke, setStroke] = useState('#22d3ee')
   const [fill, setFill] = useState('#f59e0b')
   const [useFill, setUseFill] = useState(false)
+  const [estiloLinha, setEstiloLinha] = useState<Shape['estilo']>(undefined) // traço das linhas novas
   const [angulo, setAngulo] = useState('45')
   // medidas digitadas depois do primeiro clique (linha, retângulo, círculo), em metros
   const [medidas, setMedidas] = useState({ a: '', b: '' })
@@ -742,7 +743,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const d = distSeg(wx, wy, q[0], q[1], q[2], q[3]); if (d >= bd) return
         bd = d
         const s = alvo?.t === 's' ? e0.shapes.find(x => x.id === alvo.id) : undefined
-        if (s) achado = { pts: s.pts, fechada: s.kind === 'rect', stroke: s.stroke, dash: s.dash } // desenhada aqui: copia a linha toda
+        if (s) achado = { pts: s.pts, fechada: s.kind === 'rect', stroke: s.stroke, dash: s.dash, estilo: s.estilo } // desenhada aqui: copia a linha toda
         else {
           const i = alvo && alvo.t !== 's' ? m.objs[alvo.obj].s0 + k : -1
           achado = { pts: [...q], fechada: false, stroke: i >= 0 ? (m.segCol[i] ? m.palette[m.segCol[i]] : m.layers[m.segLayer[i]].color) : '#e5e7eb' }
@@ -759,11 +760,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (a.circulo) {
       const r = a.pts[2] + (Math.hypot(wx - a.pts[0], wy - a.pts[1]) > a.pts[2] ? d : -d)
       if (r <= 0) { setAviso('A distância é maior que o raio do círculo.'); return }
-      nova = { id: e0.next, kind: 'circle', stroke: a.stroke, fill: null, dash: a.dash, pts: [a.pts[0], a.pts[1], r] }
+      nova = { id: e0.next, kind: 'circle', stroke: a.stroke, fill: null, dash: a.dash, estilo: a.estilo, pts: [a.pts[0], a.pts[1], r] }
     } else {
       const pts = paralela(a.pts, a.fechada, d, ladoDoClique(a.pts, a.fechada, wx, wy))
       if (pts.length < 4) { setAviso('Não deu pra fazer o offset dessa linha.'); setOffsetAlvo(null); return }
-      nova = { id: e0.next, kind: a.fechada ? 'rect' : 'line', stroke: a.stroke, fill: null, dash: a.dash, pts }
+      nova = { id: e0.next, kind: a.fechada ? 'rect' : 'line', stroke: a.stroke, fill: null, dash: a.dash, estilo: a.estilo, pts }
     }
     commit({ ...e0, shapes: [...e0.shapes, nova], next: e0.next + 1 })
     setOffsetAlvo(null)
@@ -1497,7 +1498,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(r.ed)
     setAviso(r.perfil ? 'Cota e perfil redimensionados.' : 'Cota redimensionada.')
   }
-  function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill'>>) {
+  function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill' | 'estilo'>>) {
     const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
     const cids = new Set(patch.stroke ? selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))) : [])
     if (!ids.size && !cids.size) return
@@ -2692,8 +2693,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.closePath(); ctx.fill('evenodd'); shapePath(s)
         } else ctx.fill()
       }
-      if (s.dash) ctx.setLineDash([14, 4, 3, 4])
-      ctx.strokeStyle = on ? SEL : naFolha(s.stroke); ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([])
+      if (s.estilo === 'pontilhada') { ctx.lineCap = 'round'; ctx.setLineDash([0.1, 5]) } else if (s.estilo === 'tracejada') ctx.setLineDash([9, 5]); else if (s.dash) ctx.setLineDash([14, 4, 3, 4])
+      ctx.strokeStyle = on ? SEL : naFolha(s.stroke); ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([]); ctx.lineCap = 'butt'
     }
 
     // mouse de quem está com o desenho aberto junto
@@ -3338,14 +3339,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     let nova: Omit<Shape, 'id'>
     if (tool === 'linha') {
       if (Math.hypot(x1 - x0, y1 - y0) < 1e-9) return
-      nova = { kind: 'line', pts: [x0, y0, x1, y1], stroke, fill: null }
+      nova = { kind: 'line', pts: [x0, y0, x1, y1], stroke, fill: null, estilo: estiloLinha }
     } else if (tool === 'retangulo') {
       if (Math.abs(x1 - x0) < 1e-9 || Math.abs(y1 - y0) < 1e-9) return
-      nova = { kind: 'rect', pts: [x0, y0, x1, y0, x1, y1, x0, y1], stroke, fill: useFill ? fill : null }
+      nova = { kind: 'rect', pts: [x0, y0, x1, y0, x1, y1, x0, y1], stroke, fill: useFill ? fill : null, estilo: estiloLinha }
     } else {
       const r = Math.hypot(x1 - x0, y1 - y0)
       if (r < 1e-9) return
-      nova = { kind: 'circle', pts: [x0, y0, r], stroke, fill: useFill ? fill : null }
+      nova = { kind: 'circle', pts: [x0, y0, r], stroke, fill: useFill ? fill : null, estilo: estiloLinha }
     }
     commit({ ...e0, shapes: [...e0.shapes, { ...nova, id: e0.next }], next: e0.next + 1 })
     setMedidas({ a: '', b: '' })
@@ -4106,6 +4107,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />m</label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">Contorno
                 <input type="color" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+              <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Traço das linhas: contínuo, tracejado ou pontilhado (projeção)">Traço
+                <select value={(selShapes.length ? selShapes[0].estilo : estiloLinha) ?? ''} onChange={e => { const v = (e.target.value || undefined) as Shape['estilo']; setEstiloLinha(v); setShapeStyle({ estilo: v }) }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white">
+                  <option value="">Contínuo</option><option value="tracejada">Tracejado</option><option value="pontilhada">Pontilhado</option>
+                </select></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
                 <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>

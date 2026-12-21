@@ -17,6 +17,7 @@ export interface AreaMedida { id: number; nome: string; pts: number[]; meta: num
 export interface Shape {
   spec?: Spec
   dash?: boolean // linha de eixo (traço-ponto)
+  estilo?: 'tracejada' | 'pontilhada' // traço do contorno (projeção, oculto); vazio = contínua
   id: number
   kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho'
   pts: number[]; stroke: string; fill: string | null
