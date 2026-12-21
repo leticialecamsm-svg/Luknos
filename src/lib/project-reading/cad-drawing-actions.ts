@@ -263,6 +263,7 @@ export interface ApresConfig {
   ocultos: string[]; nomes: Record<string, string>; semLuz?: string[]; mostrarCard?: boolean
   luzSep?: string[]
   semProdutos?: string[]
+  semMetragem?: boolean
   vistas?: Record<string, { planta: boolean; produtos: boolean; luz: boolean }[]>
   paginas?: PaginaExtra[] // nas imagens, `img` guarda o caminho no Storage
 }

@@ -27,6 +27,7 @@ export interface Item {
   tapeModel?: string // modelo da fita dentro do perfil
   produto?: ProdutoLigado // produto do catálogo ligado (foto na apresentação)
   acabamento?: string // Branco ou Preto
+  semMetros?: boolean // saída sem a metragem dos perfis, fitas e trilhos
   porAmbiente: Record<string, { qty: number; meters: number }> // chave '' = fora de ambiente
 }
 
@@ -106,7 +107,9 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
   return Array.from(map.values()).sort((a, b) => ordem[a.kind] - ordem[b.kind] || a.name.localeCompare(b.name, 'pt-BR', { numeric: true }))
 }
 
-export const qtyLabel = (it: Item) => (it.kind === 'perfil' || it.kind === 'fita' || it.kind === 'trilho' ? `${br(it.meters)} m (${it.qty} pç)` : `${it.qty} un`)
+/** Cópia dos itens sem a metragem dos trechos (perfil, fita, trilho). */
+export const semMetragem = (lista: Item[]): Item[] => lista.map(i => (i.kind === 'perfil' || i.kind === 'fita' || i.kind === 'trilho' ? { ...i, semMetros: true } : i))
+export const qtyLabel = (it: Item) => (it.semMetros ? '—' : it.kind === 'perfil' || it.kind === 'fita' || it.kind === 'trilho' ? `${br(it.meters)} m (${it.qty} pç)` : `${it.qty} un`)
 
 // o nome digitado vale; o do bloco original e a espessura do perfil não aparecem.
 // Na fonte, potência e tensão vão junto do nome ("Fonte 18w 12v").

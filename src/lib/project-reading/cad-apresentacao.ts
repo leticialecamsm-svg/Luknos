@@ -370,9 +370,11 @@ export async function buildApresentacao(p: ApresentacaoInput): Promise<Uint8Arra
         for (const l of nome) { texto(page, l, tx, y, 9.5, { bold: true, color: TXT }); y += 11.5 }
         for (const l of detL) { texto(page, l, tx, y + 1, 7.8, { color: CINZA }); y += 9.8 }
         const q = item.kind === 'perfil' || item.kind === 'fita' || item.kind === 'trilho' ? `${metros.toFixed(2).replace('.', ',')} m` : String(qtd)
+        if (item.semMetros) { /* sem quantidade na linha */ } else {
         texto(page, q, LXv + LWv, cyN - 8, 15, { bold: true, color: NAVY, align: 'right' })
         if (item.kind === 'perfil' || item.kind === 'fita' || item.kind === 'trilho') texto(page, `${qtd} ${qtd === 1 ? 'peça' : 'peças'}`, LXv + LWv, cyN + 8, 7, { color: CINZA, align: 'right' })
         else texto(page, qtd === 1 ? 'unidade' : 'unidades', LXv + LWv, cyN + 8, 7, { color: CINZA, align: 'right' })
+        }
       }
 
       }

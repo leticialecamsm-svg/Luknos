@@ -17,7 +17,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
-import { collectItems, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
+import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
@@ -385,7 +385,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const items = useMemo(() => (model ? collectItems(model, ed, model.unitToMeters) : []), [model, ed])
   // itens trazidos de outro desenho que ainda não foram colocados neste
   // quantos itens tem a legenda de cada folha do PDF (o recorte e "sem fontes" mudam isso)
-  const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.legendaCorte]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.legendaCorte, plot.semMetragem]) // eslint-disable-line react-hooks/exhaustive-deps
   const prontos = (ed.modelos ?? []).filter(m => !items.some(i => i.key === m.key))
   // janela "trazer itens de outro desenho"
   const [trazer, setTrazer] = useState<null | { origem?: string; carregando?: boolean; erro?: string; itens?: ItemModelo[]; marcados: string[] }>(null)
@@ -941,7 +941,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function itensDaFolha(fo: Folha): Item[] {
     const m = modelRef.current; if (!m) return []
     const lista = fo.legendaCorte ? collectItems(m, recortarEdits(edRef.current, m, fo.area), m.unitToMeters) : items
-    return fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
+    const l2 = fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
+    return plotRef.current.semMetragem ? semMetragem(l2) : l2
   }
   async function montarPdf(opt: { areaReserva?: [number, number, number, number]; semResumo?: boolean } = {}): Promise<Uint8Array | null> {
     const m = modelRef.current, area = plotRef.current.area ?? opt.areaReserva
@@ -950,7 +951,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // desenha com uma vista própria e devolve a vista da tela em seguida (tudo síncrono)
     const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
     return buildPlotPdf({
-      info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
+      info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items: plotRef.current.semMetragem ? semMetragem(items) : items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
         const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
@@ -985,10 +986,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return mp.get(r.id) ?? undefined
   }
-  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; luzSep?: string[]; semProdutos?: string[]; vistas?: Record<string, Vista[]>; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
+  function dadosApresentacao(a0?: { imgAmb?: Record<string, string>; imgProd?: Record<string, string>; marcasImg?: Record<string, { n: number; fx: number; fy: number }[]>; ocultos?: string[]; nomes?: Record<string, string>; semLuz?: string[]; luzSep?: string[]; semProdutos?: string[]; vistas?: Record<string, Vista[]>; semMetragem?: boolean; mostrarCard?: boolean; semAvaliacao?: boolean } | null): AmbienteApres[] {
     const m = modelRef.current; if (!m) return []
     const t0 = performance.now(), e0 = edRef.current, ocs: { key: string; x: number; y: number }[] = []
-    const lista = collectItems(m, e0, m.unitToMeters, ocs)
+    const lista0 = collectItems(m, e0, m.unitToMeters, ocs), lista = a0?.semMetragem ? semMetragem(lista0) : lista0
     const inteiro = inteiroRef.current, regiao = inteiro && !e0.shapes.some(isRoom) ? computeRegions(m)[0] : null
     if (inteiro && regiao) { // vista ou corte sem ambiente marcado: o desenho todo numa página
       const todos = lista.filter(i => !a0?.ocultos?.includes(i.key)), num = new Map(todos.map((i, k) => [i.key, k + 1]))
@@ -1057,7 +1058,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [imgAmb, imgProd] = await Promise.all([abre(cfg.imgAmb), abre(cfg.imgProd)])
       // imagem que não baixar continua com o caminho salvo, pra não se perder no próximo salvamento
       const paginas = await Promise.all((cfg.paginas ?? []).map(async p => ({ ...p, blocos: await Promise.all(p.blocos.map(async b => (b.tipo === 'imagem' ? { ...b, img: (await baixa(b.img)) ?? b.img } : b))) })))
-      return ({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], semProdutos: cfg.semProdutos ?? [], vistas: cfg.vistas, titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
+      return ({ data: cfg.data, paginas, luzSep: cfg.luzSep ?? [], semProdutos: cfg.semProdutos ?? [], vistas: cfg.vistas, semMetragem: !!cfg.semMetragem, titulo: cfg.titulo || base.titulo, cliente: cfg.cliente ?? base.cliente, endereco: cfg.endereco ?? base.endereco, imgAmb, imgProd, marcasImg: cfg.marcasImg ?? {}, ocultos: cfg.ocultos ?? [], nomes: cfg.nomes ?? {}, semLuz: cfg.semLuz ?? [], mostrarCard: cfg.mostrarCard ?? false })
     } catch { return base }
   }
   async function salvarApresentacao(a: ApresState): Promise<boolean> {
@@ -1081,7 +1082,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (const b of pg.blocos) blocos.push(b.tipo === 'imagem' ? { ...b, img: (await sobe({ i: b.img })).i } : b)
         paginas.push({ ...pg, blocos })
       }
-      const r = await saveCadApresentacao(did, { data: a.data, titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], semProdutos: a.semProdutos ?? [], vistas: a.vistas, paginas })
+      const r = await saveCadApresentacao(did, { data: a.data, titulo: a.titulo, cliente: a.cliente, endereco: a.endereco, imgAmb, imgProd, marcasImg: a.marcasImg ?? {}, ocultos: a.ocultos ?? [], nomes: a.nomes ?? {}, semLuz: a.semLuz ?? [], mostrarCard: a.mostrarCard ?? false, luzSep: a.luzSep ?? [], semProdutos: a.semProdutos ?? [], vistas: a.vistas, semMetragem: !!a.semMetragem, paginas })
       return !r.error
     } catch { return false }
   }
@@ -1201,7 +1202,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           marcarFolha.current = null; setPlotPag(1); setPlotUi(true); conferir(i)
           partes.push(await esperaConfirmar())
           if (!i) cab = plotRef.current
-          if (lista[i].soma) somar.push({ nome: lista[i].nome, itens: atuais.current.items })
+          if (lista[i].soma) somar.push({ nome: lista[i].nome, itens: plotRef.current.semMetragem ? semMetragem(atuais.current.items) : atuais.current.items })
         }
         setPassoProj(null); setProjetoBusy('Juntando as páginas…')
         bytes = await juntarPdfs(partes, resumo ? { info: { ...cab, pavimento: pasta }, itens: somarItens(somar) } : undefined)
@@ -1501,6 +1502,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const cids = new Set(patch.stroke ? selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))) : [])
     if (!ids.size && !cids.size) return
     const e0 = edRef.current, m = modelRef.current
+    // dois retângulos, um dentro do outro (ex.: o contorno e o offset): preencher pinta só a faixa entre eles, a parede
+    if ('fill' in patch) {
+      const rs = e0.shapes.filter(x => ids.has(x.id) && x.kind === 'rect' && x.pts.length === 8)
+      const caixa = (x: Shape) => { const xs = x.pts.filter((_, i) => i % 2 === 0), ys = x.pts.filter((_, i) => i % 2 === 1); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] }
+      if (rs.length === 2 && ids.size === 2) {
+        const [a, b] = rs.map(caixa), aDentro = a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3], bDentro = b[0] >= a[0] && b[1] >= a[1] && b[2] <= a[2] && b[3] <= a[3]
+        if (aDentro !== bDentro) {
+          const fora = aDentro ? rs[1] : rs[0], dentro = aDentro ? rs[0] : rs[1]
+          commit({ ...e0, shapes: e0.shapes.map(x => (x.id === fora.id ? { ...x, fill: patch.fill ?? null, anel: patch.fill ? dentro.id : undefined } : x.id === dentro.id ? { ...x, fill: null, anel: undefined } : x)) })
+          return
+        }
+      }
+    }
     commit({
       ...e0,
       shapes: e0.shapes.map(s => (ids.has(s.id) ? { ...s, ...patch, spec: s.spec && patch.stroke ? { ...s.spec, color: patch.stroke } : s.spec } : s)),
@@ -1683,7 +1697,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
       else {
         for (let i = 0; i < 8; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[(i + 2) % 8], s.pts[(i + 3) % 8]))
-        if (s.fill && inRings([Float64Array.from(s.pts)], wx, wy)) d = 0
+        const miolo = s.anel ? e.shapes.find(x => x.id === s.anel) : undefined
+        if (s.fill && inRings([Float64Array.from(s.pts)], wx, wy) && !(miolo && inRings([Float64Array.from(miolo.pts)], wx, wy))) d = 0
       }
       if (d <= tol) consider('s' + s.id, d * 0.5)
     }
@@ -2669,7 +2684,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       shapePath(s)
-      if (s.fill && s.kind !== 'line') { ctx.fillStyle = s.fill; ctx.fill() }
+      if (s.fill && s.kind !== 'line') {
+        ctx.fillStyle = s.fill
+        const miolo = s.anel ? ed.shapes.find(x => x.id === s.anel && x.kind === 'rect' && x.pts.length === 8) : undefined
+        if (miolo) { // parede: o retângulo de fora menos o de dentro
+          for (let i = 0; i < 8; i += 2) { const [x, y] = toScreen(miolo.pts[i], miolo.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+          ctx.closePath(); ctx.fill('evenodd'); shapePath(s)
+        } else ctx.fill()
+      }
       if (s.dash) ctx.setLineDash([14, 4, 3, 4])
       ctx.strokeStyle = on ? SEL : naFolha(s.stroke); ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke(); ctx.setLineDash([])
     }
@@ -4085,7 +4107,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">Contorno
                 <input type="color" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
-                <input type="checkbox" checked={selShapes.length ? !!selShapes[0].fill : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
+                <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}

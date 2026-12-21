@@ -19,6 +19,7 @@ export interface ApresState {
   /** Ambientes em que o gráfico de iluminação vai numa página só dele. */
   luzSep?: string[]
   semProdutos?: string[]
+  semMetragem?: boolean
   vistas?: Record<string, Vista[]>
   paginas?: PaginaExtra[]
 }
@@ -97,7 +98,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
   const alvoRef = useRef<Alvo>(null); alvoRef.current = alvo
 
   // ── gera o PDF de verdade e desenha as páginas (debounce: o PDF leva um instante) ──
-  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.semProdutos, apres.vistas, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
+  const chave = JSON.stringify([apres.data, apres.titulo, apres.cliente, apres.endereco, Object.entries(apres.imgAmb ?? {}).map(([k, v]) => [k, v.length]), Object.entries(apres.imgProd ?? {}).map(([k, v]) => [k, v.length]), apres.marcasImg, apres.ocultos, apres.nomes, apres.semLuz, apres.mostrarCard, apres.luzSep, apres.semProdutos, apres.semMetragem, apres.vistas, apres.paginas?.map(p => ({ ...p, blocos: p.blocos.map(b => (b.tipo === 'imagem' ? { ...b, img: b.img.length } : b)) }))])
   useEffect(() => {
     const minha = ++ficha.current
     setAtualizando(true)
@@ -277,6 +278,10 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
             <input type="checkbox" className="mt-0.5" checked={!!apres.mostrarCard} onChange={e => { const on = e.target.checked; setApres(p => ({ ...p, mostrarCard: on })) }} />
             <span className="flex-1"><b>Card de veredito da iluminação</b></span>
             <Dica>Mostra em todos os ambientes o lux médio, a meta, a uniformidade e se a luz está suficiente.</Dica>
+          </label>
+          <label className="flex items-start gap-1.5 text-[11px] text-gray-700 rounded-lg border border-gray-200 p-2 cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={!!apres.semMetragem} onChange={e => { const on = e.target.checked; setApres(p => ({ ...p, semMetragem: on })) }} />
+            <span><b className="block">Sem a metragem dos perfis</b>Perfis, fitas e trilhos saem sem metros nem peças</span>
           </label>
           {(apres.ocultos?.length ?? 0) > 0 && (
             <div className="space-y-1">

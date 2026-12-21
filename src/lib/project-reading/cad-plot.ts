@@ -24,6 +24,7 @@ export interface PlotInfo {
   zoom?: number // tamanho da planta em relação ao ajuste (só com escala livre)
   desloc?: [number, number] // posição da planta na folha, em pontos de A4
   giro?: Giro // planta girada no papel (graus, sentido horário)
+  semMetragem?: boolean // legenda e resumo sem a metragem dos perfis
   resumo?: boolean // acrescenta a página de resumo para o orçamentista
   legendaPos?: 'baixo' | 'lado' // onde fica a legenda (padrão: embaixo)
   luz?: boolean // imprimir o facho de luz das luminárias

@@ -63,7 +63,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
   const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, plot.desenho, ...folhasDe(plot).map(x => notaFontes(infoDaFolha(plot, x)))].join('|')
-  const folha = JSON.stringify([plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos, plot.semFontes, plot.semCotas, plot.legendaCorte, plot.extras])
+  const folha = JSON.stringify([plot.semMetragem, plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos, plot.semFontes, plot.semCotas, plot.legendaCorte, plot.extras])
   const textosAntes = useRef(textos)
   useEffect(() => {
     if (!plot.area) return
@@ -253,6 +253,10 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
           <input type="checkbox" className="mt-0.5" disabled={!nItens} checked={!!plot.resumo} onChange={e => { set({ resumo: e.target.checked }); setPagina(e.target.checked ? nF + 1 : 1) }} />
           <span><b className="block">Incluir resumo para o orçamentista</b>Página extra com quantidades por ambiente e total geral{!nItens && ' (adicione itens ao projeto)'}</span>
         </label>}
+        <label className={cn('flex items-start gap-1.5 text-xs rounded-lg border p-2 cursor-pointer', plot.semMetragem ? 'border-brand-400 bg-brand-50 text-navy' : 'border-gray-200 text-gray-600')}>
+          <input type="checkbox" className="mt-0.5" checked={!!plot.semMetragem} onChange={e => set({ semMetragem: e.target.checked })} />
+          <span><b className="block">Sem a metragem dos perfis</b>Legenda e resumo sem os metros de perfil, fita e trilho</span>
+        </label>
         {area2('Endereço da obra', 'endereco', 'Condomínio, quadra, lote, cidade')}
         {area2('Proprietário', 'proprietario', 'Nome do cliente')}
         {area2('Escritório responsável', 'escritorio', 'Escritório e telefone')}

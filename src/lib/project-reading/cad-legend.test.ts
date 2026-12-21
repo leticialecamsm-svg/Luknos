@@ -1,5 +1,5 @@
 import { describe as suite, it, expect } from 'vitest'
-import { collectItems, describe, guessSpec, qtyLabel, legendLayout } from './cad-legend'
+import { collectItems, describe, guessSpec, qtyLabel, legendLayout, semMetragem } from './cad-legend'
 import { EMPTY_EDITS, serializeState, restoreState, type Edits } from './cad-state'
 import { buildCadModel, appendLibBlock, type LibBlock } from './cad'
 
@@ -56,5 +56,14 @@ suite('descrição na legenda', () => {
     expect(describe(fonte)).toBe('Driver 48w 12v')
     expect(describe({ ...fonte, name: 'Fonte 48W' })).toBe('Fonte 48W 12v')
     expect(describe({ ...fonte, name: 'Fonte 148w' })).toBe('Fonte 148w 48w 12v')
+  })
+})
+
+suite('sem a metragem dos perfis', () => {
+  it('perfil, fita e trilho saem sem metros; o resto continua', () => {
+    const base = { name: 'x', mounting: '', power: '', light: '', color: '', qty: 3, meters: 4.5, keys: [], rooms: '', porAmbiente: {}, key: 'k' }
+    const [p, b] = semMetragem([{ ...base, kind: 'perfil' }, { ...base, kind: 'bloco' }])
+    expect(qtyLabel(p)).toBe('—')
+    expect(qtyLabel(b)).toBe('3 un')
   })
 })

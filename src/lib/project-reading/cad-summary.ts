@@ -14,10 +14,10 @@ function linha(it: Item, qty: number, meters: number): LinhaResumo {
   const trecho = it.kind === 'perfil' || it.kind === 'fita' || it.kind === 'trilho'
   const pecas = trecho ? `${qty} ${qty === 1 ? 'peça' : 'peças'}` : ''
   return {
-    qtd: trecho ? br(meters) : String(qty), un: trecho ? 'm' : 'un',
+    qtd: it.semMetros ? '—' : trecho ? br(meters) : String(qty), un: it.semMetros ? '' : trecho ? 'm' : 'un',
     descricao: describe(it),
     // no perfil, a fita é outro produto: sai escrita logo abaixo, com a mesma metragem
-    detalhe: it.kind === 'perfil' ? `Fita${it.tapeModel ? ` ${it.tapeModel}` : ''}: ${br(meters)} m · ${pecas}` : trecho ? pecas : undefined,
+    detalhe: it.semMetros ? (it.kind === 'perfil' && it.tapeModel ? `Fita ${it.tapeModel}` : undefined) : it.kind === 'perfil' ? `Fita${it.tapeModel ? ` ${it.tapeModel}` : ''}: ${br(meters)} m · ${pecas}` : trecho ? pecas : undefined,
     instalacao: it.mounting || '-', potencia: it.power || '-', temp: it.light || '-',
   }
 }
