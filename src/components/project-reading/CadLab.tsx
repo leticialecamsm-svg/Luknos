@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -91,9 +91,9 @@ import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getC
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta' | 'janela'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho', 'porta']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho', 'porta', 'janela']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
@@ -187,6 +187,16 @@ function desenharPorta(ctx: CanvasRenderingContext2D, s: Pick<Shape, 'pts' | 'la
       ctx.globalAlpha = 0.35; ctx.fillStyle = '#93c5fd'; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = Math.max(0.8, lw * 0.7); ctx.stroke()
     }
   }
+  ctx.restore()
+}
+/** Janela em planta: retângulo da espessura da parede com o vidro no meio. pts = [início, fim] do vão; w = espessura. */
+function desenharJanela(ctx: CanvasRenderingContext2D, s: Pick<Shape, 'pts' | 'w'>, P: (x: number, y: number) => [number, number], cor: string, lw: number) {
+  const [x0, y0, x1, y1] = s.pts, L = Math.hypot(x1 - x0, y1 - y0) || 1e-9, nx = -(y1 - y0) / L * (s.w ?? 0) / 2, ny = (x1 - x0) / L * (s.w ?? 0) / 2
+  const c = [P(x0 + nx, y0 + ny), P(x1 + nx, y1 + ny), P(x1 - nx, y1 - ny), P(x0 - nx, y0 - ny)]
+  ctx.save(); ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.lineCap = 'round'
+  ctx.beginPath(); c.forEach(([x, y], i) => { if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.closePath()
+  ctx.globalAlpha = 0.25; ctx.fillStyle = '#93c5fd'; ctx.fill(); ctx.globalAlpha = 1; ctx.stroke()
+  const [a, b] = P(x0, y0), [d, e] = P(x1, y1); ctx.lineWidth = Math.max(0.8, lw * 0.6); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(d, e); ctx.stroke()
   ctx.restore()
 }
 const polyOf = (s: Shape) => (s.kind === 'perfil' ? perfilPoly(s) : s.kind === 'fonte' ? fontePoly(s) : null)
@@ -283,6 +293,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
+  const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
   const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
@@ -1741,6 +1752,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const poly = textPoly(s)
         d = inRings([Float64Array.from(poly)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, poly[i], poly[i + 1], poly[(i + 2) % 8], poly[(i + 3) % 8])))
         if (s.kind === 'arrow') d = Math.min(d, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]))
+      } else if (s.kind === 'janela') {
+        d = Math.max(0, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]) - (s.w ?? 0) / 2)
       } else if (s.kind === 'porta') {
         const g = portaPontos(s)
         d = Math.min(distSeg(wx, wy, g.hx, g.hy, g.ex, g.ey), s.folhas ? Infinity : Math.min(distSeg(wx, wy, g.hx, g.hy, g.tx, g.ty), distSeg(wx, wy, g.ex, g.ey, g.tx, g.ty)))
@@ -2678,6 +2691,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       if (s.kind === 'line' && s.facho45) continue // desenhado junto da direção da luz
+      if (s.kind === 'janela') { desenharJanela(ctx, s, (x, y) => toScreen(x, y, w, h), on ? SEL : naFolha(s.stroke), on ? 2.5 : 1.6); continue }
       if (s.kind === 'porta') {
         desenharPorta(ctx, s, (x, y) => toScreen(x, y, w, h), model.unitToMeters, on ? SEL : naFolha(s.stroke), on ? 2.5 : 1.6)
         continue
@@ -2912,6 +2926,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
     else if (guiasDoMovimento.current) desenharGuias(guiasDoMovimento.current)
     const guide = (fn: () => void) => { ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); fn(); ctx.setLineDash([]) }
+    if (cur && draft.length && tool === 'janela') {
+      const [hx, hy] = draft[0], d = Math.hypot(cur[0] - hx, cur[1] - hy), L = janelaCfg.larg / u2m
+      if (d > 1e-9) desenharJanela(ctx, { pts: [hx, hy, hx + (cur[0] - hx) / d * L, hy + (cur[1] - hy) / d * L], w: janelaCfg.esp / u2m }, (x, y) => toScreen(x, y, w, h), '#fbbf24', 1.6)
+    }
     if (cur && draft.length && tool === 'porta') {
       const [hx, hy] = draft[0], d = Math.hypot(cur[0] - hx, cur[1] - hy)
       if (d > 1e-9) { const L = portaCfg.larg / u2m; desenharPorta(ctx, { pts: [hx, hy, hx + (cur[0] - hx) / d * L, hy + (cur[1] - hy) / d * L], lado: portaCfg.lado, folhas: portaCfg.tipo === 'vidro' ? portaCfg.folhas : undefined }, (x, y) => toScreen(x, y, w, h), u2m, '#fbbf24', 1.6) }
@@ -3503,6 +3521,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (tool === 'trilho') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'fita') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'texto') { setTextEdit({ kind: 'text', x: p[0], y: p[1], value: '' }); return }
+    if (tool === 'janela') {
+      if (!draft.length) { setDraft([p]); return }
+      const [hx, hy] = draft[0], d = Math.hypot(p[0] - hx, p[1] - hy); if (d < 1e-9) return
+      const L = janelaCfg.larg / u2m
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'janela', stroke, fill: null, w: janelaCfg.esp / u2m, pts: [hx, hy, hx + (p[0] - hx) / d * L, hy + (p[1] - hy) / d * L] }], next: e0.next + 1 })
+      setSel(['s' + e0.next]); setDraft([]); return
+    }
     if (tool === 'porta') {
       if (!draft.length) { setDraft([p]); return }
       const [hx, hy] = draft[0], d = Math.hypot(p[0] - hx, p[1] - hy); if (d < 1e-9) return
@@ -4134,6 +4159,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                 )}
               </div>
+              <button onClick={() => { setDraft([]); setTool('janela') }} title="Janela: você escolhe o comprimento" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'janela' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
+                <AppWindow className="w-3.5 h-3.5" /><span>Janela</span>
+              </button>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
               <TB id="facho" icon={<Lightbulb className="w-3.5 h-3.5" />} label="Perfil 45° em corte (facho)" k="Q" />
@@ -4191,6 +4219,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted" title="Altura das letras em metros">Texto
                 <input value={textH} onChange={e => { setTextH(e.target.value); const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) { const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1)))); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) && (x.kind === 'text' || x.kind === 'arrow') ? { ...x, h: v / u2m } : x)) }) } }}
                   className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />m</label>
+              {(tool === 'janela' || selShapes.some(x => x.kind === 'janela')) && (() => {
+                const sj = selShapes.filter(x => x.kind === 'janela'), j1 = sj[0]
+                const trocar = (patch: Partial<Shape>) => { const ids = new Set(sj.map(x => x.id)); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, ...patch } : x)) }) }
+                const larg = j1 ? Math.hypot(j1.pts[2] - j1.pts[0], j1.pts[3] - j1.pts[1]) * u2m : janelaCfg.larg, esp = j1 ? (j1.w ?? 0) * u2m : janelaCfg.esp
+                const fmt = (v: number) => String(Math.round(v * 1000) / 1000).replace('.', ',')
+                return (
+                  <span className="flex items-center gap-1.5 text-[11px] text-navy-muted ml-1 px-2 py-0.5 rounded-lg bg-sky-50 border border-sky-200">
+                    <b className="text-sky-700">Janela</b>
+                    <label className="flex items-center gap-1">Comprimento<input key={'c' + (j1?.id ?? 'novo') + larg} defaultValue={fmt(larg)} onBlur={e => { const v = num(e.target.value, NaN); if (!(v > 0)) return; if (j1) { trocar({ pts: [j1.pts[0], j1.pts[1], j1.pts[0] + (j1.pts[2] - j1.pts[0]) / (larg / u2m) * v / u2m, j1.pts[1] + (j1.pts[3] - j1.pts[1]) / (larg / u2m) * v / u2m] }) } else setJanelaCfg(c => ({ ...c, larg: v })) }} className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" />m</label>
+                    <label className="flex items-center gap-1" title="Espessura da parede">Parede<input key={'e' + (j1?.id ?? 'novo') + esp} defaultValue={fmt(esp)} onBlur={e => { const v = num(e.target.value, NaN); if (!(v > 0)) return; if (j1) trocar({ w: v / u2m }); else setJanelaCfg(c => ({ ...c, esp: v })) }} className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" />m</label>
+                  </span>
+                )
+              })()}
               {(tool === 'porta' || selShapes.some(x => x.kind === 'porta')) && (() => {
                 const sp = selShapes.filter(x => x.kind === 'porta'), ed1 = sp[0]
                 const vidro = ed1 ? !!ed1.folhas : portaCfg.tipo === 'vidro'
@@ -4279,6 +4320,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {tool !== 'select' && tool !== 'pan' && (
                 <div className="absolute left-2 top-2 text-[11px] bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-amber-700">
                   {tool === 'linha' && (draft.length ? 'Próximo ponto (sai reto; segure Shift pra soltar. Esc ou botão direito termina)' : 'Clique no ponto inicial da linha')}
+                  {tool === 'janela' && (draft.length ? 'Clique na direção da janela (ao longo da parede)' : 'Clique no início do vão da janela')}
                   {tool === 'porta' && (draft.length ? 'Clique na direção da porta (ao longo da parede). Use "Inverter lado" pra abrir pro outro lado' : 'Clique na dobradiça (ou no início do vão)')}
                   {tool === 'retangulo' && (draft.length ? 'Clique no canto oposto' : 'Clique no primeiro canto')}
                   {tool === 'circulo' && (draft.length ? 'Clique pra definir o raio' : 'Clique no centro')}

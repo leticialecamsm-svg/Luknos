@@ -19,7 +19,7 @@ export interface Shape {
   dash?: boolean // linha de eixo (traço-ponto)
   estilo?: 'tracejada' | 'pontilhada' // traço do contorno (projeção, oculto); vazio = contínua
   id: number
-  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho' | 'area' | 'porta'
+  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho' | 'area' | 'porta' | 'janela'
   pts: number[]; stroke: string; fill: string | null
   text?: string; h?: number; rot?: number
   w?: number // espessura do perfil / largura da fonte (unidades do desenho)
@@ -93,7 +93,7 @@ export function refitSizes(model: CadModel, ed: Edits, libDefs: Map<string, LibB
       return { ...c, xf: [a * r, b * r, cc * r, d * r, e, f] as M6 }
     }),
     shapes: ed.shapes.map(s => {
-      if (s.kind === 'perfil' || s.kind === 'fonte') return { ...s, w: (s.w ?? 0) * k }
+      if (s.kind === 'perfil' || s.kind === 'fonte' || s.kind === 'janela') return { ...s, w: (s.w ?? 0) * k }
       if (s.kind === 'text' || s.kind === 'arrow') return { ...s, h: (s.h ?? 0) * k }
       return s
     }),
