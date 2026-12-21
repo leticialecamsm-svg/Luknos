@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -91,9 +91,9 @@ import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getC
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
-const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho']
+const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho', 'porta']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
@@ -162,6 +162,32 @@ function textPoly(s: Shape): number[] {
 function fontePoly(s: Shape): number[] {
   const hw = (s.w ?? 0.26) / 2, hh = hw * 0.68, [x, y] = s.pts
   return [x - hw, y - hh, x + hw, y - hh, x + hw, y + hh, x - hw, y + hh]
+}
+/** Porta: pts = [dobradiça, ponta da folha fechada]. Giro abre pra um lado (arco); vidro tem N folhas em trilhos alternados. */
+function portaPontos(s: Pick<Shape, 'pts' | 'lado'>) {
+  const [hx, hy, ex, ey] = s.pts, L = Math.hypot(ex - hx, ey - hy) || 1e-9, ux = (ex - hx) / L, uy = (ey - hy) / L, k = s.lado === -1 ? -1 : 1
+  const nx = -uy * k, ny = ux * k
+  return { hx, hy, ex, ey, L, ux, uy, k, nx, ny, tx: hx + nx * L, ty: hy + ny * L }
+}
+function desenharPorta(ctx: CanvasRenderingContext2D, s: Pick<Shape, 'pts' | 'lado' | 'folhas'>, P: (x: number, y: number) => [number, number], u: number, cor: string, lw: number) {
+  const g = portaPontos(s)
+  ctx.save(); ctx.strokeStyle = cor; ctx.lineWidth = lw; ctx.lineCap = 'round'
+  if (!s.folhas) {
+    ctx.beginPath(); let [a, b] = P(g.hx, g.hy); ctx.moveTo(a, b); [a, b] = P(g.tx, g.ty); ctx.lineTo(a, b); ctx.stroke()
+    ctx.lineWidth = Math.max(0.8, lw * 0.55); ctx.beginPath()
+    const a0 = Math.atan2(g.uy, g.ux), da = g.k * Math.PI / 2
+    for (let i = 0; i <= 18; i++) { const ang = a0 + da * i / 18; const [x, y] = P(g.hx + Math.cos(ang) * g.L, g.hy + Math.sin(ang) * g.L); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+    ctx.stroke()
+  } else {
+    const n = Math.max(1, Math.round(s.folhas)), e = 0.05 / u, esp = 0.02 / u, ov = 0.04 / u
+    for (let i = 0; i < n; i++) {
+      const s0 = i * g.L / n - (i > 0 ? ov : 0), s1 = (i + 1) * g.L / n + (i < n - 1 ? ov : 0), off = (i % 2 ? 0.5 : -0.5) * e
+      const c = ([[s0, off - esp / 2], [s1, off - esp / 2], [s1, off + esp / 2], [s0, off + esp / 2]] as const).map(([d, o]) => P(g.hx + g.ux * d + g.nx * o, g.hy + g.uy * d + g.ny * o))
+      ctx.beginPath(); c.forEach(([x, y], j) => { if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.closePath()
+      ctx.globalAlpha = 0.35; ctx.fillStyle = '#93c5fd'; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = Math.max(0.8, lw * 0.7); ctx.stroke()
+    }
+  }
+  ctx.restore()
 }
 const polyOf = (s: Shape) => (s.kind === 'perfil' ? perfilPoly(s) : s.kind === 'fonte' ? fontePoly(s) : null)
 const fmtM = (v: number) => v.toFixed(2).replace('.', ',') + ' m'
@@ -256,6 +282,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [comparaModal, setComparaModal] = useState(false)
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
+  const [menuPorta, setMenuPorta] = useState(false)
+  const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
   const [libModalBusca, setLibModalBusca] = useState('')
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
   // perfil + fita
@@ -1713,6 +1741,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const poly = textPoly(s)
         d = inRings([Float64Array.from(poly)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, poly[i], poly[i + 1], poly[(i + 2) % 8], poly[(i + 3) % 8])))
         if (s.kind === 'arrow') d = Math.min(d, distSeg(wx, wy, s.pts[0], s.pts[1], s.pts[2], s.pts[3]))
+      } else if (s.kind === 'porta') {
+        const g = portaPontos(s)
+        d = Math.min(distSeg(wx, wy, g.hx, g.hy, g.ex, g.ey), s.folhas ? Infinity : Math.min(distSeg(wx, wy, g.hx, g.hy, g.tx, g.ty), distSeg(wx, wy, g.ex, g.ey, g.tx, g.ty)))
       } else if (s.kind === 'area') { d = inRings([Float64Array.from(s.pts)], wx, wy) ? tol * 0.9 : Infinity } // área: só pega por último, sem atrapalhar as linhas em cima
       else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
@@ -2647,6 +2678,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       if (s.kind === 'line' && s.facho45) continue // desenhado junto da direção da luz
+      if (s.kind === 'porta') {
+        desenharPorta(ctx, s, (x, y) => toScreen(x, y, w, h), model.unitToMeters, on ? SEL : naFolha(s.stroke), on ? 2.5 : 1.6)
+        continue
+      }
       if (s.kind === 'area') { // parede preenchida: só a cor, por baixo das linhas
         ctx.beginPath()
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
@@ -2877,6 +2912,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
     else if (guiasDoMovimento.current) desenharGuias(guiasDoMovimento.current)
     const guide = (fn: () => void) => { ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); fn(); ctx.setLineDash([]) }
+    if (cur && draft.length && tool === 'porta') {
+      const [hx, hy] = draft[0], d = Math.hypot(cur[0] - hx, cur[1] - hy)
+      if (d > 1e-9) { const L = portaCfg.larg / u2m; desenharPorta(ctx, { pts: [hx, hy, hx + (cur[0] - hx) / d * L, hy + (cur[1] - hy) / d * L], lado: portaCfg.lado, folhas: portaCfg.tipo === 'vidro' ? portaCfg.folhas : undefined }, (x, y) => toScreen(x, y, w, h), u2m, '#fbbf24', 1.6) }
+    }
     if (cur && draft.length) {
       if (tool === 'linha') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
       if (tool === 'trilho') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
@@ -3464,6 +3503,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (tool === 'trilho') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'fita') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'texto') { setTextEdit({ kind: 'text', x: p[0], y: p[1], value: '' }); return }
+    if (tool === 'porta') {
+      if (!draft.length) { setDraft([p]); return }
+      const [hx, hy] = draft[0], d = Math.hypot(p[0] - hx, p[1] - hy); if (d < 1e-9) return
+      const L = portaCfg.larg / u2m
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'porta', stroke, fill: null, pts: [hx, hy, hx + (p[0] - hx) / d * L, hy + (p[1] - hy) / d * L], lado: portaCfg.lado, folhas: portaCfg.tipo === 'vidro' ? portaCfg.folhas : undefined }], next: e0.next + 1 })
+      setSel(['s' + e0.next]); setDraft([]); return
+    }
     if (tool === 'seta') {
       if (!draft.length) { setDraft([p]); return }
       if (Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1]) < 1e-9) return
@@ -4075,6 +4121,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </div>
                 )}
               </div>
+              <div className="relative">
+                <button onClick={() => setMenuPorta(v => !v)} title="Porta de giro ou de vidro" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'porta' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
+                  <DoorOpen className="w-3.5 h-3.5" /><span>Porta</span><ChevronDown className="w-3 h-3" />
+                </button>
+                {menuPorta && (
+                  <div className="absolute z-30 top-full left-0 mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuPorta(false)}>
+                    {([['giro', 0.7, 'Porta de giro 70 cm'], ['giro', 0.8, 'Porta de giro 80 cm'], ['giro', 0.9, 'Porta de giro 90 cm'], ['vidro', 0, 'Porta de vidro (folhas)']] as const).map(([tipo, larg, nome]) => (
+                      <button key={nome} onClick={() => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta'); setMenuPorta(false) }}
+                        className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50', tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg) && 'text-brand-700 font-semibold')}>{nome}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
               <TB id="facho" icon={<Lightbulb className="w-3.5 h-3.5" />} label="Perfil 45° em corte (facho)" k="Q" />
@@ -4132,6 +4191,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted" title="Altura das letras em metros">Texto
                 <input value={textH} onChange={e => { setTextH(e.target.value); const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) { const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1)))); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) && (x.kind === 'text' || x.kind === 'arrow') ? { ...x, h: v / u2m } : x)) }) } }}
                   className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />m</label>
+              {(tool === 'porta' || selShapes.some(x => x.kind === 'porta')) && (() => {
+                const sp = selShapes.filter(x => x.kind === 'porta'), ed1 = sp[0]
+                const vidro = ed1 ? !!ed1.folhas : portaCfg.tipo === 'vidro'
+                const trocar = (patch: Partial<Shape>) => { const ids = new Set(sp.map(x => x.id)); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, ...patch } : x)) }) }
+                const largAtual = ed1 ? Math.hypot(ed1.pts[2] - ed1.pts[0], ed1.pts[3] - ed1.pts[1]) * u2m : portaCfg.larg
+                return (
+                  <span className="flex items-center gap-1.5 text-[11px] text-navy-muted ml-1 px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200">
+                    <b className="text-amber-700">Porta</b>
+                    {!ed1 && <select value={portaCfg.tipo} onChange={e => setPortaCfg(c => ({ ...c, tipo: e.target.value as 'giro' | 'vidro', larg: e.target.value === 'giro' ? 0.8 : 1.6 }))} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white"><option value="giro">Giro</option><option value="vidro">Vidro</option></select>}
+                    {!vidro && <select value={String(Math.round(largAtual * 100) / 100)} onChange={e => { const v = Number(e.target.value); if (ed1) { const g = portaPontos(ed1); trocar({ pts: [g.hx, g.hy, g.hx + g.ux * v / u2m, g.hy + g.uy * v / u2m] }) } else setPortaCfg(c => ({ ...c, larg: v })) }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white">
+                      {[0.7, 0.8, 0.9].map(v => <option key={v} value={String(v)}>{Math.round(v * 100)} cm</option>)}
+                    </select>}
+                    {vidro && <>
+                      <label className="flex items-center gap-1">Folhas<input type="number" min={1} max={8} value={ed1 ? ed1.folhas : portaCfg.folhas} onChange={e => { const v = Math.max(1, Math.min(8, Math.round(Number(e.target.value) || 1))); if (ed1) trocar({ folhas: v }); else setPortaCfg(c => ({ ...c, folhas: v })) }} className="w-12 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" /></label>
+                      <label className="flex items-center gap-1">Largura<input defaultValue={String(Math.round(largAtual * 100) / 100).replace('.', ',')} key={ed1 ? ed1.id : 'novo'} onBlur={e => { const v = num(e.target.value, NaN); if (!(v > 0)) return; if (ed1) { const g = portaPontos(ed1); trocar({ pts: [g.hx, g.hy, g.hx + g.ux * v / u2m, g.hy + g.uy * v / u2m] }) } else setPortaCfg(c => ({ ...c, larg: v })) }} className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" />m</label>
+                    </>}
+                    <button onClick={() => { if (ed1) trocar({ lado: ed1.lado === -1 ? 1 : -1 }); else setPortaCfg(c => ({ ...c, lado: c.lado === 1 ? -1 : 1 })) }} className="text-xs border border-gray-300 rounded px-1.5 py-0.5 bg-white hover:bg-gray-50">Inverter lado</button>
+                  </span>
+                )
+              })()}
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">Contorno
                 <input type="color" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Traço das linhas: contínuo, tracejado ou pontilhado (projeção)">Traço
@@ -4200,6 +4279,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {tool !== 'select' && tool !== 'pan' && (
                 <div className="absolute left-2 top-2 text-[11px] bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-amber-700">
                   {tool === 'linha' && (draft.length ? 'Próximo ponto (sai reto; segure Shift pra soltar. Esc ou botão direito termina)' : 'Clique no ponto inicial da linha')}
+                  {tool === 'porta' && (draft.length ? 'Clique na direção da porta (ao longo da parede). Use "Inverter lado" pra abrir pro outro lado' : 'Clique na dobradiça (ou no início do vão)')}
                   {tool === 'retangulo' && (draft.length ? 'Clique no canto oposto' : 'Clique no primeiro canto')}
                   {tool === 'circulo' && (draft.length ? 'Clique pra definir o raio' : 'Clique no centro')}
                   {tool === 'perfil' && (draft.length ? 'Clique pra definir a direção/fim do perfil (sai reto; Shift solta)' : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}

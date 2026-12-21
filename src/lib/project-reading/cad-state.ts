@@ -19,12 +19,13 @@ export interface Shape {
   dash?: boolean // linha de eixo (traço-ponto)
   estilo?: 'tracejada' | 'pontilhada' // traço do contorno (projeção, oculto); vazio = contínua
   id: number
-  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho' | 'area'
+  kind: 'line' | 'rect' | 'circle' | 'text' | 'arrow' | 'perfil' | 'fita' | 'fonte' | 'legenda' | 'ambiente' | 'trilho' | 'area' | 'porta'
   pts: number[]; stroke: string; fill: string | null
   text?: string; h?: number; rot?: number
   w?: number // espessura do perfil / largura da fonte (unidades do desenho)
   tapeColor?: string // cor da fita dentro do perfil
   wm?: number; volt?: number // fita: potência por metro e tensão
+  folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
   fonte?: number[] /* área (parede): ids das linhas que a formam */
   anel?: number /* retângulo preenchido só até o retângulo de dentro (id): parede entre os dois */
   facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; forca?: number /* facho em corte: potência da fita, W/m (9,6 se vazio) */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
