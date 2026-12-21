@@ -672,7 +672,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!unidos && len > 0 && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
     let shapes = e0.shapes.map(x => (x.id === m.id || ids.has(x.id) ? { ...(x.id === m.id ? medida : x), wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor } : x))
     let next = e0.next
-    if (incluir && wm > 0) {
+    if (m.volt === 220) shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id)) // 220 V liga direto: não leva fonte
+    else if (incluir && wm > 0) {
       const r = dimensionarFonte(unidos ? metrosDoGrupo(shapes, tape, u2m) : tapeMeters(medida, u2m), wm, m.watts || undefined)
       const antigas = shapes.filter(x => x.kind === 'fonte' && x.link === m.id)
       shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id))
@@ -3743,6 +3744,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mudou) for (const cab of Array.from(new Set(marcadas.map(cabecaDe)))) {
         const tape = shapes.find(x => x.id === cab), antigas = shapes.filter(x => x.kind === 'fonte' && x.link === cab)
         if (!tape || !antigas.length || !tape.wm) continue
+        if (volt === 220) { shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === cab)); continue }
         const r = dimensionarFonte(metrosDoGrupo(shapes, tape, u2m), tape.wm)
         shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === cab))
         const base = { watts: r.potencia, volt, text: `Fonte ${r.potencia}W ${volt}V`, link: cab }
@@ -4531,7 +4533,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
                           <input value={fonteModal.wm} onChange={e => setFonteModal({ ...fonteModal, wm: e.target.value })} onKeyDown={e => e.stopPropagation()} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
                         <label className="w-24 text-[11px] text-gray-500">Tensão
-                          <select value={fonteModal.volt} onChange={e => setFonteModal({ ...fonteModal, volt: Number(e.target.value) })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800"><option value={12}>12 V</option><option value={24}>24 V</option></select></label>
+                          <select value={fonteModal.volt} onChange={e => setFonteModal({ ...fonteModal, volt: Number(e.target.value) })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800"><option value={12}>12 V</option><option value={24}>24 V</option><option value={220}>220 V (sem fonte)</option></select></label>
                       </div>
                       {r ? (
                         <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-2 space-y-0.5">
@@ -4584,7 +4586,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
                             <input value={specModal.fita.wm} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, wm: e.target.value } })} onKeyDown={e => e.stopPropagation()} placeholder="ex. 15" className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white" /></label>
                           <label className="w-28 text-[11px] text-gray-500">Tensão
-                            <select value={specModal.fita.volt} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, volt: Number(e.target.value) } })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white"><option value={12}>12 V</option><option value={24}>24 V</option></select></label>
+                            <select value={specModal.fita.volt} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, volt: Number(e.target.value) } })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white"><option value={12}>12 V</option><option value={24}>24 V</option><option value={220}>220 V (sem fonte)</option></select></label>
                         </div>
                       )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
