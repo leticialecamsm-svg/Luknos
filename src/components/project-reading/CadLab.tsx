@@ -290,6 +290,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [distAfast, setDistAfast] = useState('50')
   const [distQtd, setDistQtd] = useState('4')
   const [distCota, setDistCota] = useState('20')
+  const [distComCota, setDistComCota] = useState(false) // cotas da distribuição: opcionais, desligadas por padrão
   const [aviso, setAviso] = useState<string | null>(null)
   // trilho
   const [trilhoQtd, setTrilhoQtd] = useState('3')
@@ -747,7 +748,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function planoDistribuir() {
     if (dist.pts.length < 3) return null
     const [p1, p2, lado] = dist.pts
-    return distribuirLuz({ p1, p2, lado, afastamento: num(distAfast) / 100 / u2m, quantidade: num(distQtd), distCota: num(distCota, 20) / 100 / u2m })
+    const r = distribuirLuz({ p1, p2, lado, afastamento: num(distAfast) / 100 / u2m, quantidade: num(distQtd), distCota: num(distCota, 20) / 100 / u2m })
+    return r && !distComCota ? { ...r, cotas: [] } : r
   }
   function inverterLado() {
     setDist(d => {
@@ -4460,7 +4462,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <p className="font-bold text-navy">Distribuir luz</p>
                     {campo('Afastamento da parede', distAfast, setDistAfast, 'cm')}
                     {campo('Quantidade', distQtd, setDistQtd, '')}
-                    {campo('Cotas pra fora das luminárias', distCota, setDistCota, 'cm')}
+                    <label className="flex items-center gap-2 cursor-pointer select-none"><span className="flex-1">Cotas</span>
+                      <button type="button" role="switch" aria-checked={distComCota} onClick={() => setDistComCota(v => !v)} className={cn('relative w-9 h-5 rounded-full transition-colors', distComCota ? 'bg-brand-600' : 'bg-gray-300')}>
+                        <span className={cn('absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform', distComCota && 'translate-x-4')} />
+                      </button></label>
+                    {distComCota && campo('Distância da cota', distCota, setDistCota, 'cm')}
                     {plano ? <p className="text-[11px] bg-gray-50 rounded px-2 py-1">Entre elas: <b>{fmtM(plano.passo * u2m)}</b> · nas pontas: <b>{fmtM((plano.passo * u2m) / 2)}</b></p> : <p className="text-[11px] text-amber-600">Informe a quantidade.</p>}
                     <button onClick={inverterLado} className="w-full border border-gray-200 rounded-lg py-1 hover:bg-gray-50">Inverter lado</button>
                     {sel2.length > 0 && <button onClick={() => aplicarDistribuir(sel2)} disabled={!plano} className="w-full font-medium bg-brand-600 text-white rounded-lg py-1.5 disabled:opacity-40">Usar a luminária selecionada</button>}
