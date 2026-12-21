@@ -3,6 +3,7 @@
 import type { CadModel } from './cad'
 import type { Edits, Shape, Spec, ProdutoLigado } from './cad-state'
 import { coresDasFontes } from './cad-fontes'
+import { ehMovel } from './cad-moveis'
 import { tapeMeters } from './cad-tape'
 import { roomAt, midOfPath } from './cad-rooms'
 import { pontoEm, comprimento, TRILHO_NOME } from './cad-trilho'
@@ -68,7 +69,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
   const cores = coresDasFontes(ed.shapes)
   for (const c of ed.cp) {
     const o = model.objs[c.src]
-    if (!o || o.kind !== 'LIB') continue
+    if (!o || o.kind !== 'LIB' || ehMovel(o.name)) continue // móveis ficam fora da legenda e da contagem
     const s = c.spec ?? guessSpec(o.name)
     const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m = c.xf
     add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color, produto: s.produto, acabamento: s.acabamento }, 'c' + c.id,

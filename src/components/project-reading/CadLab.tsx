@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -17,6 +17,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
+import { blocosMoveis, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
 import { CadSpecFields } from './CadSpecFields'
@@ -293,6 +294,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
+  const [menuMoveis, setMenuMoveis] = useState(false)
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
   const [libModalBusca, setLibModalBusca] = useState('')
@@ -3656,6 +3658,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!modelRef.current) return
     setSpecModal({ block: b, title: b.name, form: { ...(lastSpec.current.get(b.name) ?? guessSpec(b.name)) }, showPower: true })
   }
+  // móvel: vai direto pra planta, sem a tela de especificação (não entra na legenda)
+  function colocarMovel(b: LibBlock) {
+    const m = modelRef.current; if (!m) return
+    setPlacing({ name: b.name, obj: ensureObj(b), s: b.unitToMeters / m.unitToMeters, spec: guessSpec(b.name) }); setTool('inserir')
+  }
   const specOfShape = (sh: Shape): Spec => sh.spec ?? { name: sh.kind === 'perfil' ? 'Perfil + Fita' : sh.kind === 'fita' ? 'Fita LED' : 'Fonte', mounting: '', power: '', light: '', color: sh.stroke }
   // chaves selecionadas que aceitam especificação
   function specKeys(keys: string[]) {
@@ -4164,6 +4171,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <button onClick={() => { setDraft([]); setTool('janela') }} title="Janela: você escolhe o comprimento" className={cn('flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium', tool === 'janela' ? 'bg-brand-600 text-white' : 'text-navy-muted hover:bg-surface-secondary')}>
                 <AppWindow className="w-3.5 h-3.5" /><span>Janela</span>
               </button>
+              <div className="relative">
+                <button onClick={() => setMenuMoveis(v => !v)} title="Móveis: cadeiras e poltrona" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-navy-muted hover:bg-surface-secondary">
+                  <Armchair className="w-3.5 h-3.5" /><span>Móveis</span><ChevronDown className="w-3 h-3" />
+                </button>
+                {menuMoveis && (
+                  <div className="absolute z-30 top-full left-0 mt-1 w-52 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuMoveis(false)}>
+                    {blocosMoveis().map(b => (
+                      <button key={b.name} onClick={() => { colocarMovel(b); setMenuMoveis(false) }} className="w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50">{b.name.replace(PREFIXO_MOVEL, '')}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <TB id="aparar" icon={<Scissors className="w-3.5 h-3.5" />} label="Aparar" k="X" />
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
               <TB id="facho" icon={<Lightbulb className="w-3.5 h-3.5" />} label="Perfil 45° em corte (facho)" k="Q" />
