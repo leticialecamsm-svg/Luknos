@@ -5,7 +5,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import {
   Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
+  ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
@@ -318,6 +318,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
+  const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
   const [libModalBusca, setLibModalBusca] = useState('')
@@ -4245,17 +4246,30 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <LayoutGrid className="w-3.5 h-3.5" /><span>Blocos</span><ChevronDown className="w-3 h-3" />
                 </button>
                 {menuPorta && (() => {
-                  const item = (nome: string, ativo: boolean, onClick: () => void) => <button key={nome} onClick={() => { onClick(); setMenuPorta(false) }} className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50', ativo && 'text-brand-700 font-semibold')}>{nome}</button>
-                  const titulo = (t: string) => <p key={'t' + t} className="px-3 pt-2 pb-0.5 text-[10px] font-bold uppercase tracking-wide text-gray-400">{t}</p>
-                  const porta = (tipo: 'giro' | 'vidro', larg: number, nome: string) => item(nome, tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg), () => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta') })
-                  const moveis = blocosMoveis(), cats = Array.from(new Set(moveis.map(b => CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros')))
+                  const fechar = () => { setMenuPorta(false); setGrupoBloco(null) }
+                  const opcao = (nome: string, ativo: boolean, onClick: () => void) => <button key={nome} onClick={() => { onClick(); fechar() }} className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50 whitespace-nowrap', ativo && 'text-brand-700 font-semibold')}>{nome}</button>
+                  const porta = (tipo: 'giro' | 'vidro', larg: number, nome: string) => opcao(nome, tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg), () => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta') })
+                  const moveis = blocosMoveis(), doGrupo = (c: string) => moveis.filter(b => (CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros') === c)
+                  const grupos: { nome: string; icone: React.ReactNode; opcoes: React.ReactNode[]; direto?: () => void }[] = [
+                    { nome: 'Portas', icone: <DoorOpen className="w-4 h-4" />, opcoes: [porta('giro', 0.7, 'Giro 70 cm'), porta('giro', 0.8, 'Giro 80 cm'), porta('giro', 0.9, 'Giro 90 cm'), porta('vidro', 0, 'Vidro (folhas)')] },
+                    { nome: 'Janelas', icone: <AppWindow className="w-4 h-4" />, opcoes: [], direto: () => { setDraft([]); setTool('janela') } },
+                    { nome: 'Mesas', icone: <Table2 className="w-4 h-4" />, opcoes: doGrupo('Mesas').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
+                    { nome: 'Assentos', icone: <Sofa className="w-4 h-4" />, opcoes: doGrupo('Assentos').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
+                    { nome: 'Dormitório', icone: <BedDouble className="w-4 h-4" />, opcoes: doGrupo('Dormitório').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
+                    { nome: 'Estar', icone: <Tv className="w-4 h-4" />, opcoes: doGrupo('Estar').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
+                  ]
                   return (
-                    <div className="absolute z-30 top-full left-0 mt-1 w-60 max-h-[70vh] overflow-y-auto bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={() => setMenuPorta(false)}>
-                      {titulo('Portas')}
-                      {porta('giro', 0.7, 'Porta de giro 70 cm')}{porta('giro', 0.8, 'Porta de giro 80 cm')}{porta('giro', 0.9, 'Porta de giro 90 cm')}{porta('vidro', 0, 'Porta de vidro (folhas)')}
-                      {titulo('Janelas')}
-                      {item('Janela (você escolhe o comprimento)', tool === 'janela', () => { setDraft([]); setTool('janela') })}
-                      {cats.map(c => (<div key={c}>{titulo(c)}{moveis.filter(b => (CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros') === c).map(b => item(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b)))}</div>))}
+                    <div className="absolute z-30 top-full left-0 mt-1 w-40 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={fechar}>
+                      {grupos.map(g => (
+                        <div key={g.nome} className="relative" onMouseEnter={() => setGrupoBloco(g.opcoes.length ? g.nome : null)}>
+                          <button onClick={() => { if (g.direto) { g.direto(); fechar() } else setGrupoBloco(g.nome) }} className={cn('w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-gray-50', grupoBloco === g.nome && 'bg-gray-50')}>
+                            {g.icone}<span className="flex-1 text-left">{g.nome}</span>{g.opcoes.length > 0 && <ChevronRight className="w-3 h-3 text-gray-400" />}
+                          </button>
+                          {grupoBloco === g.nome && g.opcoes.length > 0 && (
+                            <div className="absolute left-full top-0 ml-0.5 min-w-40 bg-white border border-gray-200 rounded-lg shadow-lg py-1">{g.opcoes}</div>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )
                 })()}
