@@ -1835,6 +1835,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
   }
 
+  // desenho do zero: um DXF vazio (em metros) passa pelo mesmo caminho de um arquivo aberto, e já fica salvo na conta
+  async function novoDesenho() {
+    const nome = window.prompt('Nome do desenho novo:', 'Desenho novo')?.trim()
+    if (!nome) return
+    const g = (...a: string[]) => a.join('\n')
+    const dxf = g('0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1009', '9', '$INSUNITS', '70', '6', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LTYPE', '70', '1', '0', 'LTYPE', '2', 'CONTINUOUS', '70', '0', '3', 'Solid line', '72', '65', '73', '0', '40', '0.0', '0', 'ENDTAB',
+      '0', 'TABLE', '2', 'LAYER', '70', '1', '0', 'LAYER', '2', '0', '70', '0', '62', '7', '6', 'CONTINUOUS', '0', 'ENDTAB', '0', 'ENDSEC',
+      '0', 'SECTION', '2', 'ENTITIES', '0', 'LINE', '8', '0', '10', '0.0', '20', '0.0', '30', '0.0', '11', '0.001', '21', '0.0', '31', '0.0', '0', 'ENDSEC', '0', 'EOF', '')
+    await handleFile(new File([dxf], `${nome.replace(/\.(dwg|dxf)$/i, '')}.dxf`, { type: 'application/octet-stream' }))
+  }
+
   // painéis e a luminária genérica foram redesenhados na biblioteca: o desenho aberto usa sempre a versão atual deles
   async function comBlocosAtuais(state: SavedState | null | undefined) {
     if (!state) return state
@@ -1955,7 +1967,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const half = 1.5 / model.unitToMeters
     fitBox(b.x - half, b.y - half, b.x + half, b.y + half)
   }
-  useEffect(() => { if (model && regioes.length && needFit.current) { needFit.current = false; fit(0) } /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [model, regioes])
+  useEffect(() => {
+    if (!model || !needFit.current) return
+    if (regioes.length) { needFit.current = false; fit(0) }
+    else { needFit.current = false; const u = model.unitToMeters; fitBox(-1 / u, -1 / u, 14 / u, 10 / u) } // desenho em branco: uma área de 15 x 11 m
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [model, regioes])
 
   // ── Desenho ──────────────────────────────────────────────────────────────
   // A mesma função pinta a tela e o PDF (`print`): no papel não há seleção,
@@ -3888,6 +3905,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         <p className="text-sm text-navy-muted">Abre DWG ou DXF no navegador. O arquivo e as suas alterações ficam salvos na sua conta. Camadas, blocos, snap, cotas, e edição: selecionar, mover, copiar, girar, espelhar, apagar, desenhar linhas, retângulos e círculos.</p>
       </div>{acesso}</div>)}
 
+      {!drawing && <button onClick={() => { void novoDesenho() }} disabled={loading} className="w-full flex items-center justify-center gap-2 border border-brand-400 text-brand-700 bg-white hover:bg-brand-50 rounded-card px-4 py-3 text-sm font-semibold disabled:opacity-50">+ Novo desenho em branco</button>}
       {!drawing && <label className="flex items-center gap-3 border-2 border-dashed border-surface-border hover:border-brand-400 rounded-card px-4 py-3 cursor-pointer bg-gradient-card shadow-card">
         <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) abrirArquivo(f); e.target.value = '' }} />
         {loading ? <Loader2 className="w-5 h-5 text-brand-500 animate-spin" /> : <Upload className="w-5 h-5 text-navy-muted/60" />}
@@ -3922,7 +3940,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </span>
           )}
           {saveStatus?.kind === 'erro' && drawing.id && <button onClick={() => flushSave()} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1">Tentar de novo</button>}
-          <label title={fileName ? `${fileName} — abrir outro arquivo .dwg/.dxf` : 'Abrir outro arquivo .dwg/.dxf'} className={cn('flex items-center gap-1 text-xs text-navy-muted hover:text-navy cursor-pointer', !saveStatus && 'ml-auto')}>
+          <button onClick={() => { void novoDesenho() }} disabled={loading} title="Começar um desenho em branco" className={cn('text-xs text-navy-muted hover:text-navy', !saveStatus && 'ml-auto')}>+ Novo</button>
+          <label title={fileName ? `${fileName} — abrir outro arquivo .dwg/.dxf` : 'Abrir outro arquivo .dwg/.dxf'} className="flex items-center gap-1 text-xs text-navy-muted hover:text-navy cursor-pointer">
             <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) abrirArquivo(f); e.target.value = '' }} />
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Abrir outro
           </label>
