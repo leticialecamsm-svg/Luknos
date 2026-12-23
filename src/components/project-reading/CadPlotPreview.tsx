@@ -7,7 +7,7 @@ import { Building2, Calculator, CalendarDays, Crop, FileDown, FilePlus2, Frame, 
 import { CadNomeArquivo } from './CadNomeArquivo'
 import { cn } from '@/lib/utils'
 import { CadAttach, AvisoAnexo, anexarPdf, nomeDaEtapa, type Anexo } from './CadAttach'
-import { plotLayout, notaFontes, folhasDe, infoDaFolha, type Folha, NOTA_FONTES, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
+import { plotLayout, notaFontes, folhasDe, infoDaFolha, type Folha, NOTA_FONTES, SUBTITULO, PAPEIS, ESCALAS, type PlotInfo, type Papel, type Cores, type Giro } from '@/lib/project-reading/cad-plot'
 
 interface Props {
   plot: PlotInfo
@@ -27,6 +27,9 @@ interface Props {
   semResumo?: boolean // o resumo sai uma vez só, no fim do projeto
   onMarcar: (alvo?: 'nova' | number) => void // sem alvo: refaz o recorte da primeira folha
 }
+
+// textos que a página 1 passa pras outras, a não ser que a página tenha o seu
+const HERDADOS = ['pavimento', 'observacao', 'subtitulo'] as const
 
 const input = 'w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white'
 
@@ -57,7 +60,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
     // grava as outras páginas já resolvidas, pra mexer numa não mudar as demais
     const extras = folhasDe(v).slice(1)
     // o título só fica gravado na página que ganhou um próprio; as outras seguem o da página 1
-    extras.forEach((x, i) => { if (v.extras?.[i]?.pavimento === undefined) delete x.pavimento; if (v.extras?.[i]?.observacao === undefined) delete x.observacao })
+    extras.forEach((x, i) => HERDADOS.forEach(k => { if (v.extras?.[i]?.[k] === undefined) delete x[k] }))
     if (ativa === 0) return { ...v, ...p, extras }
     return { ...v, extras: extras.map((x, i) => (i === ativa - 1 ? { ...x, ...p } : x)) }
   })
@@ -67,7 +70,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
   const L = fo ? plotLayout(infoF, nIt, fo.area, unitToMeters) : null
 
   // textos esperam a digitação parar; ajustes da folha atualizam logo
-  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, ...folhasDe(plot).map(x => x.pavimento + '/' + x.observacao + '/' + notaFontes(infoDaFolha(plot, x)))].join('|')
+  const textos = [plot.endereco, plot.proprietario, plot.escritorio, plot.data, plot.pavimento, ...folhasDe(plot).map(x => x.pavimento + '/' + x.subtitulo + '/' + x.observacao + '/' + notaFontes(infoDaFolha(plot, x)))].join('|')
   const folha = JSON.stringify([plot.semMetragem, plot.area, plot.papel, plot.escala, plot.legenda, plot.ambientes, plot.cores, plot.zoom, plot.desloc, plot.giro, plot.resumo, plot.legendaPos, plot.luz, plot.rotulos, plot.semFontes, plot.semCotas, plot.legendaCorte, plot.extras])
   const textosAntes = useRef(textos)
   useEffect(() => {
@@ -206,13 +209,19 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
                 <button key={i} onClick={() => paginar(i)} className={cn('rounded-lg px-2.5 py-1 text-xs border', naPlanta && ativa === i ? 'bg-brand-600 border-brand-600 text-white font-medium' : 'border-gray-200 text-gray-600')}>{i + 1}/{nF}</button>
               ))}
               {botao(FilePlus2, 'Nova página com outro recorte da planta', () => onMarcar('nova'))}
-              {fo && botao(Plug, 'Nova página igual a esta, sem fontes e sem cotas', () => { setPlot(v => { const { pavimento: _, observacao: __, ...copia } = fo; const dela = ativa > 0 ? v.extras?.[ativa - 1] : undefined; return { ...v, extras: [...(v.extras ?? []), { ...copia, ...(dela?.pavimento !== undefined ? { pavimento: dela.pavimento } : {}), ...(dela?.observacao !== undefined ? { observacao: dela.observacao } : {}), semFontes: true, semCotas: true }] } }); setPagina(nF + 1) })}
+              {fo && botao(Plug, 'Nova página igual a esta, sem fontes e sem cotas', () => { setPlot(v => {
+                const copia: Folha = { ...fo }, dela = ativa > 0 ? v.extras?.[ativa - 1] : undefined
+                HERDADOS.forEach(k => { if (dela?.[k] === undefined) delete copia[k] })
+                return { ...v, extras: [...(v.extras ?? []), { ...copia, semFontes: true, semCotas: true }] }
+              }); setPagina(nF + 1) })}
               {naPlanta && ativa > 0 && <span className="ml-auto">{botao(Trash2, 'Tirar esta página do PDF', () => { setPlot(v => ({ ...v, extras: (v.extras ?? []).filter((_, i) => i !== ativa - 1) })); setPagina(ativa) })}</span>}
             </div>
           )}
 
           {fo && naPlanta && (<>
             <div>
+              <input aria-label="Linha acima do título" title="Linha fina acima do título" value={fo.subtitulo ?? plot.subtitulo ?? SUBTITULO} onChange={e => setFolha({ subtitulo: e.target.value })} onKeyDown={e => e.stopPropagation()} className={`${input} text-xs mb-1`} />
+              {(ativa === 0 ? plot.subtitulo !== undefined && plot.subtitulo !== SUBTITULO : plot.extras?.[ativa - 1]?.subtitulo !== undefined) && <button type="button" onClick={() => setPlot(v => ativa === 0 ? { ...v, subtitulo: undefined } : { ...v, extras: (v.extras ?? []).map((x, i) => { if (i !== ativa - 1) return x; const { subtitulo: _, ...resto } = x; return resto }) })} className="block mb-1 text-[11px] text-brand-600 underline">{ativa === 0 ? 'voltar ao padrão' : 'usar o da página 1'}</button>}
               <label className="block text-xs font-semibold text-navy mb-1" htmlFor="titulo-planta">Título da planta</label>
               <input id="titulo-planta" value={fo.pavimento ?? plot.pavimento} onChange={e => setFolha({ pavimento: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="Térreo, 1º pavimento..." className="w-full text-lg font-bold uppercase border-2 border-brand-400 rounded-lg px-3 py-2 text-navy bg-white" />
               {tituloProprio ? <button type="button" onClick={usarTituloDaPrimeira} className="mt-1 text-[11px] text-brand-600 underline">usar o da página 1</button>

@@ -15,6 +15,7 @@ export const ESCALAS = [0, 25, 50, 75, 100, 125, 200] // 0 = ajustar à folha
 export interface PlotInfo {
   endereco: string; proprietario: string; escritorio: string; data: string
   pavimento: string /* título da planta; cada folha pode ter o seu */; desenho: string /* não é mais digitado: a numeração sai sozinha */
+  subtitulo?: string /* linha fina acima do título no carimbo; sem valor = SUBTITULO; cada folha pode ter a sua */
   observacao?: string /* texto livre no carimbo, abaixo do título; cada folha pode ter o seu */
   dataFixada?: boolean /* a data já saiu num PDF: daí em diante só muda se pedirem */
   papel: Papel; escala: number; legenda: boolean
@@ -35,7 +36,7 @@ export interface PlotInfo {
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 /** Opções que cada página do PDF decide por conta própria. */
-const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento', 'observacao'] as const
+const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento', 'observacao', 'subtitulo'] as const
 type OpcoesPagina = Partial<Pick<PlotInfo, (typeof POR_PAGINA)[number]>>
 /** Uma página da planta no PDF: um recorte com suas próprias opções. */
 export interface Folha extends OpcoesPagina {
@@ -60,6 +61,16 @@ export function folhasDe(info: PlotInfo): Folha[] {
 export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, ...opcoes(f), area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
 export type Cores = 'ajustadas' | 'originais' | 'pb'
 export type Giro = 0 | 90 | 180 | 270
+export const SUBTITULO = 'Alocação de pontos luminotécnicos'
+/** Poppins (a fonte do sistema) pro PDF; o fontkit vem de quem chama, pra esta biblioteca não depender dele. */
+export interface FontesPdf { fontkit: Parameters<PDFDocument['registerFontkit']>[0]; normal: ArrayBuffer | Uint8Array; bold: ArrayBuffer | Uint8Array }
+export async function fontesDoPdf(doc: PDFDocument, f?: FontesPdf | null) {
+  if (f) try {
+    doc.registerFontkit(f.fontkit)
+    return { normal: await doc.embedFont(f.normal, { subset: true }), bold: await doc.embedFont(f.bold, { subset: true }) }
+  } catch { /* fonte com problema: sai na padrão */ }
+  return { normal: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) }
+}
 export const NOTA_FONTES = 'Alocar fontes nas respectivas luminárias'
 export const notaFontes = (i: Pick<PlotInfo, 'notaFontes' | 'pavimento'>) => i.notaFontes?.[i.pavimento] ?? NOTA_FONTES
 export const plotPadrao = (): PlotInfo => ({
@@ -70,7 +81,7 @@ export const plotPadrao = (): PlotInfo => ({
 /** "01/02": número da folha e total, pro carimbo. */
 export const numeroDoDesenho = (i: number, n: number) => `${String(i + 1).padStart(2, '0')}/${String(n).padStart(2, '0')}`
 
-const EMPRESA = ['Av. Menino Marcelo, 7737A - Serraria, Maceió - AL,', '57046-000 |', '82 9117-9279 | comercial@luknoseletrica.com.br']
+const EMPRESA = ['Av. Menino Marcelo, 7737A - Serraria', 'Maceió - AL, 57046-000', '82 9117-9279 | comercial@luknoseletrica.com.br']
 export const OBSERVACOES = [
   'Todas as cotas e posições dos pontos de iluminação deverão ser conferidas em obra antes do início da execução.',
   'As alturas indicadas em projeto deverão considerar o nível do piso acabado.',
@@ -330,6 +341,7 @@ export interface PlotInput {
   unitToMeters: number
   items: Item[]
   logo: ArrayBuffer | Uint8Array | null
+  fontes?: FontesPdf | null
   temCotas?: boolean // a planta tem cotas: a prancha avisa que estão em metros
   /** Desenha a planta num "canvas" de w×h com `scale` pontos por unidade, centrado em (cx, cy). */
   drawPlan: (ctx: CanvasRenderingContext2D, view: { cx: number; cy: number; scale: number }, w: number, h: number, giro: number, folha: Folha) => void
@@ -341,7 +353,7 @@ export interface PlotInput {
 
 export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
-  const fonts = { normal: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold) }
+  const fonts = await fontesDoPdf(doc, p.fontes)
   doc.setTitle(`Planta de iluminação - ${p.info.proprietario || p.info.pavimento}`)
   const logo = p.logo ? await doc.embedPng(p.logo) : null
   const folhas = folhasDe({ ...p.info, area: p.area, extras: p.info.extras })
@@ -515,7 +527,8 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   line(x0 - 11, banda, x1 + 11, banda); line(x0 - 11, y1, x1 + 11, y1)
 
   if (logo) page.drawImage(logo, { x: 62 * f, y: H - 529 * f, width: 122 * f, height: ((122 * logo.height) / logo.width) * f })
-  EMPRESA.forEach((l, i) => text(l, 83, 534 + i * 4.7, 3.9))
+  // endereço: centralizado embaixo do logo, ocupando o rodapé do quadro
+  EMPRESA.forEach((l, i) => text(l, x0 + 64.4, 540 + i * 7.6, 4.4, { align: 'center', max: 122 }))
 
   const col2 = 192, max2 = 114
   const bloco = (titulo: string, valor: string, yt: number, yv: number) => {
@@ -527,7 +540,7 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   bloco('ESCRITÓRIO RESPONSÁVEL', info.escritorio, 545, 554)
 
   line(311.5, 481, 311.5, 558)
-  text('Alocação de pontos luminotécnicos', 317, 492, 7.6, { max: 146 })
+  text(info.subtitulo ?? SUBTITULO, 317, 492, 7.6, { max: 146 })
   // o título da planta é o destaque; comprido, vai em duas linhas
   const titulo = safeText(info.pavimento.trim().toUpperCase())
   const linhasTitulo = duasLinhas(titulo, s => fonts.bold.widthOfTextAtSize(s, 13) <= 146)

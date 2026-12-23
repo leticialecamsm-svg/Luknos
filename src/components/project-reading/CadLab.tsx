@@ -9,7 +9,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
-import { buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
+import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
 import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-commands'
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
@@ -1084,10 +1084,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const m = modelRef.current, area = plotRef.current.area ?? opt.areaReserva
     if (!m || !area) return null
     const logo = await fetch('/cad/carimbo-logo.png').then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null)
+    const fontes = await fontesPoppins()
     // desenha com uma vista própria e devolve a vista da tela em seguida (tudo síncrono)
     const comVista = (v: { cx: number; cy: number; scale: number }, fn: () => void) => { const tela = view.current; view.current = v; try { fn() } finally { view.current = tela } }
     return buildPlotPdf({
-      info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items: plotRef.current.semMetragem ? semMetragem(items) : items, logo, itensDaFolha, temCotas: edRef.current.dims.length > 0,
+      info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items: plotRef.current.semMetragem ? semMetragem(items) : items, logo, fontes, itensDaFolha, temCotas: edRef.current.dims.length > 0,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
         const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
@@ -1289,6 +1290,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return bytes
     }
   }
+  const poppins = useRef<Promise<FontesPdf | null> | null>(null)
+  /** A fonte do sistema, pro PDF (carrega uma vez só). */
+  function fontesPoppins() {
+    return (poppins.current ??= (async () => {
+      try {
+        const [fk, normal, bold] = await Promise.all([import('@pdf-lib/fontkit'), ...['Regular', 'Bold'].map(async n => { const r = await fetch(`/fonts/Poppins-${n}.ttf`); if (!r.ok) throw new Error(n); return r.arrayBuffer() })] as const)
+        return { fontkit: (fk as any).default ?? fk, normal: normal as ArrayBuffer, bold: bold as ArrayBuffer }
+      } catch { poppins.current = null; return null }
+    })())
+  }
   const nomeDoPdf = () => `${drawing?.name || 'planta'} - ${plot.pavimento || 'iluminacao'}`
   function baixarPdf(bytes: Uint8Array, manterAberto?: boolean, nome?: string) {
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
@@ -1342,7 +1353,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           if (lista[i].soma) somar.push({ nome: lista[i].nome, itens: plotRef.current.semMetragem ? semMetragem(atuais.current.items) : atuais.current.items })
         }
         setPassoProj(null); setProjetoBusy('Juntando as páginas…')
-        bytes = await juntarPdfs(partes, resumo ? { info: { ...cab, pavimento: pasta }, itens: somarItens(somar) } : undefined)
+        bytes = await juntarPdfs(partes, resumo ? { info: { ...cab, pavimento: pasta }, itens: somarItens(somar) } : undefined, await fontesPoppins())
       } else {
         let cliente = '', endereco = ''
         bytes = await juntarApresentacoes(lista.length, async (i, paginaInicial) => {
