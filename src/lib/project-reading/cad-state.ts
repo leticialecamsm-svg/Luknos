@@ -31,6 +31,7 @@ export interface Shape {
   fonte?: number[] /* área (parede): ids das linhas que a formam */
   anel?: number /* retângulo preenchido só até o retângulo de dentro (id): parede entre os dois */
   facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; forca?: number /* facho em corte: potência da fita, W/m (9,6 se vazio) */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte
+  soCota?: boolean // linha que existe só pra cotar uma curva: aparece a cota, não a linha
   cotaC?: boolean // fita/perfil curvo: mostra o comprimento numa cota que acompanha a curva
   metros?: number // fita/perfil: metragem informada à mão (quando o desenho não mostra tudo)
   link?: number // fonte: id da fita/perfil que ela alimenta

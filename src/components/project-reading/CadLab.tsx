@@ -322,6 +322,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
   const [menuCotaLuz, setMenuCotaLuz] = useState(false)
+  const [verCotasLuz, setVerCotasLuz] = useState(true) // esconde as cotas das luminárias só na tela
+  const [cotaCurva, setCotaCurva] = useState(false) // ferramenta de cota: clicar numa curva
   const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
   const [medirMovel, setMedirMovel] = useState<null | { tipo: TipoMovel; v?: ValoresMovel; trocar?: number[] }>(null) // quadrinho de medidas (novo ou já colocado)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
@@ -618,7 +620,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     openFonte(e0.next, next)
   }
   /** Fita ou perfil acompanhando a curva do desenho que foi clicada. */
-  function seguirNoDesenho(wx: number, wy: number) {
+  function seguirNoDesenho(wx: number, wy: number, soCota = false) {
     const m = modelRef.current; if (!m) return
     const e0 = edRef.current, apagados = new Set(e0.cut), tracos: Traco[] = []
     for (let i = 0; i < m.segs.length / 4; i++) {
@@ -626,7 +628,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
       tracos.push(tracoNoLugar(m, i, v))
     }
-    for (const s of e0.shapes) if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) tracos.push([s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]])
+    for (const s of e0.shapes) if (s.kind === 'line' && !s.soCota) for (let i = 0; i + 3 < s.pts.length; i += 2) tracos.push([s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]])
     let melhor = -1, dist = 10 / view.current.scale
     tracos.forEach(([ax, ay, bx, by], i) => {
       const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy
@@ -637,6 +639,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (melhor < 0) { setAviso('Clique em cima de uma linha do desenho.'); return }
     const pts = seguirCurva(tracos, melhor, 0.005 / m.unitToMeters)
     setAviso(null)
+    if (soCota) {
+      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts, stroke: '#f87171', fill: null, cotaC: true, soCota: true }], next: e0.next + 1 })
+      return
+    }
     if (tool === 'fita') addTape({ kind: 'fita', pts, stroke: fitaCor, fill: null, cotaC: true })
     else addTape({ kind: 'perfil', pts, w: num(perfilCm, 3) / 100 / m.unitToMeters, stroke: perfilCor, tapeColor: fitaCor, fill: null, cotaC: true })
   }
@@ -944,13 +950,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const c of e0.cp) inst(c.src, c.xf, m.objs[c.src]?.kind === 'LIB' ? null : { t: 'c', id: c.id, obj: c.src })
     for (const sh of e0.shapes) {
       const pts = sh.kind === 'rect' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'ambiente' ? [...sh.pts, sh.pts[0], sh.pts[1]] : sh.kind === 'line' || sh.kind === 'fita' ? sh.pts : null
-      if (!pts || sh.facho45) continue
+      if (!pts || sh.facho45 || sh.soCota) continue
       const alvo: Alvo = sh.kind === 'line' || sh.kind === 'rect' ? { t: 's', id: sh.id } : null
       for (let i = 0; i + 3 < pts.length; i += 2) cb([pts[i], pts[i + 1], pts[i + 2], pts[i + 3]], alvo, i / 2)
     }
   }
   // ── Cotar luminárias ─────────────────────────────────────────────────────
   const luminariasDe = (e0: Edits) => { const m = modelRef.current; return m ? e0.cp.filter(c => m.objs[c.src]?.kind === 'LIB' && !ehMovel(m.objs[c.src].name)) : [] }
+  /** Cotas que aparecem na tela (sem as das luminárias, quando estão escondidas). */
+  function dimsNaTela(e: Edits) {
+    if (verCotasLuz) return e.dims
+    const tol = 0.05 / (modelRef.current?.unitToMeters ?? 1), centros = luminariasDe(e).map(c => centroDoBloco(c.src, c.xf))
+    return e.dims.filter(d => !temCota([d.ax, d.ay], centros.map((c, id) => ({ id, ax: c[0], ay: c[1], bx: c[0], by: c[1], off: 0 })), tol))
+  }
   /** modo: 'selecionadas' (só as marcadas), 'sem' (todas que ainda não têm cota) ou 'tirar' (tira as cotas das marcadas). */
   function cotarLuminarias(modo: 'selecionadas' | 'sem' | 'tirar') {
     const m = modelRef.current; if (!m) return
@@ -986,6 +998,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       for (const d of ds) novas.push({ ...d, id: next++ })
     }
     if (!novas.length) { setAviso('Não achei parede por perto dessas luminárias.'); return }
+    setVerCotasLuz(true)
     commit({ ...e0, dims: [...ficam, ...novas], next })
     setAviso(`${novas.length} cota(s) em ${alvo.length - sem} luminária(s).${semSala ? ` ${semSala} fora de ambiente marcado: confira, a cota foi até o traço mais próximo.` : ''}${sem ? ` ${sem} sem parede por perto.` : ''}`)
   }
@@ -1074,7 +1087,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const x1 = m.segs[i * 4], y1 = m.segs[i * 4 + 1], x2 = m.segs[i * 4 + 2], y2 = m.segs[i * 4 + 3]
       yield [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]
     }
-    const chaves = [...Object.keys(e0.ov).map(k => 'o' + k), ...e0.cp.map(c => 'c' + c.id), ...e0.dims.map(d => 'd' + d.id),
+    const chaves = [...Object.keys(e0.ov).map(k => 'o' + k), ...e0.cp.map(c => 'c' + c.id), ...dimsNaTela(e0).map(d => 'd' + d.id),
       ...e0.shapes.filter(x => !(x.kind === 'legenda' && plotRef.current.legenda)).map(x => 's' + x.id)]
     for (const k of chaves) { const bb = bboxOf(e0, k); if (bb) yield bb }
   }
@@ -1684,7 +1697,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     // parede feita de linhas soltas (e offset): preenche a faixa fechada por elas, como uma área própria
     if ('fill' in patch) {
-      const linhas = e0.shapes.filter(x => ids.has(x.id) && x.kind === 'line' && !x.facho45 && x.pts.length >= 4)
+      const linhas = e0.shapes.filter(x => ids.has(x.id) && x.kind === 'line' && !x.facho45 && !x.soCota && x.pts.length >= 4)
       const tira = new Set(linhas.map(x => x.id))
       const velhas = e0.shapes.filter(x => x.kind === 'area' && x.fonte?.some(i => tira.has(i)))
       if (linhas.length >= 2 || (velhas.length && !patch.fill)) {
@@ -1744,7 +1757,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const [x, y] = centroDoBloco(c.src, c.xf)
       out.push({ x, y, kind: 'centro', key: 'c' + c.id })
     }
-    for (const d of ed.dims) { // pontos medidos e pontas da linha de cota
+    for (const d of dimsNaTela(ed)) { // pontos medidos e pontas da linha de cota
       const g = dimGeom(d), key = 'd' + d.id
       for (const [x, y] of [[d.ax, d.ay], [d.bx, d.by], g.p1, g.p2]) out.push({ x, y, kind: 'ponta', key })
     }
@@ -1802,7 +1815,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const c of e0.cp) if (!fora.has('c' + c.id) && m.objs[c.src]?.kind === 'LIB') pontos.push(centroDoBloco(c.src, c.xf))
     const linhas: Seg[] = [...refs.current.linhas]
     for (const d of e0.dims) if (!fora.has('d' + d.id)) linhas.push(...retasDaCota(d))
-    for (const s of e0.shapes) if (s.kind === 'line' && !fora.has('s' + s.id)) linhas.push([s.pts[0], s.pts[1], s.pts[2], s.pts[3]])
+    for (const s of e0.shapes) if (s.kind === 'line' && !s.soCota && !fora.has('s' + s.id)) linhas.push([s.pts[0], s.pts[1], s.pts[2], s.pts[3]])
     const doArquivo = pickSegment(wx, wy, fora)
     if (doArquivo) linhas.push(doArquivo)
     const r = alinhar({ cursor: [wx, wy], reto: false, pontos, linhas, tol: 9 / view.current.scale })
@@ -1872,7 +1885,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const tol = 8 / view.current.scale
     let best: string | null = null, bestS = Infinity
     const consider = (k: string, s: number | null) => { if (s !== null && s < bestS) { bestS = s; best = k } }
-    for (const d of e.dims) {
+    for (const d of dimsNaTela(e)) {
       const g = dimGeom(d)
       let s = Math.min(distSeg(wx, wy, g.p1[0], g.p1[1], g.p2[0], g.p2[1]), distSeg(wx, wy, d.ax, d.ay, g.p1[0], g.p1[1]), distSeg(wx, wy, d.bx, d.by, g.p2[0], g.p2[1]))
       s = Math.min(s, Math.hypot(wx - (g.p1[0] + g.p2[0]) / 2, wy - (g.p1[1] + g.p2[1]) / 2) * 0.8)
@@ -1909,7 +1922,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const g = portaPontos(s)
         d = Math.min(distSeg(wx, wy, g.hx, g.hy, g.ex, g.ey), s.folhas ? Infinity : Math.min(distSeg(wx, wy, g.hx, g.hy, g.tx, g.ty), distSeg(wx, wy, g.ex, g.ey, g.tx, g.ty)))
       } else if (s.kind === 'area') { d = inRings([Float64Array.from(s.pts)], wx, wy) ? 0 : Infinity } // área: só pega por último, sem atrapalhar as linhas em cima
-      else if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
+      else if (s.kind === 'line') for (const q of s.soCota ? [s.pts, paralelaPoly(s.pts, 0.18 / (modelRef.current?.unitToMeters ?? 1))] : [s.pts]) for (let i = 0; i + 3 < q.length; i += 2) d = Math.min(d, distSeg(wx, wy, q[i], q[i + 1], q[i + 2], q[i + 3]))
       else if (s.kind === 'circle') { const r = Math.hypot(wx - s.pts[0], wy - s.pts[1]); d = s.fill && r < s.pts[2] ? 0 : Math.abs(r - s.pts[2]) }
       else {
         for (let i = 0; i < 8; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[(i + 2) % 8], s.pts[(i + 3) % 8]))
@@ -2840,6 +2853,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         }
         continue
       }
+      if (s.soCota) continue // só a cota aparece, desenhada junto das outras cotas
       if (s.kind === 'line' && s.facho45) continue // desenhado junto da direção da luz
       if (s.kind === 'janela') { desenharJanela(ctx, s, (x, y) => toScreen(x, y, w, h), on ? SEL : naFolha(s.stroke), on ? 2.5 : 1.6); continue }
       if (s.kind === 'porta') {
@@ -3132,10 +3146,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.fillStyle = color; ctx.fillText(label, 0, -4 * ui)
       ctx.restore()
     }
-    if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
+    if (!(printing && plotOverride.current?.semCotas)) for (const d of printing ? ed.dims : dimsNaTela(ed)) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
     if (!(printing && plotOverride.current?.semCotas)) for (const s of ed.shapes) { // comprimento de fita/perfil curvo
-      if (!s.cotaC || !isTape(s)) continue
-      const cor = printing ? '#1f2937' : '#f87171', total = polyLength(s.pts)
+      if (!s.cotaC || !(isTape(s) || s.soCota)) continue
+      const cor = s.soCota && selSet.has('s' + s.id) ? SEL : printing ? '#1f2937' : '#f87171', total = polyLength(s.pts)
       const q = paralelaPoly(s.pts, (s.w ?? 0) / 2 + 0.18 / model.unitToMeters)
       ctx.strokeStyle = cor; ctx.lineWidth = 1.25; ctx.beginPath()
       for (let i = 0; i < q.length; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y) }
@@ -3803,6 +3817,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 4 / view.current.scale) setDraft([...draft, p])
       return
     }
+    if (tool === 'medir' && cotaCurva && !draft.length) { seguirNoDesenho(raw[0], raw[1], true); return }
     if ((tool === 'perfil' || tool === 'fita') && seguir && !draft.length) { seguirNoDesenho(raw[0], raw[1]); return }
     if (tool === 'perfil') {
       if (!draft.length) { setDraft([p]); return }
@@ -4547,7 +4562,22 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <button key={modo} disabled={desabilitado} onClick={() => { cotarLuminarias(modo); setMenuCotaLuz(false) }} className="w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50 disabled:opacity-40 disabled:hover:bg-white">{nome}</button>
                 )
                 return (
-                  <div className="relative">
+                  <div className="relative flex items-center">
+                    {(() => {
+                      const ligado = verCotasLuz && semCota.length < lumis.length
+                      return (
+                        <button role="switch" aria-checked={ligado} disabled={!lumis.length} title={ligado ? 'Esconder as cotas das luminárias (não apaga)' : 'Mostrar as cotas das luminárias'}
+                          onClick={() => {
+                            if (ligado) { setVerCotasLuz(false); setSel([]); setAviso('Cotas das luminárias escondidas. Elas continuam saindo no PDF.'); return }
+                            if (semCota.length === lumis.length) cotarLuminarias('sem'); else { setVerCotasLuz(true); setAviso(null) }
+                          }}
+                          className="pl-2 py-1.5 disabled:opacity-40">
+                          <span className={cn('relative inline-block w-7 h-4 rounded-full transition-colors align-middle', ligado ? 'bg-brand-600' : 'bg-gray-300')}>
+                            <span className={cn('absolute top-0.5 w-3 h-3 rounded-full bg-white transition-all', ligado ? 'left-3.5' : 'left-0.5')} />
+                          </span>
+                        </button>
+                      )
+                    })()}
                     <button onClick={() => setMenuCotaLuz(v => !v)} disabled={!lumis.length} title="Cota cada luminária até a parede mais próxima, nas duas direções" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold text-gray-600 hover:bg-gray-50 disabled:opacity-40">
                       Cotar luminárias<ChevronDown className="w-3 h-3" />
                     </button>
@@ -4839,6 +4869,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   </form>
                 )
               })()}
+              {tool === 'medir' && (
+                <div className="absolute top-2 right-2 z-10 flex items-center gap-2 bg-white/95 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-600 shadow" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                  <button type="button" onClick={() => { setCotaCurva(v => !v); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', cotaCurva ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Cotar curva</button>
+                  {cotaCurva && <span>clique em cima da linha curva</span>}
+                </div>
+              )}
               {(tool === 'perfil' || tool === 'fita') && (
                 <div className="absolute right-2 top-2 z-10 flex items-center gap-2 text-[11px] bg-white/95 border border-gray-200 rounded px-2 py-1 text-gray-600" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                   {tool === 'perfil' && (<>
