@@ -2335,6 +2335,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (it.kind === 'fonte') { // o mesmo bloco da planta, em miniatura
         const lw = Math.min(c - a, th * 1.5), lh = Math.max(th, lw * 0.68), x0 = (a + c - lw) / 2, y0 = b - lh / 2
         ctx.lineWidth = 1.6; ctx.strokeRect(x0, y0, lw, lh); ctx.lineWidth = 0.6; ctx.strokeRect(x0 + lw * 0.14, y0 + lh * 0.2, lw * 0.72, lh * 0.6)
+        // o nome dentro, como na planta, pra não parecer só um retângulo
+        ctx.fillStyle = ctx.strokeStyle; ctx.font = `${lw * 0.23}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', x0 + lw / 2, y0 + lh / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
         return
       }
       if (it.kind === 'perfil') ctx.strokeRect(a, b - th / 2, c - a, th)
@@ -5662,7 +5664,7 @@ function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
     const m = S / 2
     if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(4, m - 5, S - 8, 10); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.strokeRect(4, m - 5, S - 8, 10) }
     if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(5, m); ctx.lineTo(S - 5, m); ctx.stroke(); ctx.setLineDash([]) }
-    if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.lineWidth = 3; ctx.strokeRect(5, m - 8, S - 10, 16); ctx.lineWidth = 0.8; ctx.strokeRect(9, m - 4.5, S - 18, 9) }
+    if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.lineWidth = 3; ctx.strokeRect(5, m - 8, S - 10, 16); ctx.lineWidth = 0.8; ctx.strokeRect(9, m - 4.5, S - 18, 9); ctx.fillStyle = it.color || '#22d3ee'; ctx.font = `${Math.min(8, (S - 18) * 0.32)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', S / 2, m) }
     if (it.kind === 'trilho' || it.kind === 'peca') { const ty = it.kind === 'peca' && it.block === 'spot' ? 4 : m; ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, ty); ctx.lineTo(S - 3, ty); ctx.stroke(); ctx.lineWidth = 1 }
     if (it.kind === 'peca') {
       ctx.strokeStyle = '#111827'; ctx.lineWidth = 1
