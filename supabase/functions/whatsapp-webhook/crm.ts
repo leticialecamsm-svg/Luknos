@@ -9,6 +9,7 @@ import {
   mapMessageType,
 } from './_shared/wa-parse.ts'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import { storePoll, readVote } from './polls.ts'
 
 interface EvolutionWebhook {
   event?: string
@@ -569,6 +570,18 @@ export async function handleCrmMessage(
     if (msgErr.code === '23505') return { handled: true, deduped: true }
     throw msgErr
   }
+
+  // enquetes: guarda a chave da que foi criada e lê (decifra) o voto de quem respondeu
+  try {
+    if (!isGroup) {
+      await storePoll(db, crmInstance.id, conversation.id, key, data)
+      if (!fromMe && data.message?.pollUpdateMessage) {
+        const { data: inst } = await db.from('crm_instances').select('phone_e164').eq('id', crmInstance.id).maybeSingle()
+        const vote = await readVote(db, crmInstance, inst?.phone_e164 ?? null, key, data)
+        if (vote) await db.from('crm_messages').update({ body: vote.selected.length ? `📊 Voto: ${vote.selected.join(', ')}` : '📊 Voto retirado' }).eq('id', msg.id)
+      }
+    }
+  } catch (e) { console.error('falha ao tratar enquete', e) }
 
   // etiquetas automáticas: anúncio (cartão + "Tráfego pago") e textos conhecidos (ex.: "vim pelo google")
   const autoLabels = new Set<string>()
