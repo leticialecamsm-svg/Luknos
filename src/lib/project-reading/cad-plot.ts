@@ -14,7 +14,8 @@ export const ESCALAS = [0, 25, 50, 75, 100, 125, 200] // 0 = ajustar à folha
 
 export interface PlotInfo {
   endereco: string; proprietario: string; escritorio: string; data: string
-  pavimento: string; desenho: string
+  pavimento: string /* título da planta; cada folha pode ter o seu */; desenho: string /* não é mais digitado: a numeração sai sozinha */
+  dataFixada?: boolean /* a data já saiu num PDF: daí em diante só muda se pedirem */
   papel: Papel; escala: number; legenda: boolean
   ambientes: boolean // escreve nome e área dos ambientes marcados
   area?: [number, number, number, number] // x0, y0, x1, y1 no desenho
@@ -33,7 +34,7 @@ export interface PlotInfo {
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 /** Opções que cada página do PDF decide por conta própria. */
-const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes'] as const
+const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento'] as const
 type OpcoesPagina = Partial<Pick<PlotInfo, (typeof POR_PAGINA)[number]>>
 /** Uma página da planta no PDF: um recorte com suas próprias opções. */
 export interface Folha extends OpcoesPagina {
@@ -62,8 +63,11 @@ export const NOTA_FONTES = 'Alocar fontes nas respectivas luminárias'
 export const notaFontes = (i: Pick<PlotInfo, 'notaFontes' | 'pavimento'>) => i.notaFontes?.[i.pavimento] ?? NOTA_FONTES
 export const plotPadrao = (): PlotInfo => ({
   endereco: '', proprietario: '', escritorio: '', data: new Date().toLocaleDateString('pt-BR'),
-  pavimento: 'TÉRREO', desenho: '01/01', papel: 'A4', escala: 0, legenda: true, ambientes: true, cores: 'ajustadas',
+  pavimento: 'TÉRREO', desenho: '01/01', papel: 'A4', escala: 0, legenda: true, ambientes: true, cores: 'ajustadas', dataFixada: false,
 })
+
+/** "01/02": número da folha e total, pro carimbo. */
+export const numeroDoDesenho = (i: number, n: number) => `${String(i + 1).padStart(2, '0')}/${String(n).padStart(2, '0')}`
 
 const EMPRESA = ['Av. Menino Marcelo, 7737A - Serraria, Maceió - AL,', '57046-000 |', '82 9117-9279 | comercial@luknoseletrica.com.br']
 export const OBSERVACOES = [
@@ -340,15 +344,17 @@ export async function buildPlotPdf(p: PlotInput): Promise<Uint8Array> {
   doc.setTitle(`Planta de iluminação - ${p.info.proprietario || p.info.pavimento}`)
   const logo = p.logo ? await doc.embedPng(p.logo) : null
   const folhas = folhasDe({ ...p.info, area: p.area, extras: p.info.extras })
-  for (const folha of folhas) {
+  for (let i = 0; i < folhas.length; i++) {
+    const folha = folhas[i]
     const itens = p.itensDaFolha ? p.itensDaFolha(folha) : folha.semFontes ? p.items.filter(i => i.kind !== 'fonte') : p.items
-    await desenharFolha(doc, fonts, p, folha, itens, logo)
+    await desenharFolha(doc, fonts, p, folha, itens, logo, numeroDoDesenho(i, folhas.length))
   }
+  doc.setSubject(`plantas:${folhas.length}`) // ao juntar vários desenhos, a numeração é refeita no conjunto
   if (p.info.resumo) await addSummaryPages(doc, p.info, p.items)
   return doc.save()
 }
 
-async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: PDFFont }, p: PlotInput, folha: Folha, items: Item[], logo: Awaited<ReturnType<PDFDocument['embedPng']>> | null) {
+async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: PDFFont }, p: PlotInput, folha: Folha, items: Item[], logo: Awaited<ReturnType<PDFDocument['embedPng']>> | null, numero: string) {
   const info = infoDaFolha(p.info, folha), area0 = folha.area
   const L = plotLayout(info, items.length, area0, p.unitToMeters)
   const { f } = L
@@ -520,13 +526,13 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   bloco('ESCRITÓRIO RESPONSÁVEL', info.escritorio, 545, 554)
 
   line(311.5, 481, 311.5, 558)
-  text('PROJETO DE ILUMINAÇÃO', 317, 489, 9.6, { max: 146 })
-  text('PLANTA ILUMINAÇÃO', 317, 506.5, 11.6, { bold: true, max: 146 })
-  text(info.pavimento.toUpperCase(), 317, 525, 8, { max: 146 })
-  text(`ESCALA: ${L.rotuloEscala}`, 317, 537, 5.8, { max: 146 })
+  text('Alocação de pontos luminotécnicos', 317, 492, 7.6, { max: 146 })
+  // o título da planta é o destaque; comprido, vai em duas linhas
+  const titulo = safeText(info.pavimento.trim().toUpperCase())
+  duasLinhas(titulo, s => fonts.bold.widthOfTextAtSize(s, 13) <= 146).forEach((l, i) => text(l, 317, 512 + i * 15, 13, { bold: true, max: 146 }))
   text(`DATA: ${info.data}`, 317, 554, 5.8)
   text('DESENHO:', 383, 554, 5.8)
-  text(info.desenho, 465, 554, 10, { align: 'right', max: 46 })
+  text(numero, 465, 554, 10, { align: 'right', max: 46 })
 
   line(468.6, 478, 468.6, 560)
   text('OBSERVAÇÕES GERAIS', 473, 480, 4.2)

@@ -1,5 +1,6 @@
 // PDF e apresentação do projeto inteiro: junta o que cada desenho da pasta gerou.
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
+import { numeroDoDesenho } from './cad-plot'
 import type { Item } from './cad-legend'
 import { addSummaryPages, type CabecalhoResumo } from './cad-summary'
 
@@ -21,9 +22,21 @@ export function somarItens(desenhos: { nome: string; itens: Item[] }[]): Item[] 
 
 export async function juntarPdfs(partes: Uint8Array[], resumo?: { info: CabecalhoResumo; itens: Item[] }): Promise<Uint8Array> {
   const doc = await PDFDocument.create()
+  const plantas: number[] = [] // páginas do conjunto que têm carimbo
   for (const b of partes) {
-    const src = await PDFDocument.load(b)
+    const src = await PDFDocument.load(b), antes = doc.getPageCount()
+    const n = Number(/plantas:(\d+)/.exec(src.getSubject() ?? '')?.[1] ?? 0)
+    for (let i = 0; i < n; i++) plantas.push(antes + i)
     for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p)
+  }
+  // cada desenho saiu numerado sozinho: refaz a numeração contando o conjunto
+  if (plantas.length) {
+    const fonte = await doc.embedFont(StandardFonts.Helvetica)
+    plantas.forEach((pg, i) => {
+      const page = doc.getPage(pg), f = page.getWidth() / 842, H = page.getHeight(), t = numeroDoDesenho(i, plantas.length)
+      page.drawRectangle({ x: 425 * f, y: H - 557 * f, width: 41 * f, height: 12 * f, color: rgb(0.937, 0.937, 0.937) })
+      page.drawText(t, { x: 465 * f - fonte.widthOfTextAtSize(t, 10 * f), y: H - 554 * f, size: 10 * f, font: fonte, color: rgb(0.05, 0.05, 0.05) })
+    })
   }
   if (resumo) await addSummaryPages(doc, resumo.info, resumo.itens)
   return doc.save()

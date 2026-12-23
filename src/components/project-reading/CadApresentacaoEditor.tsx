@@ -7,6 +7,7 @@ import { Loader2, X } from 'lucide-react'
 import { PALETA_HEX, LAYOUT, mapaPaginas, type AmbienteApres, type PaginaExtra, type PaginaMapa, quadrosDe, vistasDe, vistasSalvas, VISTA_PADRAO, type Vista } from '@/lib/project-reading/cad-apresentacao'
 import { CadPaginaLivre } from './CadPaginaLivre'
 import { Dica } from './Dica'
+import { CadNomeArquivo } from './CadNomeArquivo'
 import { describe } from '@/lib/project-reading/cad-legend'
 
 export interface Marca { n: number; fx: number; fy: number }
@@ -208,11 +209,14 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
     else setApres(p => { const n = { ...p.imgProd }; delete n[a.key]; return { ...p, imgProd: n } })
   }
 
-  const baixar = () => {
+  const [nomeando, setNomeando] = useState(false) // pergunta o nome do arquivo antes de baixar
+  const baixar = (nome?: string) => {
     if (!bytesRef.current) return
     if (onConfirmar) { const b = bytesRef.current; void salvar(apresRef.current).then(() => onConfirmar(b)); return }
+    if (!nome) { setNomeando(true); return }
+    setNomeando(false)
     const url = URL.createObjectURL(new Blob([bytesRef.current as BlobPart], { type: 'application/pdf' }))
-    const l = document.createElement('a'); l.href = url; l.download = `Apresentação - ${apres.titulo}.pdf`; l.click()
+    const l = document.createElement('a'); l.href = url; l.download = `${nome}.pdf`; l.click()
     setTimeout(() => URL.revokeObjectURL(url), 60_000); onBaixou()
   }
 
@@ -299,7 +303,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           {atualizando && <p className="text-[11px] text-gray-500 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Atualizando…</p>}
           {erro && <p className="text-[11px] text-red-600">{erro}</p>}
           <div className="flex flex-col gap-2 pt-1">
-            <button onClick={baixar} disabled={atualizando || !bytesRef.current} className="text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">{rotuloBaixar ?? 'Baixar PDF'}</button>
+            <button onClick={() => baixar()} disabled={atualizando || !bytesRef.current} className="text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">{rotuloBaixar ?? 'Baixar PDF'}</button>
             <button onClick={onClose} className="text-xs text-gray-500 py-1">Fechar</button>
           </div>
         </div>
@@ -417,6 +421,7 @@ export function CadApresentacaoEditor({ dataPadrao, apres, setApres, dados, gera
           </div>
         </div>
       </div>
+      {nomeando && <div onKeyDown={e => e.stopPropagation()}><CadNomeArquivo sugestao={`Apresentação - ${apres.titulo}`} onOk={baixar} onCancel={() => setNomeando(false)} /></div>}
     </div>
   )
 }

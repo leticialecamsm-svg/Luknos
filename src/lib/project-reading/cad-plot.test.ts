@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
 import { buildCadModel } from './cad'
-import { plotLayout, buildPlotPdf, parseColor, ink, safeText, plotPadrao, trimArea, LADO_W } from './cad-plot'
+import { plotLayout, buildPlotPdf, parseColor, ink, safeText, plotPadrao, trimArea, LADO_W, folhasDe, numeroDoDesenho } from './cad-plot'
 
 describe('plotagem', () => {
   it('escala fixa vale no papel: 10 m em 1/100 ocupam 100 mm', () => {
@@ -92,5 +92,16 @@ describe('legenda no lado direito', () => {
   it('sem itens ou sem legenda, não reserva a lateral', () => {
     expect(plotLayout({ ...base, legendaPos: 'lado' as const }, 0, quadrada, 1).lateral).toBe(false)
     expect(plotLayout({ ...base, legenda: false, legendaPos: 'lado' as const }, 7, quadrada, 1).lateral).toBe(false)
+  })
+})
+
+describe('título e numeração por folha', () => {
+  const area: [number, number, number, number] = [0, 0, 10, 10]
+  it('o título da primeira vale pras outras, salvo quem tem o próprio', () => {
+    const f = folhasDe({ ...plotPadrao(), pavimento: 'Térreo', area, extras: [{ area }, { area, pavimento: 'Cobertura' }] })
+    expect(f.map(x => x.pavimento)).toEqual(['Térreo', 'Térreo', 'Cobertura'])
+  })
+  it('numera com dois dígitos', () => {
+    expect([numeroDoDesenho(0, 2), numeroDoDesenho(1, 2)]).toEqual(['01/02', '02/02'])
   })
 })

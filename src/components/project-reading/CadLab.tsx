@@ -26,6 +26,7 @@ import { CadSpecFields } from './CadSpecFields'
 import { LuzLinearFields } from './CadLuzLinearFields'
 import { deCabecaPraBaixo } from '@/lib/project-reading/cad-text'
 import { CadPlotPreview } from './CadPlotPreview'
+import { CadNomeArquivo } from './CadNomeArquivo'
 import { CATALOGO_FONTES_12V } from '@/lib/project-reading/calculations'
 import { Dica } from './Dica'
 import { CadParedeModal } from './CadParedeModal'
@@ -1264,10 +1265,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
   }
   const nomeDoPdf = () => `${drawing?.name || 'planta'} - ${plot.pavimento || 'iluminacao'}`
-  function baixarPdf(bytes: Uint8Array, manterAberto?: boolean) {
+  function baixarPdf(bytes: Uint8Array, manterAberto?: boolean, nome?: string) {
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
     const a = document.createElement('a')
-    a.href = url; a.download = `${nomeDoPdf()}.pdf`
+    a.href = url; a.download = `${nome || nomeDoPdf()}.pdf`
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
     if (!manterAberto) { setPlotUi(false); setAviso('PDF gerado — está nos seus downloads.') }
@@ -1276,6 +1277,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [projetoBusy, setProjetoBusy] = useState<string | null>(null)
   const [passoProj, setPassoProj] = useState<null | { tipo: 'pdf' | 'apresentacao'; i: number; total: number; nome: string; semResumo: boolean; paginaInicial: number; titulo: string }>(null)
   const confirmaProj = useRef<((b: Uint8Array | null) => void) | null>(null)
+  const [nomePasta, setNomePasta] = useState<null | { sugestao: string; ok: (nome: string | null) => void }>(null)
   const inteiroRef = useRef<string | null>(null)
   const atuais = useRef({ carregarApresentacao, items })
   atuais.current = { carregarApresentacao, items }
@@ -1331,7 +1333,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         })
       }
       const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: 'application/pdf' }))
-      const link = document.createElement('a'); link.href = url; link.download = `${pasta} - ${tipo === 'pdf' ? 'projeto' : 'apresentacao'}.pdf`; link.click()
+      const sugestao = `${pasta} - ${tipo === 'pdf' ? 'projeto' : 'apresentacao'}`
+      setPassoProj(null); setProjetoBusy(null); setPlotUi(false); setApres(null)
+      const nome = await new Promise<string | null>(ok => setNomePasta({ sugestao, ok }))
+      setNomePasta(null)
+      if (nome === null) { URL.revokeObjectURL(url); throw new Error('cancelado') }
+      const link = document.createElement('a'); link.href = url; link.download = `${nome}.pdf`; link.click()
       setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch (e: any) {
       if (e?.message !== 'cancelado') erro = `Não gerei o arquivo da pasta: ${e?.message ?? 'falha'}`
@@ -1960,6 +1967,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (r.lost) setError(`${r.lost} alteração(ões) não puderam ser reaplicadas neste arquivo.`)
     }
     const info = { ...plotPadrao(), ...(saved?.plot ?? {}) }
+    if (saved?.plot && saved.plot.dataFixada === undefined) info.dataFixada = true // desenho antigo: a data dele já valia
+    if (!info.dataFixada) info.data = new Date().toLocaleDateString('pt-BR') // ainda não saiu PDF: a data é a de hoje
     setPlaceScale('1')
     if (m.unitGuessed && m.unitToMeters !== m.declaredUnitToMeters) setAviso(`O arquivo informa ${unitName(m.declaredUnitToMeters ?? 1)}, mas foi desenhado em ${unitName(m.unitToMeters)}: usei ${unitName(m.unitToMeters)}. Dá pra trocar no alto da tela.`)
     setPlot(info)
@@ -4347,11 +4356,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </div>
       )}
 
+      {nomePasta && <CadNomeArquivo sugestao={nomePasta.sugestao} onOk={n => nomePasta.ok(n)} onCancel={() => nomePasta.ok(null)} />}
       {model && plotUi && (
         <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)} temFontes={items.some(i => i.kind === 'fonte')}
           conteudo={ed} build={() => montarPdf({ semResumo: passoProj?.semResumo })} semResumo={passoProj?.semResumo}
           rotuloBaixar={passoProj ? (passoProj.i + 1 < passoProj.total ? 'Confirmar e ir pro próximo desenho' : 'Confirmar e baixar o arquivo da pasta') : undefined}
-          onDownload={(b, manter) => { if (passoProj) confirmaProj.current?.(b); else baixarPdf(b, manter) }} nomeArquivo={nomeDoPdf()} onClose={() => { setPlotUi(false); confirmaProj.current?.(null) }}
+          onDownload={(b, manter, nome) => { if (passoProj) confirmaProj.current?.(b); else baixarPdf(b, manter, nome) }} nomeArquivo={nomeDoPdf()} onClose={() => { setPlotUi(false); confirmaProj.current?.(null) }}
           nItensFolhas={nItensFolhas} paginaInicial={plotPag}
           onMarcar={alvo => { marcarFolha.current = alvo ?? null; setPlotUi(false); setTool('plotar') }} />
       )}
