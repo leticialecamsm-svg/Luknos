@@ -15,6 +15,7 @@ export const ESCALAS = [0, 25, 50, 75, 100, 125, 200] // 0 = ajustar à folha
 export interface PlotInfo {
   endereco: string; proprietario: string; escritorio: string; data: string
   pavimento: string /* título da planta; cada folha pode ter o seu */; desenho: string /* não é mais digitado: a numeração sai sozinha */
+  observacao?: string /* texto livre no carimbo, abaixo do título; cada folha pode ter o seu */
   dataFixada?: boolean /* a data já saiu num PDF: daí em diante só muda se pedirem */
   papel: Papel; escala: number; legenda: boolean
   ambientes: boolean // escreve nome e área dos ambientes marcados
@@ -34,7 +35,7 @@ export interface PlotInfo {
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 /** Opções que cada página do PDF decide por conta própria. */
-const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento'] as const
+const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento', 'observacao'] as const
 type OpcoesPagina = Partial<Pick<PlotInfo, (typeof POR_PAGINA)[number]>>
 /** Uma página da planta no PDF: um recorte com suas próprias opções. */
 export interface Folha extends OpcoesPagina {
@@ -529,7 +530,19 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   text('Alocação de pontos luminotécnicos', 317, 492, 7.6, { max: 146 })
   // o título da planta é o destaque; comprido, vai em duas linhas
   const titulo = safeText(info.pavimento.trim().toUpperCase())
-  duasLinhas(titulo, s => fonts.bold.widthOfTextAtSize(s, 13) <= 146).forEach((l, i) => text(l, 317, 512 + i * 15, 13, { bold: true, max: 146 }))
+  const linhasTitulo = duasLinhas(titulo, s => fonts.bold.widthOfTextAtSize(s, 13) <= 146)
+  linhasTitulo.forEach((l, i) => text(l, 317, 512 + i * 15, 13, { bold: true, max: 146 }))
+  // observações: no espaço entre o título e a data; texto grande diminui a letra até caber
+  const obs = (info.observacao ?? '').trim()
+  if (obs) {
+    const topo = linhasTitulo.length > 1 ? 537 : 524, fim = 546
+    let size = 7, linhas: string[] = []
+    for (; size >= 3.6; size -= 0.2) {
+      linhas = obs.split('\n').flatMap(p => quebrarLinhas(p, t => fonts.normal.widthOfTextAtSize(t, size), 146)) // respeita os Enter digitados
+      if (topo + (linhas.length - 1) * size * 1.2 <= fim) break
+    }
+    linhas.filter((_, i) => topo + i * size * 1.2 <= fim + 0.5).forEach((l, i) => text(l, 317, topo + i * size * 1.2, size, { max: 146 }))
+  }
   text(`DATA: ${info.data}`, 317, 554, 5.8)
   text('DESENHO:', 383, 554, 5.8)
   text(numero, 465, 554, 10, { align: 'right', max: 46 })
