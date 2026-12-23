@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL } from './cad-moveis'
+import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, valoresPadrao } from './cad-moveis'
 
 describe('blocosMoveis', () => {
   const bs = blocosMoveis()
@@ -19,5 +19,22 @@ describe('blocosMoveis', () => {
       expect(x1 - x0).toBeGreaterThan(0.3); expect(x1 - x0).toBeLessThan(2.3)
       expect(y1 - y0).toBeGreaterThan(0.3); expect(y1 - y0).toBeLessThan(2.1)
     }
+  })
+})
+
+describe('móveis de medida livre', () => {
+  const tipo = (id: string) => TIPOS_MOVEL.find(t => t.id === id)!
+  it('o bloco sai no tamanho pedido', () => {
+    const [x0, y0, x1, y1] = blocoMovel(tipo('redonda'), { w: 140 }).bbox
+    expect(x1 - x0).toBeCloseTo(1.4); expect(y1 - y0).toBeCloseTo(1.4)
+    const o = blocoMovel(tipo('oval'), { w: 220, d: 100 }).bbox
+    expect(o[2] - o[0]).toBeCloseTo(2.2); expect(o[3] - o[1]).toBeCloseTo(1)
+  })
+  it('do nome voltam o tipo e as medidas, em todos os tipos', () => {
+    for (const t of TIPOS_MOVEL) {
+      const r = lerMovel(blocoMovel(t, valoresPadrao(t)).name)!
+      expect(r.tipo.id).toBe(t.id); expect(r.v).toEqual(valoresPadrao(t))
+    }
+    expect(lerMovel(PREFIXO_MOVEL + 'Poltrona')).toBeNull()
   })
 })

@@ -3,10 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import {
-  Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste,
-  ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal,
-} from 'lucide-react'
+import { Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -17,7 +14,8 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
-import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
+import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
+import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
 import { caixaDoTexto, ESPACO_LINHA } from '@/lib/project-reading/cad-texto'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
@@ -325,6 +323,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [menuPorta, setMenuPorta] = useState(false)
   const [menuCotaLuz, setMenuCotaLuz] = useState(false)
   const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
+  const [medirMovel, setMedirMovel] = useState<null | { tipo: TipoMovel; v?: ValoresMovel; trocar?: number[] }>(null) // quadrinho de medidas (novo ou já colocado)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
@@ -3964,6 +3963,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const m = modelRef.current; if (!m) return
     setPlacing({ name: b.name, obj: ensureObj(b), s: b.unitToMeters / m.unitToMeters, spec: guessSpec(b.name) }); setTool('inserir')
   }
+  /** Novas medidas num móvel já colocado: troca o bloco e mantém lugar e giro. */
+  function trocarMovel(ids: number[], b: LibBlock) {
+    if (!modelRef.current) return
+    const obj = ensureObj(b), alvo = new Set(ids)
+    commit({ ...edRef.current, cp: edRef.current.cp.map(c => (alvo.has(c.id) ? { ...c, src: obj } : c)) })
+  }
   const specOfShape = (sh: Shape): Spec => sh.spec ?? { name: sh.kind === 'perfil' ? 'Perfil + Fita' : sh.kind === 'fita' ? 'Fita LED' : 'Fonte', mounting: '', power: '', light: '', color: sh.stroke }
   // chaves selecionadas que aceitam especificação
   function specKeys(keys: string[]) {
@@ -4421,6 +4426,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </div>
       )}
 
+      {medirMovel && <CadMovelModal tipo={medirMovel.tipo} inicial={medirMovel.v} confirmar={medirMovel.trocar ? 'Aplicar' : 'Colocar na planta'} onCancel={() => setMedirMovel(null)}
+        onOk={v => { const b = blocoMovel(medirMovel.tipo, v); if (medirMovel.trocar) trocarMovel(medirMovel.trocar, b); else colocarMovel(b); setMedirMovel(null) }} />}
       {nomePasta && <CadNomeArquivo sugestao={nomePasta.sugestao} onOk={n => nomePasta.ok(n)} onCancel={() => nomePasta.ok(null)} />}
       {model && plotUi && (
         <CadPlotPreview plot={plot} setPlot={setPlot} unitToMeters={model.unitToMeters} nItens={items.length} temAmbientes={ed.shapes.some(isRoom)} temFontes={items.some(i => i.kind === 'fonte')}
@@ -4469,14 +4476,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   const fechar = () => { setMenuPorta(false); setGrupoBloco(null) }
                   const opcao = (nome: string, ativo: boolean, onClick: () => void) => <button key={nome} onClick={() => { onClick(); fechar() }} className={cn('w-full px-3 py-1.5 text-xs text-left hover:bg-gray-50 whitespace-nowrap', ativo && 'text-brand-700 font-semibold')}>{nome}</button>
                   const porta = (tipo: 'giro' | 'vidro', larg: number, nome: string) => opcao(nome, tool === 'porta' && portaCfg.tipo === tipo && (tipo === 'vidro' || portaCfg.larg === larg), () => { setPortaCfg(c => ({ ...c, tipo, larg: tipo === 'vidro' ? (c.tipo === 'vidro' ? c.larg : 1.6) : larg })); setDraft([]); setTool('porta') })
-                  const moveis = blocosMoveis(), doGrupo = (c: string) => moveis.filter(b => (CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] ?? 'Outros') === c)
+                  const moveis = blocosMoveis()
+                  const doGrupo = (c: string) => [
+                    ...TIPOS_MOVEL.filter(t => t.cat === c).map(t => opcao(`${t.rotulo}…`, false, () => setMedirMovel({ tipo: t }))),
+                    ...moveis.filter(b => CATEGORIA_MOVEL[b.name.replace(PREFIXO_MOVEL, '')] === c).map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))),
+                  ]
                   const grupos: { nome: string; icone: React.ReactNode; opcoes: React.ReactNode[]; direto?: () => void }[] = [
                     { nome: 'Portas', icone: <DoorOpen className="w-4 h-4" />, opcoes: [porta('giro', 0.7, 'Giro 70 cm'), porta('giro', 0.8, 'Giro 80 cm'), porta('giro', 0.9, 'Giro 90 cm'), porta('vidro', 0, 'Vidro (folhas)')] },
                     { nome: 'Janelas', icone: <AppWindow className="w-4 h-4" />, opcoes: [], direto: () => { setDraft([]); setTool('janela') } },
-                    { nome: 'Mesas', icone: <Table2 className="w-4 h-4" />, opcoes: doGrupo('Mesas').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
-                    { nome: 'Assentos', icone: <Sofa className="w-4 h-4" />, opcoes: doGrupo('Assentos').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
-                    { nome: 'Dormitório', icone: <BedDouble className="w-4 h-4" />, opcoes: doGrupo('Dormitório').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
-                    { nome: 'Estar', icone: <Tv className="w-4 h-4" />, opcoes: doGrupo('Estar').map(b => opcao(b.name.replace(PREFIXO_MOVEL, ''), false, () => colocarMovel(b))) },
+                    { nome: 'Mesas', icone: <Table2 className="w-4 h-4" />, opcoes: doGrupo('Mesas') },
+                    { nome: 'Assentos', icone: <Sofa className="w-4 h-4" />, opcoes: doGrupo('Assentos') },
+                    { nome: 'Dormitório', icone: <BedDouble className="w-4 h-4" />, opcoes: doGrupo('Dormitório') },
+                    { nome: 'Banheiro', icone: <Bath className="w-4 h-4" />, opcoes: doGrupo('Banheiro') },
+                    { nome: 'Estar', icone: <Tv className="w-4 h-4" />, opcoes: doGrupo('Estar') },
                   ]
                   return (
                     <div className="absolute z-30 top-full left-0 mt-1 w-40 bg-white border border-gray-200 rounded-lg shadow-lg py-1" onMouseLeave={fechar}>
@@ -4575,6 +4587,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted" title="Altura das letras em metros">Texto
                 <input value={textH} onChange={e => { setTextH(e.target.value); const v = parseFloat(e.target.value.replace(',', '.')); if (v > 0) { const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1)))); if (ids.size) commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) && (x.kind === 'text' || x.kind === 'arrow') ? { ...x, h: v / u2m } : x)) }) } }}
                   className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />m</label>
+              {(() => {
+                const cps = ed.cp.filter(c => sel.includes('c' + c.id)), nomes = cps.map(c => model?.objs[c.src]?.name ?? '')
+                const lido = nomes[0] ? lerMovel(nomes[0]) : null
+                if (!lido || cps.length !== sel.length || !nomes.every(n => lerMovel(n)?.tipo.id === lido.tipo.id)) return null
+                return <button onClick={() => setMedirMovel({ tipo: lido.tipo, v: lido.v, trocar: cps.map(c => c.id) })} title="Mudar as medidas deste móvel" className="flex items-center gap-1 text-[11px] ml-1 px-2 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 font-semibold"><Ruler className="w-3 h-3" /> Medidas</button>
+              })()}
               {selShapes.some(x => x.kind === 'text' || x.kind === 'arrow') && (() => {
                 const st = selShapes.filter(x => x.kind === 'text' || x.kind === 'arrow'), t1 = st[0]
                 const trocar = (patch: Partial<Shape>) => { const ids = new Set(st.map(x => x.id)); commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (ids.has(x.id) ? { ...x, ...patch } : x)) }) }

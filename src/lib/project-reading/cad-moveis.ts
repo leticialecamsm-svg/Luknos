@@ -28,43 +28,112 @@ const retArredondado = (add: (a: Pt, b: Pt) => void, x0: number, y0: number, x1:
 const ret = (add: (a: Pt, b: Pt) => void, x0: number, y0: number, x1: number, y1: number) => linha(add, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true)
 const circ = (add: (a: Pt, b: Pt) => void, cx: number, cy: number, r: number) => linha(add, arco(cx, cy, r, 0, 360, 40))
 
-/** Categoria de cada móvel (pra agrupar no menu). */
+/* ── Móveis de medida livre (valores em centímetros) ───────────────────────── */
+export interface CampoMovel { key: 'w' | 'd' | 'n'; rotulo: string; padrao: number }
+export interface TipoMovel {
+  id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar'
+  campos: CampoMovel[]
+  /** w e d em metros; n = lugares ou cubas */
+  desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number) => void
+}
+
+const medidas = (w: number, d: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Profundidade (cm)', padrao: d }]
+const elipse = (add: (a: Pt, b: Pt) => void, rx: number, ry: number) => linha(add, arco(0, 0, 1, 0, 360, 48).map(([x, y]) => [x * rx, y * ry] as Pt))
+const retangulo2 = (add: (a: Pt, b: Pt) => void, w: number, d: number) => {
+  const m = Math.min(0.04, w / 8, d / 8)
+  ret(add, -w / 2, -d / 2, w / 2, d / 2); ret(add, -w / 2 + m, -d / 2 + m, w / 2 - m, d / 2 - m)
+}
+
+export const TIPOS_MOVEL: TipoMovel[] = [
+  { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', campos: medidas(160, 90), desenho: retangulo2 },
+  { id: 'redonda', rotulo: 'Mesa redonda', cat: 'Mesas', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 120 }], desenho: (add, w) => { circ(add, 0, 0, w / 2); circ(add, 0, 0, w / 2 - Math.min(0.04, w / 8)) } },
+  { id: 'oval', rotulo: 'Mesa oval', cat: 'Mesas', campos: medidas(200, 110), desenho: (add, w, d) => { const m = Math.min(0.04, w / 8, d / 8); elipse(add, w / 2, d / 2); elipse(add, w / 2 - m, d / 2 - m) } },
+  { id: 'escrivaninha', rotulo: 'Escrivaninha', cat: 'Mesas', campos: medidas(140, 70), desenho: retangulo2 },
+  { id: 'centro', rotulo: 'Mesa de centro', cat: 'Mesas', campos: medidas(90, 50), desenho: (add, w, d) => retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, Math.min(0.05, w / 4, d / 4)) },
+  // sofá: encosto em cima, braços nas laterais, uma almofada por lugar
+  { id: 'sofa', rotulo: 'Sofá', cat: 'Assentos', campos: [...medidas(220, 90), { key: 'n', rotulo: 'Lugares', padrao: 3 }], desenho: (add, w, d, n) => {
+    const L = w / 2, p = d / 2, br = Math.min(0.15, w / 6), enc = Math.min(0.17, d / 3)
+    retArredondado(add, -L, -p, L, p, Math.min(0.07, d / 6))
+    linha(add, [[-L, p - enc], [L, p - enc]])
+    linha(add, [[-L + br, -p], [-L + br, p - enc]]); linha(add, [[L - br, -p], [L - br, p - enc]])
+    for (let i = 1; i < n; i++) { const x = -L + br + (2 * L - 2 * br) * i / n; linha(add, [[x, -p], [x, p - enc]]) }
+  } },
+  { id: 'guardaroupa', rotulo: 'Guarda-roupa', cat: 'Dormitório', campos: medidas(200, 60), desenho: (add, w, d) => {
+    ret(add, -w / 2, -d / 2, w / 2, d / 2); linha(add, [[-w / 2, -d / 2 + Math.min(0.05, d / 4)], [w / 2, -d / 2 + Math.min(0.05, d / 4)]])
+    const portas = Math.max(1, Math.round(w / 0.5))
+    for (let i = 1; i < portas; i++) { const x = -w / 2 + (w * i) / portas; linha(add, [[x, -d / 2], [x, d / 2]]) }
+  } },
+  // bancada: tampo encostado na parede (em cima), cubas ovais com torneira
+  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }], desenho: (add, w, d, n) => {
+    ret(add, -w / 2, -d / 2, w / 2, d / 2)
+    const rx = Math.min(0.23, (w / n) * 0.36), ry = Math.min(0.17, d * 0.32)
+    for (let i = 0; i < n; i++) {
+      const x = -w / 2 + (w * (i + 0.5)) / n, y = -d * 0.07
+      for (const k of [1, 0.82]) linha(add, arco(0, 0, 1, 0, 360, 32).map(([px, py]) => [x + px * rx * k, y + py * ry * k] as Pt))
+      circ(add, x, y + ry + 0.05, 0.018); linha(add, [[x, y + ry + 0.035], [x, y + ry * 0.55]])
+    }
+  } },
+  { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', campos: medidas(180, 40), desenho: (add, w, d) => { ret(add, -w / 2, -d / 2, w / 2, d / 2); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
+  // TV vista de cima: tela fina e o suporte atrás
+  { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
+    ret(add, -w / 2, -d / 2, w / 2, -d / 2 + d * 0.5); ret(add, -w / 8, -d / 2 + d * 0.5, w / 8, d / 2)
+  } },
+]
+
+export type ValoresMovel = { w: number; d?: number; n?: number }
+const limite = (c: CampoMovel, v: number | undefined) => c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
+export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(t.campos.map(c => [c.key, c.padrao])) as ValoresMovel
+
+/** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
+function nomeMovel(t: TipoMovel, v: ValoresMovel) {
+  if (t.id === 'redonda') return `${t.rotulo} Ø ${v.w}`
+  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
+  return `${t.rotulo} ${v.w} × ${v.d}${extra}`
+}
+
+export function blocoMovel(t: TipoMovel, valores: ValoresMovel): LibBlock {
+  const v = Object.fromEntries(t.campos.map(c => [c.key, limite(c, valores[c.key])])) as ValoresMovel
+  return bloco(nomeMovel(t, v), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1))
+}
+
+/** De volta do nome do bloco pro tipo e medidas (null = móvel de medida fixa). */
+export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | null {
+  if (!ehMovel(nome)) return null
+  const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
+  const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
+  if (!m || !tipo) return null
+  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}) } }
+}
+
+/* ── Móveis de medida fixa ─────────────────────────────────────────────────── */
+const cama = (nome: string, larg: number, comp: number, travesseiros: number) => bloco(nome, add => {
+  const L = larg / 2, C = comp / 2
+  ret(add, -L, -C, L, C)
+  const vao = larg / travesseiros
+  for (let i = 0; i < travesseiros; i++) { const x = -L + vao * (i + 0.5), meia = Math.min(0.33, vao / 2 - 0.08); retArredondado(add, x - meia, C - 0.39, x + meia, C - 0.07, 0.05) }
+  linha(add, [[-L, C - 0.74], [L, C - 0.74]])
+})
+
+/** Categoria de cada móvel fixo (pra agrupar no menu). */
 export const CATEGORIA_MOVEL: Record<string, string> = {
-  'Cadeira de escritório': 'Assentos', 'Cadeira padrão': 'Assentos', 'Poltrona': 'Assentos', 'Sofá 2 lugares': 'Assentos', 'Sofá 3 lugares': 'Assentos',
-  'Mesa de jantar 160 × 90': 'Mesas', 'Mesa redonda Ø 120': 'Mesas', 'Mesa de escritório 140 × 70': 'Mesas', 'Mesa de centro 90 × 50': 'Mesas',
-  'Cama de casal': 'Dormitório', 'Cama de solteiro': 'Dormitório', 'Guarda-roupa 200 × 60': 'Dormitório',
-  'Rack de TV 180 × 40': 'Estar',
+  'Cadeira de jantar': 'Assentos', 'Cadeira de escritório': 'Assentos', 'Cadeira padrão': 'Assentos', 'Poltrona': 'Assentos',
+  'Cama de solteiro 88 × 188': 'Dormitório', 'Cama de casal 138 × 188': 'Dormitório', 'Cama queen 158 × 198': 'Dormitório', 'Cama king 193 × 203': 'Dormitório',
 }
 
 export function blocosMoveis(): LibBlock[] {
   return [
-    bloco('Mesa de jantar 160 × 90', add => { ret(add, -0.8, -0.45, 0.8, 0.45); ret(add, -0.76, -0.41, 0.76, 0.41) }),
-    bloco('Mesa redonda Ø 120', add => { circ(add, 0, 0, 0.6); circ(add, 0, 0, 0.56) }),
-    bloco('Mesa de escritório 140 × 70', add => { ret(add, -0.7, -0.35, 0.7, 0.35); ret(add, -0.66, -0.31, 0.66, 0.31) }),
-    bloco('Mesa de centro 90 × 50', add => retArredondado(add, -0.45, -0.25, 0.45, 0.25, 0.05)),
-    // sofás: encosto em cima, braços nas laterais, uma almofada por lugar
-    ...[['Sofá 2 lugares', 1.6, 2], ['Sofá 3 lugares', 2.2, 3]].map(([nome, larg, n]) => bloco(nome as string, add => {
-      const L = (larg as number) / 2, N = n as number, br = 0.15, p = 0.45
-      retArredondado(add, -L, -p, L, p, 0.07)
-      linha(add, [[-L, p - 0.17], [L, p - 0.17]])
-      linha(add, [[-L + br, -p], [-L + br, p - 0.17]]); linha(add, [[L - br, -p], [L - br, p - 0.17]])
-      for (let i = 1; i < N; i++) { const x = -L + br + (2 * L - 2 * br) * i / N; linha(add, [[x, -p], [x, p - 0.17]]) }
-    })),
-    bloco('Cama de casal', add => {
-      ret(add, -0.79, -0.99, 0.79, 0.99)
-      for (const x of [-0.4, 0.4]) retArredondado(add, x - 0.3, 0.6, x + 0.3, 0.92, 0.05)
-      linha(add, [[-0.79, 0.25], [0.79, 0.25]])
+    cama('Cama de solteiro 88 × 188', 0.88, 1.88, 1),
+    cama('Cama de casal 138 × 188', 1.38, 1.88, 2),
+    cama('Cama queen 158 × 198', 1.58, 1.98, 2),
+    cama('Cama king 193 × 203', 1.93, 2.03, 2),
+    // cadeira de jantar com braços (57 × 60): assento, encosto curvo abraçando e as duas pernas/braços de madeira
+    bloco('Cadeira de jantar', add => {
+      retArredondado(add, -0.215, -0.27, 0.215, 0.17, 0.09)
+      const curva = (rx: number, ry: number) => arco(0, 0, 1, 0, 180, 20).map(([x, y]) => [x * rx, 0.07 + y * ry] as Pt)
+      const ext = curva(0.285, 0.25), int = curva(0.225, 0.18)
+      linha(add, ext); linha(add, int); add(ext[0], int[0]); add(ext[ext.length - 1], int[int.length - 1])
+      for (const s of [-1, 1]) linha(add, [[s * 0.285, 0.07], [s * 0.285, -0.23], [s * 0.245, -0.23], [s * 0.245, 0.07]]) // braços de madeira
     }),
-    bloco('Cama de solteiro', add => {
-      ret(add, -0.44, -0.94, 0.44, 0.94)
-      retArredondado(add, -0.3, 0.55, 0.3, 0.87, 0.05)
-      linha(add, [[-0.44, 0.2], [0.44, 0.2]])
-    }),
-    bloco('Guarda-roupa 200 × 60', add => {
-      ret(add, -1, -0.3, 1, 0.3); linha(add, [[-1, -0.25], [1, -0.25]])
-      for (let i = 1; i < 4; i++) linha(add, [[-1 + i * 0.5, -0.3], [-1 + i * 0.5, 0.3]])
-    }),
-    bloco('Rack de TV 180 × 40', add => { ret(add, -0.9, -0.2, 0.9, 0.2); for (const x of [-0.3, 0.3]) linha(add, [[x, -0.2], [x, 0.2]]) }),
     // cadeira giratória: assento, encosto curvo e braços (encosto pra cima)
     bloco('Cadeira de escritório', add => {
       retArredondado(add, -0.25, -0.27, 0.25, 0.17, 0.07)
