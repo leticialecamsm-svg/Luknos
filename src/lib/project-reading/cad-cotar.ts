@@ -13,7 +13,7 @@ export function cotaDoPerfil(d: Dim, s: Shape, unitToMeters: number): boolean {
   return (perto(d.ax, d.ay, x0, y0) && perto(d.bx, d.by, x1, y1)) || (perto(d.ax, d.ay, x1, y1) && perto(d.bx, d.by, x0, y0))
 }
 
-const perfis = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil' && s.pts.length === 4)
+const perfis = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil' && s.pts.length === 4 && !s.vertical)
 // perfil curvo não leva cota de ponta a ponta: a cota dele corre junto da curva
 const curvos = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil' && s.pts.length > 4)
 

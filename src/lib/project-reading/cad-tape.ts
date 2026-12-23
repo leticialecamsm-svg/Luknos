@@ -24,6 +24,10 @@ export function axis(s: Shape) {
 
 /** Retângulo do perfil (4 cantos) em volta do eixo. */
 export function perfilPoly(s: Shape): number[] {
+  if (s.vertical) { // visto de cima é um quadradinho em volta do ponto
+    const h = (s.w ?? 0) / 2, [x, y] = s.pts
+    return [x - h, y + h, x + h, y + h, x + h, y - h, x - h, y - h]
+  }
   if (s.pts.length > 4) { // perfil curvo: os dois lados acompanham o eixo
     const h = (s.w ?? 0) / 2, a = paralelaPoly(s.pts, h), b = paralelaPoly(s.pts, -h), volta: number[] = []
     for (let i = b.length - 2; i >= 0; i -= 2) volta.push(b[i], b[i + 1])
@@ -36,6 +40,7 @@ export function perfilPoly(s: Shape): number[] {
 
 /** Muda o comprimento mantendo o início e a direção. */
 export function setLength(s: Shape, len: number): Shape {
+  if (s.vertical) return len > 0 ? { ...s, metros: len } : s // a altura é só informada
   if (s.pts.length !== 4 || !(len > 0)) return s
   const { ux, uy } = axis(s)
   return { ...s, pts: [s.pts[0], s.pts[1], s.pts[0] + ux * len, s.pts[1] + uy * len] }
@@ -43,6 +48,7 @@ export function setLength(s: Shape, len: number): Shape {
 
 /** Alças de redimensionar: perfil = início, fim e lateral (espessura); fita = cada vértice. */
 export function gripsOf(s: Shape): [number, number][] {
+  if (s.vertical) return []
   if (s.kind === 'perfil') {
     if (s.pts.length > 4) return [] // curvo: não estica por alça
     const { nx, ny } = axis(s), h = (s.w ?? 0) / 2
