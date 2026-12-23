@@ -129,7 +129,9 @@ async function readEvolutionVotes(pollUpdates: unknown, options: string[], voter
     if (Array.isArray(o.selectedOptions)) { found = true; for (const v of o.selectedOptions) add(v) }
     if (typeof o.name === 'string' && options.includes(o.name) && Array.isArray(o.voters)) {
       found = true
-      if (!voters.size || o.voters.some((j: unknown) => voters.has(tail(j)))) selected.add(o.name)
+      // a Evolution identifica quem votou por um id anônimo (@lid), que não dá para casar com o telefone;
+      // em conversa individual qualquer voto ali é do contato (nós não votamos nas nossas enquetes)
+      if (o.voters.length) selected.add(o.name)
     }
     for (const v of Array.isArray(n) ? n : Object.values(o)) walk(v, depth + 1)
   }
@@ -157,7 +159,7 @@ export async function readVote(db: SupabaseClient, crmInstance: { id: string }, 
       return { pollId: cKey.id, poll: { id: poll.id, name: poll.name, options: poll.options, from_me: poll.from_me, conversation_id: poll.conversation_id }, selected: fromEvo }
     }
   } catch (e) { console.warn('pollUpdates ilegível', e) }
-  console.log('pollUpdates formato', JSON.stringify(data.pollUpdates ?? null).slice(0, 900))
+  console.log('pollUpdates formato', JSON.stringify(data.pollUpdates ?? null).slice(0, 1500), JSON.stringify(pu.vote ?? null).slice(0, 300))
   const payload = toBytes(pu.vote?.encPayload), iv = toBytes(pu.vote?.encIv), secret = toBytes(poll.secret_b64)
   if (!payload || !iv || !secret) { console.warn('voto sem payload/iv', Object.keys(pu.vote ?? {})); return null }
 
