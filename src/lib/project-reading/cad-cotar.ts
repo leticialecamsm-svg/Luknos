@@ -13,11 +13,14 @@ export function cotaDoPerfil(d: Dim, s: Shape, unitToMeters: number): boolean {
   return (perto(d.ax, d.ay, x0, y0) && perto(d.bx, d.by, x1, y1)) || (perto(d.ax, d.ay, x1, y1) && perto(d.bx, d.by, x0, y0))
 }
 
-const perfis = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil')
+const perfis = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil' && s.pts.length === 4)
+// perfil curvo não leva cota de ponta a ponta: a cota dele corre junto da curva
+const curvos = (e: Edits) => e.shapes.filter(s => s.kind === 'perfil' && s.pts.length > 4)
 
 export function todosCotados(e: Edits, unitToMeters: number) {
   const p = perfis(e)
-  return p.length > 0 && p.every(s => e.dims.some(d => cotaDoPerfil(d, s, unitToMeters)))
+  const c = curvos(e)
+  return p.length + c.length > 0 && c.every(s => s.cotaC) && p.every(s => e.dims.some(d => cotaDoPerfil(d, s, unitToMeters)))
 }
 
 /** Acrescenta cota só em quem não tem. A cota fica pro lado de dentro do ambiente. */
@@ -33,12 +36,15 @@ export function cotarPerfis(e: Edits, unitToMeters: number): { ed: Edits; novas:
     const dentro = (k: number) => salas.some(r => pointInPoly(r.pts, (ax + bx) / 2 + nx * off * k, (ay + by) / 2 + ny * off * k))
     novas.push({ id: next++, ax, ay, bx, by, off: !dentro(1) && dentro(-1) ? -off : off })
   }
-  return { ed: { ...e, dims: [...e.dims, ...novas], next }, novas: novas.length }
+  const faltam = new Set(curvos(e).filter(s => !s.cotaC).map(s => s.id))
+  const shapes = faltam.size ? e.shapes.map(s => (faltam.has(s.id) ? { ...s, cotaC: true } : s)) : e.shapes
+  return { ed: { ...e, shapes, dims: [...e.dims, ...novas], next }, novas: novas.length + faltam.size }
 }
 
 export function tirarCotasDosPerfis(e: Edits, unitToMeters: number): Edits {
   const p = perfis(e)
-  return { ...e, dims: e.dims.filter(d => !p.some(s => cotaDoPerfil(d, s, unitToMeters))) }
+  const ids = new Set(curvos(e).map(s => s.id))
+  return { ...e, shapes: e.shapes.map(s => (ids.has(s.id) ? { ...s, cotaC: undefined } : s)), dims: e.dims.filter(d => !p.some(s => cotaDoPerfil(d, s, unitToMeters))) }
 }
 
 /**

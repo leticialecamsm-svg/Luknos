@@ -1,5 +1,6 @@
 // Perfil + Fita, Fita e Fonte do laboratório CAD: geometria e dimensionamento.
 import type { Shape } from './cad-state'
+import { paralelaPoly } from './cad-seguir'
 import { calcularFita, sugerirFonte, CATALOGO_FONTES_12V } from './calculations'
 
 export const isTape = (s: Shape) => s.kind === 'perfil' || s.kind === 'fita'
@@ -23,6 +24,11 @@ export function axis(s: Shape) {
 
 /** Retângulo do perfil (4 cantos) em volta do eixo. */
 export function perfilPoly(s: Shape): number[] {
+  if (s.pts.length > 4) { // perfil curvo: os dois lados acompanham o eixo
+    const h = (s.w ?? 0) / 2, a = paralelaPoly(s.pts, h), b = paralelaPoly(s.pts, -h), volta: number[] = []
+    for (let i = b.length - 2; i >= 0; i -= 2) volta.push(b[i], b[i + 1])
+    return [...a, ...volta]
+  }
   const { nx, ny } = axis(s), h = (s.w ?? 0) / 2
   const [x0, y0, x1, y1] = s.pts
   return [x0 + nx * h, y0 + ny * h, x1 + nx * h, y1 + ny * h, x1 - nx * h, y1 - ny * h, x0 - nx * h, y0 - ny * h]
@@ -38,6 +44,7 @@ export function setLength(s: Shape, len: number): Shape {
 /** Alças de redimensionar: perfil = início, fim e lateral (espessura); fita = cada vértice. */
 export function gripsOf(s: Shape): [number, number][] {
   if (s.kind === 'perfil') {
+    if (s.pts.length > 4) return [] // curvo: não estica por alça
     const { nx, ny } = axis(s), h = (s.w ?? 0) / 2
     return [[s.pts[0], s.pts[1]], [s.pts[2], s.pts[3]], [(s.pts[0] + s.pts[2]) / 2 + nx * h, (s.pts[1] + s.pts[3]) / 2 + ny * h]]
   }

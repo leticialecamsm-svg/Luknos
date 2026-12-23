@@ -39,6 +39,7 @@ import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambien
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
 import { cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
+import { seguirCurva, paralelaPoly, type Traco } from '@/lib/project-reading/cad-seguir'
 import { cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
@@ -331,6 +332,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [trilhoEsp, setTrilhoEsp] = useState<TrilhoTipo | 'trilho' | null>(null)
   // perfil + fita
   const [perfilCm, setPerfilCm] = useState('3') // espessura
+  const [seguir, setSeguir] = useState(false) // fita/perfil: clicar numa curva do desenho em vez de marcar pontos
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
   const [perfilCor, setPerfilCor] = useState('#e5e7eb')
   const [fitaCor, setFitaCor] = useState('#f43f5e')
@@ -615,6 +617,29 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const next: Edits = { ...e0, shapes: [...e0.shapes, { ...shape, ...repetido, id: e0.next }], next: e0.next + 1 }
     commit(next); setSel(['s' + e0.next]); setDraft([])
     openFonte(e0.next, next)
+  }
+  /** Fita ou perfil acompanhando a curva do desenho que foi clicada. */
+  function seguirNoDesenho(wx: number, wy: number) {
+    const m = modelRef.current; if (!m) return
+    const e0 = edRef.current, apagados = new Set(e0.cut), tracos: Traco[] = []
+    for (let i = 0; i < m.segs.length / 4; i++) {
+      const o = m.segObj[i], v = e0.ov[o]
+      if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
+      tracos.push(tracoNoLugar(m, i, v))
+    }
+    for (const s of e0.shapes) if (s.kind === 'line') for (let i = 0; i + 3 < s.pts.length; i += 2) tracos.push([s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]])
+    let melhor = -1, dist = 10 / view.current.scale
+    tracos.forEach(([ax, ay, bx, by], i) => {
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy
+      const t = l2 ? Math.max(0, Math.min(1, ((wx - ax) * dx + (wy - ay) * dy) / l2)) : 0
+      const d = Math.hypot(wx - ax - t * dx, wy - ay - t * dy)
+      if (d < dist) { dist = d; melhor = i }
+    })
+    if (melhor < 0) { setAviso('Clique em cima de uma linha do desenho.'); return }
+    const pts = seguirCurva(tracos, melhor, 0.005 / m.unitToMeters)
+    setAviso(null)
+    if (tool === 'fita') addTape({ kind: 'fita', pts, stroke: fitaCor, fill: null, cotaC: true })
+    else addTape({ kind: 'perfil', pts, w: num(perfilCm, 3) / 100 / m.unitToMeters, stroke: perfilCor, tapeColor: fitaCor, fill: null, cotaC: true })
   }
   function finishTrilho() {
     const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
@@ -1855,7 +1880,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (inRings([Float64Array.from(legendBox(s, e))], wx, wy)) consider('s' + s.id, tol * 0.95)
         continue
       } else if (box) {
-        d = inRings([Float64Array.from(box)], wx, wy) ? 0 : Math.min(...[0, 2, 4, 6].map(i => distSeg(wx, wy, box[i], box[i + 1], box[(i + 2) % 8], box[(i + 3) % 8])))
+        d = inRings([Float64Array.from(box)], wx, wy) ? 0 : Math.min(...box.flatMap((_, i) => (i % 2 ? [] : [distSeg(wx, wy, box[i], box[i + 1], box[(i + 2) % box.length], box[(i + 3) % box.length])])))
       } else if (s.kind === 'fita' || s.kind === 'trilho') {
         for (let i = 0; i + 3 < s.pts.length; i += 2) d = Math.min(d, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3]))
       } else if (s.kind === 'text' || s.kind === 'arrow') {
@@ -2766,7 +2791,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (s.kind === 'perfil') {
           const q = perfilPoly(s)
           ctx.beginPath()
-          for (let i = 0; i < 8; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+          for (let i = 0; i < q.length; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
           ctx.closePath()
           ctx.globalAlpha = 0.5; ctx.fillStyle = s.stroke; ctx.fill(); ctx.globalAlpha = 1
           ctx.strokeStyle = on ? SEL : s.stroke; ctx.lineWidth = on ? 2.5 : 1.5; ctx.stroke()
@@ -3090,6 +3115,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.restore()
     }
     if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
+    if (!(printing && plotOverride.current?.semCotas)) for (const s of ed.shapes) { // comprimento de fita/perfil curvo
+      if (!s.cotaC || !isTape(s)) continue
+      const cor = printing ? '#1f2937' : '#f87171', total = polyLength(s.pts)
+      const q = paralelaPoly(s.pts, (s.w ?? 0) / 2 + 0.18 / model.unitToMeters)
+      ctx.strokeStyle = cor; ctx.lineWidth = 1.25; ctx.beginPath()
+      for (let i = 0; i < q.length; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y) }
+      for (const i of [0, q.length - 2]) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h), [a, b] = toScreen(q[i], q[i + 1], w, h); ctx.moveTo(x, y); ctx.lineTo(a, b) }
+      ctx.stroke()
+      // número no meio do comprimento
+      let resta = total / 2, i = 0
+      while (i + 4 < q.length && resta > Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1])) { resta -= Math.hypot(s.pts[i + 2] - s.pts[i], s.pts[i + 3] - s.pts[i + 1]); i += 2 }
+      const [x1, y1] = toScreen(q[i], q[i + 1], w, h), [x2, y2] = toScreen(q[i + 2], q[i + 3], w, h)
+      let ang = Math.atan2(y2 - y1, x2 - x1)
+      if (print?.giro ? deCabecaPraBaixo(ang, print.giro) : ang > Math.PI / 2 || ang < -Math.PI / 2) ang += Math.PI
+      ctx.save(); ctx.translate((x1 + x2) / 2, (y1 + y2) / 2); ctx.rotate(ang)
+      ctx.font = `bold ${12 * ui}px sans-serif`; ctx.textAlign = 'center'
+      const label = fmtM(tapeMeters(s, model.unitToMeters)).replace(/\s*m$/, '')
+      ctx.lineWidth = 4; ctx.strokeStyle = bg; ctx.strokeText(label, 0, -4 * ui); ctx.fillStyle = cor; ctx.fillText(label, 0, -4 * ui)
+      ctx.restore()
+    }
     if (printing) return
     const pf = pontaFacho.current
     if (tool === 'select' && pf && sel.length === 1 && sel[0] === 's' + pf.id) {
@@ -3141,7 +3186,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const end = L > 0 ? [draft[0][0] + ((cur[0] - draft[0][0]) / d) * L, draft[0][1] + ((cur[1] - draft[0][1]) / d) * L] : cur
         const ghost: Shape = { id: 0, kind: 'perfil', pts: [draft[0][0], draft[0][1], end[0], end[1]], w: num(perfilCm, 3) / 100 / model.unitToMeters, stroke: '', fill: null }
         const q = perfilPoly(ghost)
-        ctx.beginPath(); for (let i = 0; i < 8; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) } ctx.closePath(); ctx.stroke()
+        ctx.beginPath(); for (let i = 0; i < q.length; i += 2) { const [x, y] = toScreen(q[i], q[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) } ctx.closePath(); ctx.stroke()
         const [x, y] = toScreen(end[0], end[1], w, h); ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(fmtM(Math.hypot(end[0] - draft[0][0], end[1] - draft[0][1]) * model.unitToMeters), x + 8, y - 8)
       })
       if (tool === 'ambiente') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); if (draft.length > 1) ctx.closePath(); ctx.stroke(); const [fx, fy] = toScreen(draft[0][0], draft[0][1], w, h); ctx.strokeRect(fx - 6, fy - 6, 12, 12) })
@@ -3336,7 +3381,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setRecorte(null)
     const { px, py, w, h } = pos(e)
     if (e.button === 1 || (e.button === 0 && tool === 'pan')) { gesture.current = { type: 'pan', x: px, y: py, cx: view.current.cx, cy: view.current.cy }; return }
-    if (e.button === 0 && tool === 'perfil' && !draft.length) { arrasto.current = { px, py, p: mirar(...toWorld(px, py, w, h), e.shiftKey).p }; return }
+    if (e.button === 0 && tool === 'perfil' && !seguir && !draft.length) { arrasto.current = { px, py, p: mirar(...toWorld(px, py, w, h), e.shiftKey).p }; return }
     if (e.button === 0 && tool === 'abrir') { // clicar numa parede liga/desliga "integrada"
       const [x, y] = toWorld(px, py, w, h), s = edRef.current.shapes.find(r => r.id === abrirId)
       if (!s) { setTool('select'); return }
@@ -3740,6 +3785,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 4 / view.current.scale) setDraft([...draft, p])
       return
     }
+    if ((tool === 'perfil' || tool === 'fita') && seguir && !draft.length) { seguirNoDesenho(raw[0], raw[1]); return }
     if (tool === 'perfil') {
       if (!draft.length) { setDraft([p]); return }
       const d = Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1])
@@ -4640,9 +4686,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'porta' && (draft.length ? 'Clique na direção da porta (ao longo da parede). Use "Inverter lado" pra abrir pro outro lado' : 'Clique na dobradiça (ou no início do vão)')}
                   {tool === 'retangulo' && (draft.length ? 'Clique no canto oposto' : 'Clique no primeiro canto')}
                   {tool === 'circulo' && (draft.length ? 'Clique pra definir o raio' : 'Clique no centro')}
-                  {tool === 'perfil' && (draft.length ? 'Clique pra definir a direção/fim do perfil (sai reto; Shift solta)' : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}
+                  {(tool === 'perfil' || tool === 'fita') && seguir && !draft.length && `${tool === 'perfil' ? 'Perfil' : 'Fita'}: clique em cima da linha curva do desenho`}
+                  {tool === 'perfil' && !(seguir && !draft.length) && (draft.length ? 'Clique pra definir a direção/fim do perfil (sai reto; Shift solta)' : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}
                   {tool === 'trilho' && (draft.length ? 'Clique os próximos pontos (faz L, U...) — Enter, botão direito ou duplo clique termina' : <>Trilho: clique no ponto inicial{sel.length > 0 && <> — ou <button onClick={selecaoEmTrilho} className="underline font-semibold text-brand-600">transformar as {sel.length} linhas selecionadas em trilho</button></>}</>)}
-                  {tool === 'fita' && (draft.length ? 'Clique os próximos pontos — Enter, botão direito ou duplo clique termina' : (modeloTape.current ? `Mais uma "${modeloTape.current.nome}": ` : 'Fita: ') + 'clique no ponto inicial')}
+                  {tool === 'fita' && !(seguir && !draft.length) && (draft.length ? 'Clique os próximos pontos — Enter, botão direito ou duplo clique termina' : (modeloTape.current ? `Mais uma "${modeloTape.current.nome}": ` : 'Fita: ') + 'clique no ponto inicial')}
                   {tool === 'centro' && (centroA ? 'Centerline: clique na SEGUNDA linha' : 'Centerline: clique na PRIMEIRA linha')}
                   {tool === 'distribuir' && (dist.escolhendo ? 'Clique na luminária modelo' : ['Distribuir luz: clique na 1ª extremidade da parede', 'Clique na 2ª extremidade da parede (Shift solta o reto)', 'Clique no LADO onde as luminárias devem ficar', 'Confira os valores na caixa à direita'][dist.pts.length])}
                   {tool === 'plotar' && 'Arraste um retângulo em volta da área que vai pro PDF (Esc cancela)'}
@@ -4763,6 +4810,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <label className="flex items-center gap-1">Perfil <input type="color" value={perfilCor} onChange={e => setPerfilCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
                   </>)}
                   <label className="flex items-center gap-1">Fita <input type="color" value={fitaCor} onChange={e => setFitaCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
+                  <button type="button" onClick={() => { setSeguir(v => !v); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', seguir ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Seguir curva</button>
                 </div>
               )}
               {fonteModal && (() => {
@@ -5052,6 +5100,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               return (
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">{tapeSel.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}</p>
+                  {tapeSel.pts.length > 4 && <label className="flex items-center gap-1.5 text-xs text-gray-600"><input type="checkbox" checked={!!tapeSel.cotaC} onChange={e => patchShape(tapeSel.id, x => ({ ...x, cotaC: e.target.checked || undefined }))} /> Mostrar a cota na curva</label>}
                   {grupo.length > 1 && <p className="text-[11px] text-sky-800">Unido a mais {grupo.length - 1} — uma fita só, {fmtM(comp)} no total. <button onClick={() => separar(tapeSel)} className="underline">Separar</button></p>}
                   {campo(grupo.length > 1 ? 'Este trecho' : 'Metragem', tapeMeters(tapeSel, model.unitToMeters).toFixed(2), v => patchShape(tapeSel.id, x => (x.pts.length === 4 ? { ...setLength(x, v / model.unitToMeters), metros: undefined } : { ...x, metros: v })), 'm', 'len')}
                   {tapeSel.kind === 'perfil' && campo('Espessura', ((tapeSel.w ?? 0) * model.unitToMeters * 100).toFixed(1), v => patchShape(tapeSel.id, x => ({ ...x, w: v / 100 / model.unitToMeters })), 'cm', 'esp')}
