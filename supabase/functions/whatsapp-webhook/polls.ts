@@ -96,6 +96,47 @@ export async function storePoll(db: SupabaseClient, instanceId: string, conversa
   if (error) console.error('falha ao guardar enquete', error.message)
 }
 
+
+// Lê o voto que a Evolution já decifrou (data.pollUpdates). O formato varia: lista de opções marcadas
+// (selectedOptions: nomes ou hashes) ou o resumo do Baileys [{ name, voters }].
+async function readEvolutionVotes(pollUpdates: unknown, options: string[], voterJids: unknown[]): Promise<string[] | null> {
+  if (!pollUpdates) return null
+  const hashToName = new Map<string, string>()
+  for (const o of options) hashToName.set(await sha256Hex(o), o)
+  const tail = (j: unknown) => (typeof j === 'string' ? j.replace(/\D/g, '').slice(-8) : '')
+  const voters = new Set(voterJids.map(tail).filter(Boolean))
+  const selected = new Set<string>()
+  let found = false
+  const add = (v: unknown) => {
+    if (typeof v === 'string') {
+      if (options.includes(v)) { selected.add(v); return }
+      const h = hashToName.get(v.toLowerCase())
+      if (h) { selected.add(h); return }
+      const b = toBytes(v)
+      if (b) { const n = hashToName.get([...b].map((x) => x.toString(16).padStart(2, '0')).join('')); if (n) selected.add(n) }
+      return
+    }
+    if (v && typeof v === 'object') {
+      const o = v as Any
+      if (typeof o.optionName === 'string' && options.includes(o.optionName)) { selected.add(o.optionName); return }
+      const b = toBytes(v)
+      if (b) { const n = hashToName.get([...b].map((x) => x.toString(16).padStart(2, '0')).join('')); if (n) selected.add(n) }
+    }
+  }
+  const walk = (n: unknown, depth = 0) => {
+    if (!n || typeof n !== 'object' || depth > 6) return
+    const o = n as Any
+    if (Array.isArray(o.selectedOptions)) { found = true; for (const v of o.selectedOptions) add(v) }
+    if (typeof o.name === 'string' && options.includes(o.name) && Array.isArray(o.voters)) {
+      found = true
+      if (!voters.size || o.voters.some((j: unknown) => voters.has(tail(j)))) selected.add(o.name)
+    }
+    for (const v of Array.isArray(n) ? n : Object.values(o)) walk(v, depth + 1)
+  }
+  walk(pollUpdates)
+  return found ? [...selected] : null
+}
+
 export interface PollVote { pollId: string; poll: { id: string; name: string | null; options: string[]; from_me: boolean; conversation_id: string | null }; selected: string[] }
 
 // Lê o voto de uma mensagem pollUpdateMessage. Devolve null se não for voto ou não conseguir decifrar.
@@ -107,6 +148,16 @@ export async function readVote(db: SupabaseClient, crmInstance: { id: string }, 
   const { data: poll } = await db.from('crm_polls').select('id, name, options, from_me, conversation_id, secret_b64')
     .eq('instance_id', crmInstance.id).eq('provider_message_id', cKey.id).maybeSingle()
   if (!poll) { console.warn('voto de enquete desconhecida', cKey.id); return null }
+
+  // A própria Evolution costuma mandar o voto já decifrado em data.pollUpdates. Tenta ler dali primeiro.
+  try {
+    const fromEvo = await readEvolutionVotes(data.pollUpdates, poll.options as string[], [key.remoteJid, key.remoteJidAlt, key.participant])
+    if (fromEvo) {
+      console.log('voto lido do pollUpdates', cKey.id, fromEvo)
+      return { pollId: cKey.id, poll: { id: poll.id, name: poll.name, options: poll.options, from_me: poll.from_me, conversation_id: poll.conversation_id }, selected: fromEvo }
+    }
+  } catch (e) { console.warn('pollUpdates ilegível', e) }
+  console.log('pollUpdates formato', JSON.stringify(data.pollUpdates ?? null).slice(0, 900))
   const payload = toBytes(pu.vote?.encPayload), iv = toBytes(pu.vote?.encIv), secret = toBytes(poll.secret_b64)
   if (!payload || !iv || !secret) { console.warn('voto sem payload/iv', Object.keys(pu.vote ?? {})); return null }
 
