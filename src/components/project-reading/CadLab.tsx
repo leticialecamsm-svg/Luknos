@@ -38,7 +38,7 @@ import { luxLinear, lmmDoIes, efetiva, efeitoLinear, soUmLado, APLICACOES, type 
 import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambientes-auto'
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
-import { cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
+import { cotasNoAmbiente, cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
 import { seguirCurva, paralelaPoly, type Traco } from '@/lib/project-reading/cad-seguir'
 import { cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
@@ -964,25 +964,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const dims = e0.dims.filter(d => !alvo.some(c => Math.hypot(d.ax - c[0], d.ay - c[1]) <= tolC || Math.hypot(d.bx - c[0], d.by - c[1]) <= tolC))
       commit({ ...e0, dims }); setAviso(`${e0.dims.length - dims.length} cota(s) de luminária retirada(s).`); return
     }
-    const alvo = todas.filter(c => (modo === 'sem' ? true : marcadas.has(c.id)) && !temCota(centro(c), e0.dims, tolC))
-    if (!alvo.length) { setAviso(modo === 'sem' ? 'Todas as luminárias já têm cota.' : 'Selecione luminárias que ainda não têm cota.'); return }
-    // paredes e traços do desenho (sem as próprias luminárias e móveis); traço curto demais é detalhe, não parede
+    // nas selecionadas, cotar de novo troca as cotas antigas
+    const alvo = todas.filter(c => (modo === 'sem' ? !temCota(centro(c), e0.dims, tolC) : marcadas.has(c.id)))
+    if (!alvo.length) { setAviso(modo === 'sem' ? 'Todas as luminárias já têm cota.' : 'Selecione as luminárias que quer cotar.'); return }
+    // com o ambiente marcado, mede até as paredes dele; só sem ambiente vale o traço mais próximo do desenho
     const segs: SegCota[] = [], minLen = 0.4 / u
     cadaTraco((q, alvoT) => {
       if (Math.hypot(q[2] - q[0], q[3] - q[1]) < minLen) return
       if (alvoT?.t === 's' && e0.shapes.find(x => x.id === alvoT.id)?.dash) return // linha guia não é parede
       segs.push(q)
     })
-    let next = e0.next, sem = 0
+    const salas = e0.shapes.filter(isRoom)
+    const antigas = modo === 'selecionadas' ? alvo.map(centro) : []
+    const ficam = e0.dims.filter(d => !antigas.some(c => Math.hypot(d.ax - c[0], d.ay - c[1]) <= tolC))
+    let next = e0.next, sem = 0, semSala = 0
     const novas: Dim[] = []
     for (const c of alvo) {
-      const ds = cotasDaLuminaria(centro(c), segs, 0.02 / u)
+      const naSala = cotasNoAmbiente(centro(c), salas, 0.02 / u)
+      if (!naSala) semSala++
+      const ds = naSala ?? cotasDaLuminaria(centro(c), segs, 0.02 / u)
       if (!ds.length) { sem++; continue }
       for (const d of ds) novas.push({ ...d, id: next++ })
     }
     if (!novas.length) { setAviso('Não achei parede por perto dessas luminárias.'); return }
-    commit({ ...e0, dims: [...e0.dims, ...novas], next })
-    setAviso(`${novas.length} cota(s) em ${alvo.length - sem} luminária(s).${sem ? ` ${sem} sem parede por perto.` : ''}`)
+    commit({ ...e0, dims: [...ficam, ...novas], next })
+    setAviso(`${novas.length} cota(s) em ${alvo.length - sem} luminária(s).${semSala ? ` ${semSala} fora de ambiente marcado: confira, a cota foi até o traço mais próximo.` : ''}${sem ? ` ${sem} sem parede por perto.` : ''}`)
   }
   function aparar(wx: number, wy: number, inteira = false) {
     const m = modelRef.current; if (!m) return

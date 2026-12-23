@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { alvosDaLuminaria, cotasDaLuminaria, temCota, type Seg4 } from './cad-cotar-luz'
+import { alvosDaLuminaria, cotasDaLuminaria, cotasNoAmbiente, temCota, type Seg4 } from './cad-cotar-luz'
 
 // sala de 4 × 3 com a luminária em (1, 2)
 const sala: Seg4[] = [[0, 0, 4, 0], [4, 0, 4, 3], [4, 3, 0, 3], [0, 3, 0, 0]]
@@ -24,5 +24,18 @@ describe('cotar luminárias', () => {
   it('sabe se já tem cota', () => {
     expect(temCota([1, 2], [{ id: 1, ax: 1.01, ay: 2, bx: 0, by: 2, off: 0 }], 0.05)).toBe(true)
     expect(temCota([1, 2], [{ id: 1, ax: 3, ay: 2, bx: 0, by: 2, off: 0 }], 0.05)).toBe(false)
+  })
+})
+
+describe('cotas até as paredes do ambiente', () => {
+  const sala = { pts: [0, 0, 4, 0, 4, 3, 0, 3] }
+  it('vai até a parede, sem parar em móvel', () => {
+    expect(cotasNoAmbiente([1, 2], [sala], 0.01)).toMatchObject([{ bx: 0, by: 2 }, { bx: 1, by: 3 }])
+  })
+  it('lado integrado não conta como parede', () => {
+    expect(cotasNoAmbiente([1, 2], [{ ...sala, abertas: [3] }], 0.01)![0]).toMatchObject({ bx: 4, by: 2 })
+  })
+  it('fora de ambiente devolve null', () => {
+    expect(cotasNoAmbiente([9, 9], [sala], 0.01)).toBeNull()
   })
 })
