@@ -18,6 +18,7 @@ import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad
 import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL } from '@/lib/project-reading/cad-moveis'
+import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
 import { caixaDoTexto, ESPACO_LINHA } from '@/lib/project-reading/cad-texto'
 import { faixaDeLinhas } from '@/lib/project-reading/cad-faixa'
 import { collectItems, semMetragem, guessSpec, qtyLabel, describe, legendLayout, legendPoly, LEGEND_HEADERS, type Item } from '@/lib/project-reading/cad-legend'
@@ -2633,10 +2634,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.textAlign = 'center'
         ctx.save(); ctx.translate(tx, ty)
         if (print?.giro) ctx.rotate((-print.giro * Math.PI) / 180) // com a planta girada, o nome do ambiente continua em pé
-        for (const [t, dy, size] of [[(s.text ?? '').toUpperCase(), -px * 0.15, px], [m2, px * 0.95, px * 0.8]] as const) {
-          ctx.font = `${printing ? '' : 'bold '}${size}px sans-serif`
-          if (!printing) { ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(t, 0, dy) }
-          ctx.fillStyle = printing ? '#111111' : on ? SEL : s.stroke; ctx.fillText(t, 0, dy)
+        // o nome quebra em linhas e diminui até caber dentro do próprio ambiente
+        const peso = printing ? '' : 'bold ', gr = ((print?.giro ?? 0) * Math.PI) / 180, cg = Math.cos(gr), sg = Math.sin(gr)
+        const local: number[] = [] // contorno do ambiente nas coordenadas do texto (que fica sempre em pé)
+        for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h), dx = x - tx, dy = y - ty; local.push(dx * cg - dy * sg, dx * sg + dy * cg) }
+        ctx.font = `${peso}100px sans-serif`
+        const rot = rotuloNoAmbiente({ poly: local, nome: (s.text ?? '').toUpperCase(), area: m2, base: px, min: printing ? 2.2 : 6, medir: t => ctx.measureText(t).width / 100, fixo: !!s.rotulo })
+        if (rot.cabe || printing || on) { // na tela, ambiente pequeno demais no zoom atual fica sem nome (aparece ao aproximar)
+          ctx.textBaseline = 'middle'
+          for (const l of rot.linhas) {
+            ctx.font = `${peso}${l.tamanho}px sans-serif`
+            if (!printing) { ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(l.texto, rot.x, l.y) }
+            ctx.fillStyle = printing ? '#111111' : on ? SEL : s.stroke; ctx.fillText(l.texto, rot.x, l.y)
+          }
+          ctx.textBaseline = 'alphabetic'
         }
         ctx.restore()
         ctx.textAlign = 'start'
