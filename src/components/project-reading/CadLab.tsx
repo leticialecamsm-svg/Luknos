@@ -322,6 +322,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuPorta, setMenuPorta] = useState(false)
   const [menuCotaLuz, setMenuCotaLuz] = useState(false)
+  const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
   const [portaCfg, setPortaCfg] = useState<{ tipo: 'giro' | 'vidro'; larg: number; folhas: number; lado: 1 | -1 }>({ tipo: 'giro', larg: 0.8, folhas: 2, lado: 1 })
@@ -1838,7 +1839,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const n = s.pts.length
         let dr = Infinity
         for (let i = 0; i < n; i += 2) dr = Math.min(dr, distSeg(wx, wy, s.pts[i], s.pts[i + 1], s.pts[(i + 2) % n], s.pts[(i + 3) % n]))
-        const [lx, ly] = roomLabel(s)
+        const [lx, ly] = posNomes.current.get(s.id) ?? roomLabel(s)
         if (Math.abs(wx - lx) < tol * 5 && Math.abs(wy - ly) < tol * 2.2) dr = Math.min(dr, tol * 0.5)
         if (dr <= tol) consider('s' + s.id, tol * 0.6 + dr * 0.4)
         continue
@@ -2608,6 +2609,29 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     // ambientes por baixo de tudo que foi desenhado
+    // o que os nomes dos ambientes não devem cobrir: números das cotas, luminárias, spots e fontes (caixas na tela)
+    let tapar: [number, number, number, number][] | null = null
+    const obstaculosDosNomes = () => {
+      if (tapar) return tapar
+      const t: [number, number, number, number][] = [], u = model.unitToMeters
+      const em = (x: number, y: number, r: number) => { const [a, b] = toScreen(x, y, w, h); t.push([a - r, b - r, a + r, b + r]) }
+      if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) {
+        const g = dimGeom(d), [ax, ay] = toScreen(g.p1[0], g.p1[1], w, h), [bx, by] = toScreen(g.p2[0], g.p2[1], w, h)
+        const meia = fmtM(g.len * u).length * 3.4 * ui, alt = 8 * ui, emPe = Math.abs(by - ay) > Math.abs(bx - ax)
+        const mx = (ax + bx) / 2 - (emPe ? 8 * ui : 0), my = (ay + by) / 2 - (emPe ? 0 : 8 * ui)
+        t.push(emPe ? [mx - alt, my - meia, mx + alt, my + meia] : [mx - meia, my - alt, mx + meia, my + alt])
+      }
+      for (const c of ed.cp) {
+        const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) continue
+        const [x0, y0, x1, y1] = o.bbox, q = [ap6(c.xf, x0, y0), ap6(c.xf, x1, y1), ap6(c.xf, x0, y1), ap6(c.xf, x1, y0)].map(p => toScreen(p[0], p[1], w, h))
+        t.push([Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))])
+      }
+      for (const s of ed.shapes) {
+        if (s.kind === 'fonte') em(s.pts[0], s.pts[1], Math.max(6, (0.1 / u) * scale))
+        for (const it of s.itens ?? []) { const q = pontoEm(s.pts, it.f); em(q.x, q.y, Math.max(5, (0.09 / u) * scale)) }
+      }
+      return (tapar = t)
+    }
     for (const s of [...ed.shapes].sort((a, b) => Number(isRoom(b)) - Number(isRoom(a)))) {
       const on = selSet.has('s' + s.id)
       if (isRoom(s)) {
@@ -2639,7 +2663,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         const local: number[] = [] // contorno do ambiente nas coordenadas do texto (que fica sempre em pé)
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h), dx = x - tx, dy = y - ty; local.push(dx * cg - dy * sg, dx * sg + dy * cg) }
         ctx.font = `${peso}100px sans-serif`
-        const rot = rotuloNoAmbiente({ poly: local, nome: (s.text ?? '').toUpperCase(), area: m2, base: px, min: printing ? 2.2 : 6, medir: t => ctx.measureText(t).width / 100, fixo: !!s.rotulo })
+        const rot = rotuloNoAmbiente({ poly: local, nome: (s.text ?? '').toUpperCase(), area: m2, base: px, min: printing ? 2.2 : 6, medir: t => ctx.measureText(t).width / 100, fixo: !!s.rotulo, obstaculos: obstaculosDosNomes().map(([x0, y0, x1, y1]) => { // nas coordenadas do texto
+          const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => [(x - tx) * cg - (y - ty) * sg, (x - tx) * sg + (y - ty) * cg])
+          return [Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))] as [number, number, number, number]
+        }) })
+        if (!printing) posNomes.current.set(s.id, toWorld(tx + rot.x, ty + (rot.linhas[0].y + rot.linhas[rot.linhas.length - 1].y) / 2, w, h))
         if (rot.cabe || printing || on) { // na tela, ambiente pequeno demais no zoom atual fica sem nome (aparece ao aproximar)
           ctx.textBaseline = 'middle'
           for (const l of rot.linhas) {
@@ -3289,7 +3317,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const k = view.current.scale
     for (const s of [...edRef.current.shapes].reverse()) {
       if (!isRoom(s)) continue
-      const [lx, ly] = roomLabel(s)
+      const [lx, ly] = posNomes.current.get(s.id) ?? roomLabel(s)
       const meia = Math.max(30, (s.text ?? '').length * 4.5) / k
       if (Math.abs(wx - lx) <= meia && wy - ly <= 14 / k && ly - wy <= 20 / k) return s
     }
@@ -3459,7 +3487,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       g.moved = true
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
-        const [lx, ly] = roomLabel(x)
+        const [lx, ly] = x.rotulo ?? posNomes.current.get(x.id) ?? roomLabel(x)
         return { ...x, rotulo: [lx + wx - g.start![0], ly + wy - g.start![1]] }
       }) })
       return
