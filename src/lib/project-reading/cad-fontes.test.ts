@@ -19,7 +19,7 @@ describe('driver dentro da luminária', () => {
   const base = { ...EMPTY_EDITS, cp: [{ id: 9, src: 0, xf: [1, 0, 0, 1, 0, 0] }] as any, shapes: [{ ...fonte(1, 100), dentro: 9 }] }
   it('acompanha a luminária', () => {
     const r = seguirLuminarias(base, () => [1, 1, 2, 2], 1)
-    expect(r.shapes[0].pts[0]).toBeCloseTo(2.03)
+    expect(r.shapes[0].pts[0]).toBeCloseTo(2.32)
     expect(seguirLuminarias(r, () => [1, 1, 2, 2], 1)).toBe(r)
   })
   it('volta a ser bloco se a luminária for apagada', () => {

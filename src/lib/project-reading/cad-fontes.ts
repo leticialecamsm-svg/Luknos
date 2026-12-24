@@ -25,11 +25,14 @@ export function padronizarFontes(e: Edits, unitToMeters: number): Edits {
   return { ...e, shapes: e.shapes.map(s => (s.kind === 'fonte' && s.dentro === undefined ? { ...s, w } : s)) }
 }
 
-export const DRIVER_ETIQUETA = 0.1 // m: etiqueta do driver que está dentro de uma luminária
+export const DRIVER_ETIQUETA = 0.24 // m: etiqueta "Driver" de quem está dentro de uma luminária
+
+/** Raio do anel em volta da luminária que tem driver: sobra um respiro entre a peça e o anel. */
+export const raioDoAnel = (bb: [number, number, number, number]) => (Math.hypot(bb[2] - bb[0], bb[3] - bb[1]) / 2) * 1.4
 
 /**
- * Driver alojado no buraco de uma luminária: a etiqueta dele acompanha o canto
- * de cima da peça. Se a luminária sumir, ele volta a ser um bloco solto.
+ * Driver alojado no buraco de uma luminária: a etiqueta dele fica logo fora do
+ * anel, em cima à direita. Se a luminária sumir, ele volta a ser um bloco solto.
  * `caixa` devolve a caixa [x0,y0,x1,y1] da luminária, ou null se não existe.
  */
 export function seguirLuminarias(e: Edits, caixa: (cp: number) => [number, number, number, number] | null, unitToMeters: number): Edits {
@@ -40,7 +43,8 @@ export function seguirLuminarias(e: Edits, caixa: (cp: number) => [number, numbe
     const bb = e.cp.some(c => c.id === s.dentro) ? caixa(s.dentro) : null
     if (!bb) { mudou = true; return { ...s, dentro: undefined, w: DRIVER_LARGURA / unitToMeters } }
     const n = ocupadas.get(s.dentro) ?? 0; ocupadas.set(s.dentro, n + 1)
-    const x = bb[2] + w * 0.3, y = bb[3] - n * w * 0.8
+    const fora = raioDoAnel(bb) * Math.SQRT1_2, alto = w * 0.68
+    const x = (bb[0] + bb[2]) / 2 + fora + w / 2, y = (bb[1] + bb[3]) / 2 + fora + alto / 2 + n * alto * 1.1
     if (s.w === w && Math.abs(s.pts[0] - x) < 1e-9 && Math.abs(s.pts[1] - y) < 1e-9) return s
     mudou = true
     return { ...s, pts: [x, y], w }

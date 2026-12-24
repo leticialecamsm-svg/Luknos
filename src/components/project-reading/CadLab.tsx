@@ -12,7 +12,7 @@ import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-readi
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
-import { coresDasFontes, padronizarFontes, seguirLuminarias, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
+import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
@@ -2903,18 +2903,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 4 * ui]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
           ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
         }
-        if (s.dentro !== undefined) { // dentro de uma luminária: anel em volta dela + etiqueta "D"
+        if (s.dentro !== undefined) { // dentro de uma luminária: anel em volta dela + etiqueta "Driver"
           const cor = naFolha(coresDasFontes(ed.shapes).get(s.id)!), bb = bboxOf(ed, 'c' + s.dentro)
           if (bb) {
             const [cx, cy] = toScreen((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, w, h)
-            const r = (Math.max(bb[2] - bb[0], bb[3] - bb[1]) / 2) * scale * 1.3
+            const r = raioDoAnel(bb) * scale
             ctx.strokeStyle = cor; ctx.lineWidth = 1.5; ctx.setLineDash([4 * ui, 2 * ui]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([])
           }
           const q = fontePoly(s), [x0, y0] = toScreen(q[0], q[5], w, h), [x1, y1] = toScreen(q[2], q[1], w, h)
           ctx.fillStyle = bg; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
           ctx.strokeStyle = on ? SEL : cor; ctx.lineWidth = on ? 2.5 : 1.5; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
-          const px = (y1 - y0) * 0.8
-          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('D', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+          const px = (x1 - x0) * 0.3
+          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
           continue
         }
         const q = fontePoly(s)
