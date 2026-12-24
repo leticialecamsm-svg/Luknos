@@ -18,3 +18,14 @@ describe('sync', () => {
     expect(diferenca(model, b, b, 'x', new Map())).toBeNull()
   })
 })
+
+describe('driver dentro de luminária no ao vivo', () => {
+  const driver = { id: 1, kind: 'fonte', pts: [1, 1], w: 0.1, dentro: 9, stroke: '#000', fill: null } as any
+  const de = (shape: any) => ({ shapes: [shape], cp: [], dims: [], ov: {}, next: 2 }) as any
+  it('não envia quando só a posição calculada mudou', () => {
+    expect(diferenca({ objs: [] } as any, de(driver), de({ ...driver, pts: [2, 2], w: 0.24 }), 'a', new Map())).toBeNull()
+  })
+  it('envia quando muda de luminária', () => {
+    expect(diferenca({ objs: [] } as any, de(driver), de({ ...driver, dentro: 10 }), 'a', new Map())?.shapes?.up).toHaveLength(1)
+  })
+})

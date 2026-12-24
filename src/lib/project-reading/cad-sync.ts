@@ -20,15 +20,26 @@ export interface Pacote {
   grande?: boolean // mudança grande demais pra mandar: quem recebe recarrega
 }
 
-function porId<T extends { id: number }>(a: T[], b: T[]) {
+/**
+ * Driver dentro de luminária: cada tela calcula sozinha onde fica a etiqueta.
+ * Se isso fosse enviado, duas telas com cálculos diferentes (uma aba antiga,
+ * por exemplo) ficariam devolvendo a alteração uma pra outra sem parar.
+ */
+function soAcompanhou(a: Shape | undefined, b: Shape) {
+  if (!a || b.kind !== 'fonte' || b.dentro === undefined) return false
+  const resto = ({ pts: _p, w: _w, ...r }: Shape) => JSON.stringify(r)
+  return resto(a) === resto(b)
+}
+
+function porId<T extends { id: number }>(a: T[], b: T[], igual: (antes: T | undefined, depois: T) => boolean = () => false) {
   const antes = new Map(a.map(x => [x.id, x])), depois = new Set(b.map(x => x.id))
-  const up = b.filter(x => antes.get(x.id) !== x), del = a.filter(x => !depois.has(x.id)).map(x => x.id)
+  const up = b.filter(x => antes.get(x.id) !== x && !igual(antes.get(x.id), x)), del = a.filter(x => !depois.has(x.id)).map(x => x.id)
   return up.length || del.length ? { up, del } : undefined
 }
 
 export function diferenca(model: CadModel, a: Edits, b: Edits, de: string, libDefs: Map<string, LibBlock>): Pacote | null {
   const p: Pacote = { de, next: b.next }
-  p.shapes = porId(a.shapes, b.shapes)
+  p.shapes = porId(a.shapes, b.shapes, soAcompanhou)
   p.dims = porId(a.dims, b.dims)
   const c = porId(a.cp, b.cp)
   if (c) {

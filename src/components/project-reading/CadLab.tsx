@@ -481,6 +481,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'legenda', pts: [x, y], h: 11 / view.current.scale, stroke: '#e5e7eb', fill: null }], next: e0.next + 1 })
     setSel(['s' + e0.next]); setTool('select')
   }
+  /**
+   * Caixa usada pelo anel do driver: mede até onde o desenho da peça vai de verdade.
+   * A diagonal da caixa comum exagera em símbolos em cruz (ponto existente), que não têm nada nos cantos.
+   */
+  function caixaDaPeca(e: Edits, cp: number): [number, number, number, number] | null {
+    const bb = bboxOf(e, 'c' + cp), c = e.cp.find(c => c.id === cp)
+    if (!bb || !c || !model) return bb
+    const o = model.objs[c.src], cx = (bb[0] + bb[2]) / 2, cy = (bb[1] + bb[3]) / 2
+    let r = 0
+    for (let i = o.s0 * 4; i < o.s1 * 4; i += 2) { const [x, y] = ap6(c.xf, model.segs[i], model.segs[i + 1]); r = Math.max(r, Math.hypot(x - cx, y - cy)) }
+    if (!(r > 0)) return bb
+    const m = r * Math.SQRT1_2
+    return [cx - m, cy - m, cx + m, cy + m]
+  }
   function bboxOf(e: Edits, key: string): [number, number, number, number] | null {
     if (!model) return null
     const id = Number(key.slice(1))
@@ -1649,7 +1663,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // drivers dentro de luminárias acompanham a peça (arrasto, desfazer, apagar...)
   useEffect(() => {
     if (!model) return
-    const r = seguirLuminarias(ed, id => bboxOf(ed, 'c' + id), model.unitToMeters)
+    const r = seguirLuminarias(ed, id => caixaDaPeca(ed, id), model.unitToMeters)
     if (r !== ed) setEd(r)
   }, [ed, model]) // eslint-disable-line react-hooks/exhaustive-deps
   // vista: bolinha no fim do facho do perfil selecionado, pra puxar o alcance
@@ -2904,7 +2918,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
         }
         if (s.dentro !== undefined) { // dentro de uma luminária: anel em volta dela + etiqueta "Driver"
-          const cor = naFolha(coresDasFontes(ed.shapes).get(s.id)!), bb = bboxOf(ed, 'c' + s.dentro)
+          const cor = naFolha(coresDasFontes(ed.shapes).get(s.id)!), bb = caixaDaPeca(ed, s.dentro)
           if (bb) {
             const [cx, cy] = toScreen((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2, w, h)
             const r = raioDoAnel(bb) * scale
