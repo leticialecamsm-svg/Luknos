@@ -1,5 +1,6 @@
 import { fetchContact, getMediaBase64, getProfilePicture, evolutionFetch } from './_shared/evolution.ts'
 import { samePhone } from './_shared/phone.ts'
+import { invokeFunction, runBackground } from './_shared/internal.ts'
 import {
   base64ToBytes,
   extractBody,
@@ -579,6 +580,10 @@ export async function handleCrmMessage(
         const { data: inst } = await db.from('crm_instances').select('phone_e164').eq('id', crmInstance.id).maybeSingle()
         const vote = await readVote(db, crmInstance, inst?.phone_e164 ?? null, key, data)
         if (vote) await db.from('crm_messages').update({ body: vote.selected.length ? `📊 Voto: ${vote.selected.join(', ')}` : '📊 Voto retirado' }).eq('id', msg.id)
+        // atendimento automático (tráfego pago): o voto aciona a próxima etapa
+        if (vote?.selected.length) {
+          await runBackground(invokeFunction('crm-autoflow', { action: 'vote', conversation_id: conversation.id, instance_id: crmInstance.id, poll_id: vote.pollId, selected: vote.selected }))
+        }
       }
     }
   } catch (e) { console.error('falha ao tratar enquete', e) }
@@ -589,6 +594,11 @@ export async function handleCrmMessage(
   if (!fromMe && !isGroup && body) for (const t of TEXT_LABELS) if (t.re.test(body)) autoLabels.add(t.label)
   for (const name of autoLabels) {
     await tagConversation(db, conversation.id, name).catch((e) => console.error(`falha ao etiquetar "${name}"`, e))
+  }
+
+  // primeira mensagem vinda de anúncio: começa o atendimento automático (se estiver ligado)
+  if (ad) {
+    await runBackground(invokeFunction('crm-autoflow', { action: 'start', conversation_id: conversation.id, instance_id: crmInstance.id }))
   }
 
   if (messageType === 'document' || messageType === 'image' || messageType === 'audio' || messageType === 'video') {
