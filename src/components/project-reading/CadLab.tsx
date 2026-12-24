@@ -92,7 +92,9 @@ import { buildApresentacao, PALETA_HEX, type AmbienteApres, vistasSalvas, type V
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
-import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
+import CadHistorico from './CadHistorico'
+import { mesclar, pacoteEntre, igual } from '@/lib/project-reading/cad-colab'
+import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, getCadState, restoreCadVersion, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
 type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta' | 'janela'
@@ -374,7 +376,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [vendo, setVendo] = useState(false)
   const [pastas, setPastas] = useState<CadFolderRow[]>([])
   const [drawing, setDrawing] = useState<{ id: string | null; name: string } | null>(null)
-  const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw, p => receberAlteracao(p as Pacote))
+  const aoVivo = useCadAoVivo(drawing?.id ?? null, redraw, p => receberAlteracao(p as Pacote), () => { void puxarDoServidor() })
+  const salvoEm = useRef<string | undefined>(undefined) // versão do servidor que esta tela conhece
+  const slotIds = useRef(1 + Math.floor(Math.random() * 999)) // faixa de números desta tela: duas pessoas não criam o mesmo id
+  const doOutro = useRef<Edits | null>(null)
+  const [historico, setHistorico] = useState(false)
   // ── alterações ao vivo (só o que mudou vai pros outros) ──
   const abaId = useRef(Math.random().toString(36).slice(2))
   const syncBase = useRef<Edits | null>(null)
@@ -382,7 +388,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const handles = useRef<{ m: CadModel; map: Map<string, number> } | null>(null)
   useEffect(() => { syncBase.current = null }, [drawing?.id, model === null])
   useEffect(() => {
-    if (!model || !drawing?.id) return
+    if (!model || !drawing?.id || somenteVer.current) return
     if (!syncBase.current) { syncBase.current = ed; return }
     if (ed === syncBase.current || syncTimer.current) return
     syncTimer.current = setTimeout(() => {
@@ -400,7 +406,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function receberAlteracao(p: Pacote) {
     const m = modelRef.current
     if (!m || !p || p.de === abaId.current) return
-    if (p.grande) { setAviso('Quem está junto fez uma alteração grande (ex.: girou o desenho todo). Recarregue a página pra ver.'); return }
+    if ((p as Pacote & { recarregar?: boolean }).recarregar) { setAviso('Alguém voltou o desenho pra uma versão anterior.'); if (drawingRef.current?.id) void openSaved(drawingRef.current.id); return }
+    if (p.grande) { setTimeout(() => { void puxarDoServidor() }, 3500); return } // grande demais pra ir direto: busca depois que salvar
+    aplicarDeFora(p)
+  }
+  /** Aplica o que veio de outra tela, também no desfazer e no arrasto em andamento (senão eles apagam o que o outro fez). */
+  function aplicarDeFora(p: Pacote) {
+    const m = modelRef.current
+    if (!m) return
     if (!handles.current || handles.current.m.objs !== m.objs) {
       const map = new Map<string, number>()
       m.objs.forEach((o, i) => { if (o.kind !== 'LIB' && o.h) map.set(o.h, i) })
@@ -410,9 +423,52 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const d = p.libs?.find(b => b.name === nome) ?? libDefs.current.get(nome)
       return d ? ensureObj(d) : libObj.current.get(nome)
     }
-    const novo = aplicar(edRef.current, p, handles.current.map, obj, m)
-    syncBase.current = novo; edRef.current = novo
+    const com = (e: Edits): Edits => ({ ...aplicar(e, p, handles.current!.map, obj, modelRef.current!), next: e.next })
+    const novo = com(edRef.current)
+    past.current = past.current.map(com); future.current = future.current.map(com)
+    if (gesture.current?.base) gesture.current.base = com(gesture.current.base)
+    syncBase.current = novo; edRef.current = novo; doOutro.current = novo
     setEd(novo)
+  }
+  const estadoDaTela = () => serializeState(modelRef.current!, edRef.current, layerVisRef.current, libDefs.current, plotRef.current)
+  /** Junta o que está salvo no servidor com o que está nesta tela (o que mudei aqui prevalece). */
+  function juntarDoServidor(deles: SavedState, updatedAt: string) {
+    const m = modelRef.current
+    if (!m || !lastSaved.current || layerVisRef.current.length !== m.layers.length) return
+    const meu = estadoDaTela(), junto = mesclar(JSON.parse(lastSaved.current), meu, deles)
+    const p = pacoteEntre(meu, junto)
+    if (p) aplicarDeFora(p)
+    if (!igual(junto.plot, meu.plot) && junto.plot) setPlot({ ...plotPadrao(), ...junto.plot })
+    if (!igual(junto.hidden, meu.hidden)) setLayerVis(modelRef.current!.layers.map(l => !junto.hidden.includes(l.name)))
+    lastSaved.current = JSON.stringify(deles); salvoEm.current = updatedAt
+  }
+  async function puxarDoServidor() {
+    const id = drawingRef.current?.id
+    if (!id || !modelRef.current || !salvoEm.current || inflight.current || gesture.current) return
+    try {
+      const r = await getCadState(id, salvoEm.current)
+      if (r.state && r.updatedAt && drawingRef.current?.id === id && !inflight.current && !gesture.current) juntarDoServidor(r.state, r.updatedAt)
+    } catch { /* sem conexão: tenta na próxima */ }
+  }
+  // confere o servidor enquanto há mais gente no desenho e quando a aba volta pra frente
+  const juntos = aoVivo.presentes.length > 0
+  useEffect(() => {
+    const volta = () => { if (document.visibilityState === 'visible') void puxarDoServidor() }
+    document.addEventListener('visibilitychange', volta)
+    const t = juntos ? setInterval(volta, 15000) : null
+    return () => { document.removeEventListener('visibilitychange', volta); if (t) clearInterval(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [juntos, drawing?.id])
+  async function voltarVersao(versao: string) {
+    const id = drawingRef.current?.id
+    if (!id || !(await flushSave())) return 'Não consegui salvar o que está na tela antes de voltar.'
+    const r = await restoreCadVersion(id, versao)
+    if (r.error) return r.error
+    aoVivo.enviarEd({ de: abaId.current, next: 0, recarregar: true })
+    setHistorico(false)
+    await openSaved(id)
+    setAviso('Desenho voltou pra versão escolhida. O que estava antes continua no histórico.')
+    return null
   }
   const alheio = (() => { const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined; return r && !r.mine ? r : null })()
   const [saveStatus, setSaveStatus] = useState<{ kind: 'salvo' | 'salvando' | 'pendente' | 'erro'; msg?: string } | null>(null)
@@ -1998,15 +2054,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null }
     const m = modelRef.current, id = drawingRef.current?.id, vis = layerVisRef.current
     if (somenteVer.current || !dirty.current || !m || !id || vis.length !== m.layers.length) return true
-    const state = serializeState(m, edRef.current, vis, libDefs.current, plotRef.current)
-    const json = JSON.stringify(state)
+    if (inflight.current) { saveTimer.current = setTimeout(() => { void flushSave() }, 700); return true }
+    let state = serializeState(m, edRef.current, vis, libDefs.current, plotRef.current)
+    let json = JSON.stringify(state)
     dirty.current = false
     const salvo = () => setSaveStatus({ kind: 'salvo', msg: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) })
     if (json === lastSaved.current) { salvo(); return true }
     setSaveStatus({ kind: 'salvando' })
     inflight.current++
     let err: string | undefined
-    try { err = (await saveCadDrawingState(id, state)).error } catch { err = 'sem conexão ou desenho grande demais' }
+    try {
+      for (let vez = 0; ; vez++) {
+        const r = await saveCadDrawingState(id, state, salvoEm.current)
+        if (r.conflito && vez < 4 && drawingRef.current?.id === id) { // outra pessoa salvou antes: junta e tenta de novo
+          juntarDoServidor(r.conflito.state, r.conflito.updatedAt)
+          state = estadoDaTela(); json = JSON.stringify(state)
+          continue
+        }
+        err = r.error ?? (r.conflito ? 'outra pessoa está salvando ao mesmo tempo' : undefined)
+        if (r.updatedAt) salvoEm.current = r.updatedAt
+        break
+      }
+    } catch { err = 'sem conexão ou desenho grande demais' }
     inflight.current--
     if (drawingRef.current?.id !== id) return !err
     if (err) { dirty.current = true; setSaveStatus({ kind: 'erro', msg: err }); return false }
@@ -2019,7 +2088,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function resetEditor() {
     somenteVer.current = false; setVendo(false)
     setError(null); setModel(null); setSelBlock(null); setEd(EMPTY); setSel([]); setDraft([]); setPlacing(null); setPlot(plotPadrao()); setPlotUi(false)
-    past.current = []; future.current = []
+    past.current = []; future.current = []; salvoEm.current = undefined; doOutro.current = null; setHistorico(false)
     libObj.current = new Map(); libDefs.current = new Map()
     dirty.current = false; asLoaded.current = null; lastSaved.current = ''; setSaveStatus(null); setDrawing(null)
   }
@@ -2039,6 +2108,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const info = { ...plotPadrao(), ...(saved?.plot ?? {}) }
     if (saved?.plot && saved.plot.dataFixada === undefined) info.dataFixada = true // desenho antigo: a data dele já valia
     if (!info.dataFixada) info.data = new Date().toLocaleDateString('pt-BR') // ainda não saiu PDF: a data é a de hoje
+    edits = { ...edits, next: edits.next + slotIds.current * 100000 }
     setPlaceScale('1')
     if (m.unitGuessed && m.unitToMeters !== m.declaredUnitToMeters) setAviso(`O arquivo informa ${unitName(m.declaredUnitToMeters ?? 1)}, mas foi desenhado em ${unitName(m.unitToMeters)}: usei ${unitName(m.unitToMeters)}. Dá pra trocar no alto da tela.`)
     setPlot(info)
@@ -2134,6 +2204,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (seq !== loadSeq.current) return
       somenteVer.current = !!r.somenteVer; setVendo(!!r.somenteVer)
       await loadDrawing(buf, state)
+      salvoEm.current = r.updatedAt
       setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' })
       setUrlDrawing(id)
     } catch (e: any) {
@@ -2188,6 +2259,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // recém-aberto e sem mudança: não há o que salvar
     if (asLoaded.current && asLoaded.current.ed === ed && asLoaded.current.vis === layerVis && asLoaded.current.plot === plot) return
     asLoaded.current = null
+    if (ed === doOutro.current && !dirty.current) return // mudança de outra pessoa: quem fez é que salva (e assina no histórico)
     dirty.current = true
     setSaveStatus({ kind: 'pendente' })
     if (saveTimer.current) clearTimeout(saveTimer.current)
@@ -2927,8 +2999,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const q = fontePoly(s), [x0, y0] = toScreen(q[0], q[5], w, h), [x1, y1] = toScreen(q[2], q[1], w, h)
           ctx.fillStyle = bg; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
           ctx.strokeStyle = on ? SEL : cor; ctx.lineWidth = on ? 2.5 : 1.5; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
-          const px = (x1 - x0) * 0.3
-          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+          const px = (x1 - x0) * 0.24
+          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `bold ${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
           continue
         }
         const q = fontePoly(s)
@@ -4427,6 +4499,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
           {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
           {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
+          {drawing?.id && !vendo && <button onClick={() => { void flushSave(); setHistorico(true) }} title="Ver quem mudou o quê e voltar a uma versão" className="text-xs font-medium border border-surface-border rounded-lg px-2.5 py-1 text-navy-muted hover:text-navy">Histórico</button>}
+          {historico && drawing?.id && <CadHistorico drawingId={drawing.id} onVoltar={voltarVersao} onClose={() => setHistorico(false)} />}
           {saveStatus && (
             <span className={cn('ml-auto text-xs rounded-full px-2.5 py-1', saveStatus.kind === 'erro' ? 'bg-red-50 text-red-600' : saveStatus.kind === 'salvo' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
               {saveStatus.kind === 'salvo' && `✓ Salvo${saveStatus.msg ? ` às ${saveStatus.msg}` : ''}`}

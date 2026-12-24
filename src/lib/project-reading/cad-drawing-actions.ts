@@ -1,4 +1,5 @@
 'use server'
+import { igual, resumoMudancas } from './cad-colab'
 import type { PaginaExtra } from './cad-apresentacao'
 
 // Desenhos salvos do laboratório CAD: o arquivo original fica no Storage
@@ -91,7 +92,7 @@ export async function finalizeCadDrawing(input: { path: string; fileName: string
   return error ? { error: error.message } : { id: data.id }
 }
 
-export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; somenteVer?: boolean; error?: string }> {
+export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; updatedAt?: string; somenteVer?: boolean; error?: string }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
@@ -101,16 +102,101 @@ export async function openCadDrawing(id: string): Promise<{ name?: string; fileN
   if (!posso && !(await ehAdmin(userId))) return { error: 'Desenho não encontrado' }
   const signed = await admin.storage.from(BUCKET).createSignedUrl(data.storage_path, 600)
   if (signed.error || !signed.data) return { error: signed.error?.message ?? 'Arquivo não encontrado' }
-  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state, somenteVer: !posso }
+  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state, updatedAt: data.updated_at, somenteVer: !posso }
 }
 
-export async function saveCadDrawingState(id: string, state: SavedState): Promise<{ error?: string }> {
+type Admin = ReturnType<typeof createAdminClient>
+const JUNTA_MS = 5 * 60_000, GUARDAR = 150
+
+/**
+ * Guarda a versão: salvamentos seguidos da mesma pessoa (até 5 min) viram uma só.
+ * `antes` é o que havia no desenho: vira a primeira versão de um desenho sem histórico.
+ */
+async function guardarVersao(admin: Admin, id: string, userId: string, antes: SavedState | null, state: SavedState, fixa?: string) {
+  const { data, error } = await admin.from('cad_drawing_versions').select('id, user_id, fixed, created_at, state').eq('drawing_id', id).order('created_at', { ascending: false }).limit(2)
+  if (error) return // sem a tabela ou sem conexão: o desenho em si já foi salvo
+  let [ultima, anterior] = data ?? []
+  if (!ultima && antes) {
+    const r = await admin.from('cad_drawing_versions').insert({ drawing_id: id, user_id: null, state: antes, summary: 'Como estava antes do histórico', fixed: true, created_at: new Date(Date.now() - 1000).toISOString() }).select('id, user_id, fixed, created_at, state').single()
+    if (r.data) ultima = r.data
+  }
+  if (ultima && igual(ultima.state, state) && !fixa) return
+  const junta = !fixa && ultima && !ultima.fixed && ultima.user_id === userId && Date.now() - Date.parse(ultima.created_at) < JUNTA_MS
+  if (junta) {
+    await admin.from('cad_drawing_versions').update({ state, summary: resumoMudancas(anterior?.state, state), updated_at: new Date().toISOString() }).eq('id', ultima.id)
+    return
+  }
+  await admin.from('cad_drawing_versions').insert({ drawing_id: id, user_id: userId, state, summary: fixa ?? resumoMudancas(ultima?.state, state), fixed: !!fixa })
+  const velhas = await admin.from('cad_drawing_versions').select('id').eq('drawing_id', id).order('created_at', { ascending: false }).range(GUARDAR, GUARDAR + 50)
+  if (velhas.data?.length) await admin.from('cad_drawing_versions').delete().in('id', velhas.data.map(v => v.id))
+}
+
+/**
+ * Salva só se ninguém salvou desde `esperado`. Se salvou, devolve o que está lá
+ * (conflito) pra tela juntar as duas coisas e tentar de novo.
+ */
+export async function saveCadDrawingState(id: string, state: SavedState, esperado?: string): Promise<{ error?: string; updatedAt?: string; conflito?: { state: SavedState; updatedAt: string } }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
-  const { data, error } = await createAdminClient().from('cad_drawings')
-    .update({ state, updated_at: new Date().toISOString() }).eq('id', id).or(meuOuComigo(userId)).select('id')
+  const admin = createAdminClient()
+  const atual = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).or(meuOuComigo(userId)).single()
+  if (atual.error || !atual.data) return { error: 'Desenho não encontrado' }
+  const conflito = (d: { state: SavedState | null; updated_at: string }) => ({ conflito: { state: d.state!, updatedAt: d.updated_at } })
+  if (esperado && atual.data.state && atual.data.updated_at !== esperado) return conflito(atual.data)
+  let q = admin.from('cad_drawings').update({ state, updated_at: new Date().toISOString() }).eq('id', id).or(meuOuComigo(userId))
+  if (esperado) q = q.eq('updated_at', atual.data.updated_at)
+  const { data, error } = await q.select('updated_at')
   if (error) return { error: error.message }
-  return data?.length ? {} : { error: 'Desenho não encontrado' }
+  if (!data?.length) { // alguém salvou entre a leitura e a gravação
+    const de = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).single()
+    return de.data ? conflito(de.data) : { error: 'Desenho não encontrado' }
+  }
+  await guardarVersao(admin, id, userId, atual.data.state, state)
+  return { updatedAt: data[0].updated_at }
+}
+
+/** O que está salvo agora, se mudou desde `desde`. */
+export async function getCadState(id: string, desde?: string): Promise<{ state?: SavedState; updatedAt?: string; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  const m = await admin.from('cad_drawings').select('updated_at').eq('id', id).or(meuOuComigo(userId)).single()
+  if (!m.data) return { error: 'Desenho não encontrado' }
+  if (m.data.updated_at === desde) return {}
+  const d = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).single()
+  return d.data?.state ? { state: d.data.state, updatedAt: d.data.updated_at } : {}
+}
+
+export interface CadVersao { id: string; quem: string; quando: string; resumo: string }
+
+export async function listCadVersions(id: string): Promise<{ rows?: CadVersao[]; error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  const d = await admin.from('cad_drawings').select('id').eq('id', id).or(meuOuComigo(userId)).single()
+  if (!d.data) return { error: 'Só quem pode editar o desenho vê o histórico' }
+  const { data, error } = await admin.from('cad_drawing_versions').select('id, user_id, summary, updated_at, created_at').eq('drawing_id', id).order('created_at', { ascending: false }).limit(GUARDAR)
+  if (error) return { error: /cad_drawing_versions/.test(error.message) ? 'O histórico ainda não foi ativado no banco de dados.' : error.message }
+  const ids = Array.from(new Set((data ?? []).map(v => v.user_id).filter(Boolean))) as string[]
+  const nomes = new Map<string, string>()
+  if (ids.length) { const u = await admin.from('users').select('id, name').in('id', ids); (u.data ?? []).forEach(x => nomes.set(x.id, x.name)) }
+  return { rows: (data ?? []).map(v => ({ id: v.id, quem: v.user_id ? nomes.get(v.user_id) ?? 'alguém' : '—', quando: v.updated_at, resumo: v.summary })) }
+}
+
+/** Volta o desenho pra uma versão. A volta também entra no histórico, então dá pra desfazer. */
+export async function restoreCadVersion(id: string, versao: string): Promise<{ error?: string }> {
+  const userId = await requireUserId()
+  if (!userId) return { error: 'Não autenticado' }
+  const admin = createAdminClient()
+  const atual = await admin.from('cad_drawings').select('state').eq('id', id).or(meuOuComigo(userId)).single()
+  if (!atual.data) return { error: 'Desenho não encontrado' }
+  const v = await admin.from('cad_drawing_versions').select('state, updated_at').eq('id', versao).eq('drawing_id', id).single()
+  if (!v.data) return { error: 'Versão não encontrada' }
+  const { error } = await admin.from('cad_drawings').update({ state: v.data.state, updated_at: new Date().toISOString() }).eq('id', id)
+  if (error) return { error: error.message }
+  const quando = new Date(v.data.updated_at).toLocaleString('pt-BR', { timeZone: 'America/Maceio', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  await guardarVersao(admin, id, userId, atual.data.state, v.data.state, `Voltou para a versão de ${quando}`)
+  return {}
 }
 
 /** Cópia independente (arquivo e alterações), pra versões ou pra separar plantas. */
