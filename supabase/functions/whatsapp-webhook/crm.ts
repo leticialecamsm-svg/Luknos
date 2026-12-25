@@ -597,8 +597,9 @@ export async function handleCrmMessage(
   }
 
   // primeira mensagem vinda de anúncio: começa o atendimento automático (se estiver ligado)
-  if (ad) {
-    await runBackground(invokeFunction('crm-autoflow', { action: 'start', conversation_id: conversation.id, instance_id: crmInstance.id }))
+  // (a frase "vim pelo anúncio" também aciona, mas só para os números do modo de teste)
+  if (ad || (!fromMe && !isGroup && body && /vim pelo an[uú]ncio/i.test(body))) {
+    await runBackground(invokeFunction('crm-autoflow', { action: 'start', conversation_id: conversation.id, instance_id: crmInstance.id, has_ad: !!ad }))
   }
 
   if (messageType === 'document' || messageType === 'image' || messageType === 'audio' || messageType === 'video') {

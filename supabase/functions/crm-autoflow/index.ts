@@ -41,6 +41,7 @@ async function onStart(db: SupabaseClient, b: Any) {
   const only: string[] = Array.isArray(s.config.only_numbers) ? s.config.only_numbers : []
   const tail = (n: string) => n.replace(/\D/g, '').slice(-8)
   if (only.length && !only.some((n) => tail(n) === tail(ctx.number))) return { skipped: 'test_mode_other_number' }
+  if (!b.has_ad && !only.length) return { skipped: 'not_from_ad' }
   const { data: session, error } = await db.from('crm_autoflow_sessions')
     .insert({ conversation_id: b.conversation_id, instance_id: b.instance_id, step: 'region' }).select('id').single()
   if (error) return { skipped: error.code === '23505' ? 'already_started' : error.message }
