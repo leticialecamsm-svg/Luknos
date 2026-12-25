@@ -3,15 +3,18 @@
 // IES nem fluxo próprios; o que for digitado/enviado na especificação manda.
 
 import type { Luz } from './cad-luz'
-import { IES_VIGO_2W, IES_VIGO_4W, IES_PAINEL_24W, IES_DICROICA, IES_REFLETOR } from './cad-ies-fabricantes'
+import { IES_VIGO_2W, IES_VIGO_4W, IES_VIGO_6W, IES_VIGO_10W, IES_VIGO_20W, IES_PAINEL_24W, IES_DICROICA, IES_REFLETOR } from './cad-ies-fabricantes'
 
 interface Regra { teste: (nome: string) => boolean; luz: Luz }
 const L = (ies: Luz['ies']): Luz => ({ qtd: 1, pd: 2.7, ies })
 
 // A ordem importa: a primeira regra que casar vale.
 const REGRAS: Regra[] = [
-  { teste: n => /vigo/i.test(n) && /(2\s*focos|4\s*w)/i.test(n), luz: L(IES_VIGO_4W) },
-  { teste: n => /vigo/i.test(n) && /(1\s*foco|2\s*w)/i.test(n), luz: L(IES_VIGO_2W) },
+  { teste: n => /vigo/i.test(n) && /(\b10\s*focos|\b20\s*w)/i.test(n), luz: L(IES_VIGO_20W) },
+  { teste: n => /vigo/i.test(n) && /(\b5\s*focos|\b10\s*w)/i.test(n), luz: L(IES_VIGO_10W) },
+  { teste: n => /vigo/i.test(n) && /(\b3\s*focos|\b6\s*w)/i.test(n), luz: L(IES_VIGO_6W) },
+  { teste: n => /vigo/i.test(n) && /(\b2\s*focos|\b4\s*w)/i.test(n), luz: L(IES_VIGO_4W) },
+  { teste: n => /vigo/i.test(n) && /(\b1\s*foco|\b2\s*w)/i.test(n), luz: L(IES_VIGO_2W) },
   { teste: n => /painel/i.test(n) && /24\s*w/i.test(n), luz: L(IES_PAINEL_24W) },
   { teste: n => /dicr[oó]i/i.test(n), luz: L(IES_DICROICA) },
   { teste: n => /refletor/i.test(n), luz: L(IES_REFLETOR) },

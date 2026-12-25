@@ -10,6 +10,12 @@ describe('IES padrão dos blocos', () => {
     expect(luzPadrao('Dicroica simples')?.ies?.nome).toMatch(/MR16/)
     expect(luzPadrao('Pendente')).toBeUndefined()
   })
+  it('linha Vigo Embutir: cada potência com o seu IES', () => {
+    for (const [f, w] of [[1, 2], [2, 4], [3, 6], [5, 10], [10, 20]]) {
+      expect(luzPadrao(`Vigo Embutir ${w}W`)?.ies?.nome).toBe(`Pix Vigo Embutir ${w}W`)
+      expect(luzPadrao(`Vigo ${f} focos`)?.ies?.nome).toBe(`Pix Vigo Embutir ${w}W`)
+    }
+  })
   it('o que foi digitado na especificação manda', () => {
     const meu = { qtd: 1, pd: 2.7, fluxo: 300, angulo: 30 }
     expect(luzDoItem(meu, 'Vigo 1 foco')).toBe(meu)
