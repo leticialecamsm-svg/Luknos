@@ -35,13 +35,17 @@ async function loadSettings(db: SupabaseClient) {
 async function onStart(db: SupabaseClient, b: Any) {
   const s = await loadSettings(db)
   if (!s?.enabled || !s.instance_id || s.instance_id !== b.instance_id) return { skipped: 'off_or_other_instance' }
+  const ctx = await loadCtx(db, b.conversation_id, b.instance_id)
+  if (!ctx) return { skipped: 'no_conversation' }
+  // modo de teste: com números listados em config.only_numbers, só eles recebem o atendimento
+  const only: string[] = Array.isArray(s.config.only_numbers) ? s.config.only_numbers : []
+  const tail = (n: string) => n.replace(/\D/g, '').slice(-8)
+  if (only.length && !only.some((n) => tail(n) === tail(ctx.number))) return { skipped: 'test_mode_other_number' }
   const { data: session, error } = await db.from('crm_autoflow_sessions')
     .insert({ conversation_id: b.conversation_id, instance_id: b.instance_id, step: 'region' }).select('id').single()
   if (error) return { skipped: error.code === '23505' ? 'already_started' : error.message }
-  const ctx = await loadCtx(db, b.conversation_id, b.instance_id)
-  if (!ctx) return { skipped: 'no_conversation' }
   const pollId = await sendPoll(db, ctx, s.config.region.question, s.config.region.options, false)
-  await db.from('crm_autoflow_sessions').update({ current_poll_id: pollId, updated_at: new Date().toISOString() }).eq('id', session.id)
+  await savePoll(db, session.id, 'region', pollId)
   return { started: true }
 }
 
@@ -51,24 +55,35 @@ async function onVote(db: SupabaseClient, b: Any) {
   const s = await loadSettings(db)
   if (!s?.enabled) return { skipped: 'off' }
   const { data: sess } = await db.from('crm_autoflow_sessions').select('*').eq('conversation_id', b.conversation_id).maybeSingle()
-  if (!sess || sess.current_poll_id !== b.poll_id) return { skipped: 'no_session_or_old_poll' }
+  if (!sess) return { skipped: 'no_session' }
   const cfg = s.config
   const now = new Date().toISOString()
   const answers: Any = { ...(sess.answers ?? {}) }
+  const polls: Record<string, string> = { ...(answers._polls ?? {}) }
 
-  // última etapa já respondida: só atualiza a escolha (a pessoa pode marcar mais opções depois)
-  if (sess.step === 'done') {
-    answers.files = selected
-    await db.from('crm_autoflow_sessions').update({ answers, updated_at: now }).eq('id', sess.id)
-    return { updated: 'files' }
+  // de qual etapa é a enquete votada (as antigas continuam valendo para atualizar a ficha)
+  const pollStep = Object.keys(polls).find((k) => polls[k] === b.poll_id)
+    ?? (sess.current_poll_id === b.poll_id ? (sess.step === 'done' ? 'files' : sess.step) : null)
+  if (!pollStep) return { skipped: 'unknown_poll' }
+  const value = pollStep === 'files' ? selected : selected[0]
+
+  // etapa que já foi respondida (a pessoa mudou o voto): só atualiza a ficha, sem reenviar nada
+  if (sess.step === 'done' || pollStep !== sess.step) {
+    await db.from('crm_autoflow_sessions').update({ answers: { ...answers, [pollStep]: value }, updated_at: now }).eq('id', sess.id)
+    return { updated: pollStep }
   }
 
   const next: Record<string, string> = { region: 'type', type: 'files', files: 'done' }
-  answers[sess.step] = sess.step === 'files' ? selected : selected[0]
+  answers[sess.step] = value
   // "reserva" a etapa antes de enviar, para um voto repetido não mandar tudo em dobro
   const { data: claimed } = await db.from('crm_autoflow_sessions')
     .update({ step: next[sess.step], answers, updated_at: now }).eq('id', sess.id).eq('step', sess.step).select('id')
-  if (!claimed?.length) return { skipped: 'already_handled' }
+  if (!claimed?.length) {
+    // outro voto da mesma etapa chegou junto e já avançou: só guarda a escolha mais recente
+    const { data: cur } = await db.from('crm_autoflow_sessions').select('answers').eq('id', sess.id).single()
+    await db.from('crm_autoflow_sessions').update({ answers: { ...(cur?.answers ?? {}), [pollStep]: value }, updated_at: now }).eq('id', sess.id)
+    return { updated: pollStep }
+  }
 
   const ctx = await loadCtx(db, b.conversation_id, b.instance_id)
   if (!ctx) return { skipped: 'no_conversation' }
@@ -83,8 +98,16 @@ async function onVote(db: SupabaseClient, b: Any) {
     if (cfg.final) await sendText(db, ctx, cfg.final)
     pollId = sess.current_poll_id // segue valendo para atualizar o que a pessoa marcar depois
   }
-  await db.from('crm_autoflow_sessions').update({ current_poll_id: pollId }).eq('id', sess.id)
+  await savePoll(db, sess.id, next[sess.step] === 'done' ? null : next[sess.step], pollId)
   return { step: next[sess.step] }
+}
+
+// guarda o id da enquete da etapa (para reconhecer votos de enquetes antigas) e a enquete atual
+async function savePoll(db: SupabaseClient, sessionId: string, step: string | null, pollId: string | null) {
+  const { data: cur } = await db.from('crm_autoflow_sessions').select('answers').eq('id', sessionId).single()
+  const answers: Any = { ...(cur?.answers ?? {}) }
+  if (step && pollId) answers._polls = { ...(answers._polls ?? {}), [step]: pollId }
+  await db.from('crm_autoflow_sessions').update({ answers, current_poll_id: pollId }).eq('id', sessionId)
 }
 
 interface Ctx { instanceId: string; instanceName: string; conversationId: string; number: string }
