@@ -522,6 +522,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // itens trazidos de outro desenho que ainda não foram colocados neste
   // quantos itens tem a legenda de cada folha do PDF (o recorte e "sem fontes" mudam isso)
   const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.legendaCorte, plot.semMetragem]) // eslint-disable-line react-hooks/exhaustive-deps
+  // cores já usadas neste desenho (as mais usadas primeiro): aparecem em todo seletor de cor
+  const coresUsadas = useMemo(() => {
+    const n = new Map<string, number>()
+    const soma = (c?: string | null) => { if (c && /^#[0-9a-f]{6}$/i.test(c)) n.set(c.toLowerCase(), (n.get(c.toLowerCase()) ?? 0) + 1) }
+    for (const s of ed.shapes) { soma(s.stroke); soma(s.fill); soma(s.tapeColor); soma(s.spec?.color) }
+    for (const c of ed.cp) soma(c.spec?.color)
+    return Array.from(n.entries()).sort((a, b) => b[1] - a[1]).slice(0, 24).map(x => x[0])
+  }, [ed.shapes, ed.cp])
   const prontos = (ed.modelos ?? []).filter(m => !items.some(i => i.key === m.key))
   // janela "trazer itens de outro desenho"
   const [trazer, setTrazer] = useState<null | { origem?: string; carregando?: boolean; erro?: string; itens?: ItemModelo[]; marcados: string[] }>(null)
@@ -4472,6 +4480,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
   return (
     <div className="space-y-3">
+      <datalist id="cores-do-desenho">{coresUsadas.map(c => <option key={c} value={c} />)}</datalist>
       {!model && !drawing && (<div className="flex items-start gap-3"><div className="flex-1">
         <h1 className="text-2xl font-bold text-navy">Kotta</h1>
         <p className="text-sm text-navy-muted">Abre DWG ou DXF no navegador. O arquivo e as suas alterações ficam salvos na sua conta. Camadas, blocos, snap, cotas, e edição: selecionar, mover, copiar, girar, espelhar, apagar, desenhar linhas, retângulos e círculos.</p>
@@ -4752,7 +4761,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <input key={'cx' + t1.id + (t1.caixaW ?? 0)} defaultValue={t1.caixaW ? String(Math.round(t1.caixaW * u2m * 100) / 100).replace('.', ',') : ''} placeholder="auto" onBlur={e => { const v = num(e.target.value, NaN); trocar({ caixaW: v > 0 ? v / u2m : undefined }) }} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center bg-white" />m</label>
                     <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={!!t1.fill} onChange={e => trocar({ fill: e.target.checked ? balaoCor : null })} />Balão</label>
                     {!!t1.fill && <>
-                      <input type="color" value={t1.fill} onChange={e => { setBalaoCor(e.target.value); trocar({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" />
+                      <input type="color" list="cores-do-desenho" value={t1.fill} onChange={e => { setBalaoCor(e.target.value); trocar({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" />
                       <label className="flex items-center gap-1" title="Quanto o fundo do balão deixa ver o que está atrás">Opac.<input type="range" min={10} max={100} step={5} value={Math.round((t1.opac ?? 0.35) * 100)} onChange={e => trocar({ opac: Number(e.target.value) / 100 })} className="w-16" /></label>
                       <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={!!t1.borda} onChange={e => trocar({ borda: e.target.checked })} />Borda</label>
                     </>}
@@ -4793,14 +4802,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 )
               })()}
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">Contorno
-                <input type="color" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+                <input type="color" list="cores-do-desenho" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Traço das linhas: contínuo, tracejado ou pontilhado (projeção)">Traço
                 <select value={(selShapes.length ? selShapes[0].estilo : estiloLinha) ?? ''} onChange={e => { const v = (e.target.value || undefined) as Shape['estilo']; setEstiloLinha(v); setShapeStyle({ estilo: v }) }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white">
                   <option value="">Contínuo</option><option value="tracejada">Tracejado</option><option value="pontilhada">Pontilhado</option>
                 </select></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
                 <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
-                <input type="color" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+                <input type="color" list="cores-do-desenho" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Madeira: veios discretos, pra marcenaria (mesa, bancada)">Padrão
                 <select value={(selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
                   const v = (e.target.value || undefined) as Shape['padrao']; setPadraoFill(v)
@@ -4913,7 +4922,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <label className="block text-[11px] text-gray-500">Nome
                       <input autoFocus list="cad-ambientes" value={roomModal.name} onChange={e => setRoomModal({ ...roomModal, name: e.target.value })} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setRoomModal(null) }} placeholder="ex. Sala de estar" className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" />
                       <datalist id="cad-ambientes">{['Sala de estar', 'Sala de jantar', 'Cozinha', 'Área gourmet', 'Suíte master', 'Suíte', 'Quarto', 'Closet', 'BWC', 'Lavabo', 'Circulação', 'Varanda', 'Área de serviço', 'Garagem', 'Escritório', 'Fachada', 'Jardim', 'Deck', 'Escada', 'Hall'].map(n => <option key={n} value={n} />)}</datalist></label>
-                    <label className="flex items-center gap-1.5 text-[11px] text-gray-500">Cor na tela <input type="color" value={roomModal.color} onChange={e => setRoomModal({ ...roomModal, color: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>
+                    <label className="flex items-center gap-1.5 text-[11px] text-gray-500">Cor na tela <input type="color" list="cores-do-desenho" value={roomModal.color} onChange={e => setRoomModal({ ...roomModal, color: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>
                     <div className="flex gap-2">
                       <button type="submit" className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2">Salvar</button>
                       <button type="button" onClick={() => setRoomModal(null)} className="text-xs text-gray-500 px-3">Cancelar</button>
@@ -5000,9 +5009,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'perfil' && (<>
                     <label className="flex items-center gap-1">Espessura <input value={perfilCm} onChange={e => setPerfilCm(e.target.value)} className="w-11 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> cm</label>
                     <label className="flex items-center gap-1">Comprimento <input value={perfilM} onChange={e => setPerfilM(e.target.value)} placeholder="livre" className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> m</label>
-                    <label className="flex items-center gap-1">Perfil <input type="color" value={perfilCor} onChange={e => setPerfilCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
+                    <label className="flex items-center gap-1">Perfil <input type="color" list="cores-do-desenho" value={perfilCor} onChange={e => setPerfilCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
                   </>)}
-                  <label className="flex items-center gap-1">Fita <input type="color" value={fitaCor} onChange={e => setFitaCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
+                  <label className="flex items-center gap-1">Fita <input type="color" list="cores-do-desenho" value={fitaCor} onChange={e => setFitaCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
                   <label className="flex items-center gap-1 cursor-pointer" title="Perfil ou fita descendo na parede: um clique marca o ponto"><input type="checkbox" checked={descida} onChange={e => { setDescida(e.target.checked); setDraft([]) }} />Vertical</label>
                   {descida && <label className="flex items-center gap-1">Altura <input value={alturaDesc} onChange={e => setAlturaDesc(e.target.value)} onKeyDown={e => e.stopPropagation()} className="w-12 text-xs border border-brand-400 rounded px-1 py-0.5 text-center" /> m</label>}
                   <button type="button" onClick={() => { setSeguir(v => !v); setDescida(false); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', seguir ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Seguir curva</button>
@@ -5025,8 +5034,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         <input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" />
                         <span className="text-[10px] text-gray-400">{tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho.' : 'Alterar vale pra legenda e pra fonte; o desenho não muda.'}</span></label>}
                       <div className="flex gap-4 text-[11px] text-gray-500">
-                        <label className="flex items-center gap-1.5">{tape.kind === 'perfil' ? 'Cor do perfil' : 'Cor da fita'} <input type="color" value={fonteModal.spec.color || '#e5e7eb'} onChange={e => setFonteModal({ ...fonteModal, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
-                        {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Cor da fita <input type="color" value={fonteModal.tapeColor} onChange={e => setFonteModal({ ...fonteModal, tapeColor: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>}
+                        <label className="flex items-center gap-1.5">{tape.kind === 'perfil' ? 'Cor do perfil' : 'Cor da fita'} <input type="color" list="cores-do-desenho" value={fonteModal.spec.color || '#e5e7eb'} onChange={e => setFonteModal({ ...fonteModal, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
+                        {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Cor da fita <input type="color" list="cores-do-desenho" value={fonteModal.tapeColor} onChange={e => setFonteModal({ ...fonteModal, tapeColor: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>}
                       </div>
                       <div className="flex gap-2">
                         <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
@@ -5089,7 +5098,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         </div>
                       )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
-                        <label className="flex items-center gap-1.5">Cor no desenho <input type="color" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
+                        <label className="flex items-center gap-1.5">Cor no desenho <input type="color" list="cores-do-desenho" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
                         {specModal.showPower && <label className="flex items-center gap-1"><input type="checkbox" checked={!specModal.form.color} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.checked ? '' : '#ff69b4' } })} /> cores originais do bloco</label>}
                       </div>
                       </div>
@@ -5300,8 +5309,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {campo(tapeSel.vertical ? 'Altura (descida)' : grupo.length > 1 ? 'Este trecho' : 'Metragem', tapeMeters(tapeSel, model.unitToMeters).toFixed(2), v => patchShape(tapeSel.id, x => (x.pts.length === 4 && !x.vertical ? { ...setLength(x, v / model.unitToMeters), metros: undefined } : { ...x, metros: v })), 'm', 'len')}
                   {tapeSel.kind === 'perfil' && campo('Espessura', ((tapeSel.w ?? 0) * model.unitToMeters * 100).toFixed(1), v => patchShape(tapeSel.id, x => ({ ...x, w: v / 100 / model.unitToMeters })), 'cm', 'esp')}
                   <div className="flex items-center gap-3 text-xs text-gray-600">
-                    {tapeSel.kind === 'perfil' && <label className="flex items-center gap-1">Cor do perfil <input type="color" value={tapeSel.stroke} onChange={e => patchShape(tapeSel.id, x => ({ ...x, stroke: e.target.value }))} className="w-6 h-6 p-0 border-0" /></label>}
-                    <label className="flex items-center gap-1">Cor da fita <input type="color" value={tapeSel.kind === 'perfil' ? tapeSel.tapeColor ?? '#f43f5e' : tapeSel.stroke} onChange={e => patchShape(tapeSel.id, x => (x.kind === 'perfil' ? { ...x, tapeColor: e.target.value } : { ...x, stroke: e.target.value }))} className="w-6 h-6 p-0 border-0" /></label>
+                    {tapeSel.kind === 'perfil' && <label className="flex items-center gap-1">Cor do perfil <input type="color" list="cores-do-desenho" value={tapeSel.stroke} onChange={e => patchShape(tapeSel.id, x => ({ ...x, stroke: e.target.value }))} className="w-6 h-6 p-0 border-0" /></label>}
+                    <label className="flex items-center gap-1">Cor da fita <input type="color" list="cores-do-desenho" value={tapeSel.kind === 'perfil' ? tapeSel.tapeColor ?? '#f43f5e' : tapeSel.stroke} onChange={e => patchShape(tapeSel.id, x => (x.kind === 'perfil' ? { ...x, tapeColor: e.target.value } : { ...x, stroke: e.target.value }))} className="w-6 h-6 p-0 border-0" /></label>
                   </div>
                   <p className="text-xs text-gray-600">{tapeSel.wm ? `${String(tapeSel.wm).replace('.', ',')} W/m · ${tapeSel.volt ?? 12} V` : 'Potência da fita não informada'}{fontes.length > 0 && ` · fonte: ${fontes.length > 1 ? `${fontes.length} × ` : ''}${fontes[0].watts} W`}</p>
                   {r && fontes.length > 0 && instalada < r.minimaW && <p className="text-[11px] text-red-600 bg-red-50 rounded px-2 py-1">A fonte ficou pequena: precisa de {r.minimaW.toLocaleString('pt-BR')} W. Recalcule.</p>}
