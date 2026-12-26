@@ -29,12 +29,12 @@ const ret = (add: (a: Pt, b: Pt) => void, x0: number, y0: number, x1: number, y1
 const circ = (add: (a: Pt, b: Pt) => void, cx: number, cy: number, r: number) => linha(add, arco(cx, cy, r, 0, 360, 40))
 
 /* ── Móveis de medida livre (valores em centímetros) ───────────────────────── */
-export interface CampoMovel { key: 'w' | 'd' | 'n'; rotulo: string; padrao: number }
+export interface CampoMovel { key: 'w' | 'd' | 'n' | 'p'; rotulo: string; padrao: number }
 export interface TipoMovel {
   id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia'
   campos: CampoMovel[]
   /** w e d em metros; n = lugares ou cubas */
-  desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number) => void
+  desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number, p: number) => void
 }
 
 const medidas = (w: number, d: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Profundidade (cm)', padrao: d }]
@@ -43,6 +43,10 @@ const retangulo2 = (add: (a: Pt, b: Pt) => void, w: number, d: number) => {
   const m = Math.min(0.04, w / 8, d / 8)
   ret(add, -w / 2, -d / 2, w / 2, d / 2); ret(add, -w / 2 + m, -d / 2 + m, w / 2 - m, d / 2 - m)
 }
+
+const cubaNaPosicao: CampoMovel = { key: 'p', rotulo: 'Cuba pra direita (cm, negativo = esquerda)', padrao: 0 }
+/** Quanto as cubas podem andar sem sair do tampo. `ocupado` = largura do conjunto de cubas. */
+const andar = (p: number, w: number, ocupado: number) => { const max = Math.max(0, (w - ocupado) / 2 - 0.03); return Math.max(-max, Math.min(max, p)) }
 
 export const TIPOS_MOVEL: TipoMovel[] = [
   { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', campos: medidas(160, 90), desenho: retangulo2 },
@@ -64,25 +68,26 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (let i = 1; i < portas; i++) { const x = -w / 2 + (w * i) / portas; linha(add, [[x, -d / 2], [x, d / 2]]) }
   } },
   // bancada: tampo encostado na parede (em cima), cubas ovais com torneira
-  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }], desenho: (add, w, d, n) => {
+  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], desenho: (add, w, d, n, p) => {
     ret(add, -w / 2, -d / 2, w / 2, d / 2)
     const rx = Math.min(0.23, (w / n) * 0.36), ry = Math.min(0.17, d * 0.32)
+    const dx = andar(p, w, (w * (n - 1)) / n + 2 * rx)
     for (let i = 0; i < n; i++) {
-      const x = -w / 2 + (w * (i + 0.5)) / n, y = -d * 0.07
+      const x = dx - w / 2 + (w * (i + 0.5)) / n, y = -d * 0.07
       for (const k of [1, 0.82]) linha(add, arco(0, 0, 1, 0, 360, 32).map(([px, py]) => [x + px * rx * k, y + py * ry * k] as Pt))
       circ(add, x, y + ry + 0.05, 0.018); linha(add, [[x, y + ry + 0.035], [x, y + ry * 0.55]])
     }
   } },
   // pia: tampo encostado na parede (em cima), cubas retangulares com ralo e torneira
-  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }], desenho: (add, w, d, n) => {
+  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], desenho: (add, w, d, n, p) => {
     ret(add, -w / 2, -d / 2, w / 2, d / 2)
-    const lc = Math.min(0.5, (w * 0.8) / n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08
+    const lc = Math.min(0.5, (w * 0.8) / n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08, dx = andar(p, w, n * lc + (n - 1) * 0.04)
     for (let i = 0; i < n; i++) {
-      const x = (i - (n - 1) / 2) * (lc + 0.04)
+      const x = dx + (i - (n - 1) / 2) * (lc + 0.04)
       retArredondado(add, x - lc / 2, y - pc / 2, x + lc / 2, y + pc / 2, Math.min(0.06, lc / 4, pc / 4)); circ(add, x, y, 0.025)
     }
     const yt = Math.min(d / 2 - 0.035, y + pc / 2 + 0.05) // torneira: base atrás da cuba e bica por cima dela
-    circ(add, 0, yt, 0.025); ret(add, -0.012, yt - 0.16, 0.012, yt - 0.025)
+    circ(add, dx, yt, 0.025); ret(add, dx - 0.012, yt - 0.16, dx + 0.012, yt - 0.025)
   } },
   // geladeira vista de cima: corpo, porta na frente e o puxador
   { id: 'geladeira', rotulo: 'Geladeira', cat: 'Cozinha', campos: medidas(70, 72), desenho: (add, w, d) => {
@@ -108,20 +113,20 @@ export const TIPOS_MOVEL: TipoMovel[] = [
   } },
 ]
 
-export type ValoresMovel = { w: number; d?: number; n?: number }
-const limite = (c: CampoMovel, v: number | undefined) => c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
+export type ValoresMovel = { w: number; d?: number; n?: number; p?: number }
+const limite = (c: CampoMovel, v: number | undefined) => c.key === 'p' ? Math.max(-400, Math.min(400, Math.round(v || 0))) : c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
 export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(t.campos.map(c => [c.key, c.padrao])) as ValoresMovel
 
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
   if (t.id === 'redonda') return `${t.rotulo} Ø ${v.w}`
   const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
-  return `${t.rotulo} ${v.w} × ${v.d}${extra}`
+  return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}`
 }
 
 export function blocoMovel(t: TipoMovel, valores: ValoresMovel): LibBlock {
   const v = Object.fromEntries(t.campos.map(c => [c.key, limite(c, valores[c.key])])) as ValoresMovel
-  return bloco(nomeMovel(t, v), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1))
+  return bloco(nomeMovel(t, v), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1, (v.p ?? 0) / 100))
 }
 
 /** De volta do nome do bloco pro tipo e medidas (null = móvel de medida fixa). */
@@ -129,10 +134,10 @@ export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | n
   if (!ehMovel(nome)) return null
   // tanque colocado quando a medida era fixa
   if (nome === PREFIXO_MOVEL + 'Tanque') return { tipo: TIPOS_MOVEL.find(t => t.id === 'tanque')!, v: { w: 60, d: 50 } }
-  const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
+  const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?(?: · cuba (-?\d+))?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
   const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
   if (!m || !tipo) return null
-  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}) } }
+  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}), ...(tipo.campos.some(c => c.key === 'p') ? { p: Number(m[6] ?? 0) } : {}) } }
 }
 
 /* ── Móveis de medida fixa ─────────────────────────────────────────────────── */

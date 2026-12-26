@@ -55,3 +55,12 @@ describe('preencher móvel', () => {
     expect(contornosDoBloco(b.name, b.segs)).toHaveLength(1)
   })
 })
+
+describe('posição da cuba', () => {
+  const pia = TIPOS_MOVEL.find(t => t.id === 'pia')!
+  const meio = (p: number) => { const b = blocoMovel(pia, { ...valoresPadrao(pia), p }), c = contornosDoBloco(b.name, b.segs)[1]; const xs = c.filter((_, i) => i % 2 === 0); return (Math.min(...xs) + Math.max(...xs)) / 2 }
+  it('anda pros dois lados, sem sair do tampo, e volta do nome', () => {
+    expect(meio(40)).toBeCloseTo(0.4); expect(meio(-30)).toBeCloseTo(-0.3); expect(meio(300)).toBeLessThan(0.65)
+    expect(lerMovel(blocoMovel(pia, { ...valoresPadrao(pia), p: -30 }).name)!.v.p).toBe(-30)
+  })
+})
