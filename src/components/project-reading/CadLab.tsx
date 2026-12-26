@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import { Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine } from 'lucide-react'
+import { PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -4855,6 +4855,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="texto" icon={<TypeIcon className="w-3.5 h-3.5" />} label="Texto" k="T" />
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
+              <button onClick={abrirVista} title="Selecione os móveis na planta e clique aqui pra montar a vista de uma parede" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-600 text-brand-600"><PanelTop className="w-3.5 h-3.5" />Gerar vista</button>
               <button onClick={() => { void abrirApresentacao() }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
               <button onClick={() => { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
               {(() => {
@@ -4923,7 +4924,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <AB onClick={() => actPaste()} icon={<ClipboardPaste className="w-3.5 h-3.5" />} label="Colar" disabled={!clip.current} />
               <AB onClick={actDuplicate} icon={<CopyPlus className="w-3.5 h-3.5" />} label="Duplicar" disabled={!sel.length} />
               <AB onClick={actAgrupar} icon={<Group className="w-3.5 h-3.5" />} label="Agrupar (Cmd+G)" disabled={sel.length < 2} />
-              <button onClick={abrirVista} disabled={!sel.length} title="Gerar a vista (elevação) dos objetos selecionados" className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-navy-muted hover:bg-surface-secondary disabled:opacity-40">Vista</button>
               <AB onClick={actDesagrupar} icon={<Ungroup className="w-3.5 h-3.5" />} label="Desagrupar (Cmd+Shift+G)" disabled={!sel.some(k => grupoDaChave(ed, k) !== undefined)} />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <AB onClick={() => actRotate(90)} icon={<RotateCw className="w-3.5 h-3.5" />} label="Girar 90°" disabled={!sel.length} />
