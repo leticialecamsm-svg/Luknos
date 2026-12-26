@@ -10,6 +10,8 @@ export interface ItemPlanta {
   caixa: [number, number, number, number] // na planta: x0, y0, x1, y1
   /** pra onde a frente do bloco aponta na planta (vetor); sem isso vale a vista de frente */
   frente?: [number, number]
+  /** chaves na planta, pra mostrar qual é */
+  chaves?: string[]
 }
 export interface Medida { altura: number; piso: number } // metros
 

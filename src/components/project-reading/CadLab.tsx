@@ -374,6 +374,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [verCotasLuz, setVerCotasLuz] = useState(true) // esconde as cotas das luminárias só na tela
   const [cotaCurva, setCotaCurva] = useState(false) // ferramenta de cota: clicar numa curva
   const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
+  const vistaSel = useRef<string[]>([]) // a seleção de quando abriu (a janela muda a seleção pra mostrar cada item)
   const [vistaDe, setVistaDe] = useState<ItemPlanta[] | null>(null) // objetos escolhidos pra virar vista
   const [medirMovel, setMedirMovel] = useState<null | { tipo: TipoMovel; v?: ValoresMovel; trocar?: number[] }>(null) // quadrinho de medidas (novo ou já colocado)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
@@ -1821,7 +1822,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (!c || !o || o.kind !== 'LIB' || !b) continue
         const nome = o.name.startsWith(PREFIXO_MOVEL) ? o.name.slice(PREFIXO_MOVEL.length) : o.name
         const f = Math.hypot(c.xf[2], c.xf[3]) || 1
-        itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f] })
+        itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f], chaves: [k] })
       } else if (k[0] === 's') {
         const s = e0.shapes.find(x => x.id === id)
         if (!s || !['rect', 'circle', 'area', 'line'].includes(s.kind)) continue
@@ -1830,8 +1831,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     let n = 0
-    for (const keys of Array.from(grupos.values())) { const b = unionBox(e0, keys); if (b && b[2] > b[0] && b[3] > b[1]) itens.push({ nome: `Desenho ${++n} (${((b[2] - b[0]) * m.unitToMeters).toFixed(2).replace('.', ',')} × ${((b[3] - b[1]) * m.unitToMeters).toFixed(2).replace('.', ',')} m)`, tipo: 'desenho', caixa: b }) }
+    for (const keys of Array.from(grupos.values())) {
+      const b = unionBox(e0, keys); if (!b || !(b[2] > b[0]) || !(b[3] > b[1])) continue
+      const formas = e0.shapes.filter(x => keys.includes('s' + x.id))
+      // o acabamento ajuda a reconhecer; clicando no nome a forma acende na planta
+      const padrao = formas.map(x => x.padrao ?? e0.shapes.find(a => a.kind === 'area' && a.fonte?.includes(x.id))?.padrao).find(Boolean)
+      const oQue = padrao === 'madeira' ? 'Madeira' : padrao === 'marmore' ? 'Mármore' : padrao ? 'Cerâmica' : formas.every(x => x.kind === 'circle') ? 'Círculo' : formas.every(x => x.kind === 'line') ? 'Linhas' : 'Forma'
+      itens.push({ nome: `${oQue} ${++n} (${((b[2] - b[0]) * m.unitToMeters).toFixed(2).replace('.', ',')} × ${((b[3] - b[1]) * m.unitToMeters).toFixed(2).replace('.', ',')} m)`, tipo: 'desenho', caixa: b, chaves: keys })
+    }
     if (!itens.length) { setAviso('Selecione na planta os móveis que vão aparecer na vista.'); return }
+    vistaSel.current = selRef.current
     setVistaDe(itens)
   }
   /** Desenha a vista à direita de tudo, com cada objeto agrupado. */
@@ -1840,7 +1849,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const u = 1 / m.unitToMeters
     const tracos = montarVista(vistaDe, medidas.map(x => ({ altura: x.altura * u, piso: x.piso * u })), olhando, peDireito * u, stroke)
     const tudo = unionBox(e0, [...e0.shapes.map(s => 's' + s.id), ...e0.cp.map(c => 'c' + c.id)])
-    const direita = Math.max(tudo?.[2] ?? 0, ...regioes.map(r => r.x1)), base = unionBox(e0, selRef.current)?.[1] ?? 0
+    const direita = Math.max(tudo?.[2] ?? 0, ...regioes.map(r => r.x1)), base = unionBox(e0, vistaSel.current)?.[1] ?? 0
     const x0 = direita + 1 * u
     let prox = e0.next
     const grupos = new Map<number, number>()
@@ -4761,7 +4770,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </div>
       )}
 
-      {vistaDe && model && <CadElevacaoModal itens={vistaDe} unitToMeters={model.unitToMeters} onOk={criarVista} onCancel={() => setVistaDe(null)} />}
+      {vistaDe && model && <CadElevacaoModal itens={vistaDe} unitToMeters={model.unitToMeters} onVer={setSel} onOk={criarVista} onCancel={() => { setSel(vistaSel.current); setVistaDe(null) }} />}
       {medirMovel && <CadMovelModal tipo={medirMovel.tipo} inicial={medirMovel.v} confirmar={medirMovel.trocar ? 'Aplicar' : 'Colocar na planta'} onCancel={() => setMedirMovel(null)}
         onOk={v => { const b = blocoMovel(medirMovel.tipo, v); if (medirMovel.trocar) trocarMovel(medirMovel.trocar, b); else colocarMovel(b); setMedirMovel(null) }} />}
       {nomePasta && <CadNomeArquivo sugestao={nomePasta.sugestao} onOk={n => nomePasta.ok(n)} onCancel={() => nomePasta.ok(null)} />}
