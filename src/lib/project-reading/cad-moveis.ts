@@ -31,7 +31,7 @@ const circ = (add: (a: Pt, b: Pt) => void, cx: number, cy: number, r: number) =>
 /* ── Móveis de medida livre (valores em centímetros) ───────────────────────── */
 export interface CampoMovel { key: 'w' | 'd' | 'n'; rotulo: string; padrao: number }
 export interface TipoMovel {
-  id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar'
+  id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia'
   campos: CampoMovel[]
   /** w e d em metros; n = lugares ou cubas */
   desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number) => void
@@ -73,6 +73,24 @@ export const TIPOS_MOVEL: TipoMovel[] = [
       circ(add, x, y + ry + 0.05, 0.018); linha(add, [[x, y + ry + 0.035], [x, y + ry * 0.55]])
     }
   } },
+  // pia: tampo encostado na parede (em cima), cubas retangulares com ralo e torneira
+  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }], desenho: (add, w, d, n) => {
+    ret(add, -w / 2, -d / 2, w / 2, d / 2)
+    const lc = Math.min(0.5, (w * 0.8) / n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08
+    for (let i = 0; i < n; i++) {
+      const x = (i - (n - 1) / 2) * (lc + 0.04)
+      retArredondado(add, x - lc / 2, y - pc / 2, x + lc / 2, y + pc / 2, Math.min(0.06, lc / 4, pc / 4)); circ(add, x, y, 0.025)
+    }
+    const yt = Math.min(d / 2 - 0.035, y + pc / 2 + 0.05) // torneira: base atrás da cuba e bica por cima dela
+    circ(add, 0, yt, 0.025); ret(add, -0.012, yt - 0.16, 0.012, yt - 0.025)
+  } },
+  // geladeira vista de cima: corpo, porta na frente e o puxador
+  { id: 'geladeira', rotulo: 'Geladeira', cat: 'Cozinha', campos: medidas(70, 72), desenho: (add, w, d) => {
+    const porta = Math.min(0.07, d / 6)
+    ret(add, -w / 2, -d / 2 + porta, w / 2, d / 2); ret(add, -w / 2, -d / 2, w / 2, -d / 2 + porta)
+    ret(add, w / 2 - 0.09, -d / 2 - 0.025, w / 2 - 0.05, -d / 2)
+    linha(add, [[-w / 2, -d / 2 + porta], [w / 2, d / 2]])
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', campos: medidas(180, 40), desenho: (add, w, d) => { ret(add, -w / 2, -d / 2, w / 2, d / 2); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
@@ -87,7 +105,7 @@ export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
   if (t.id === 'redonda') return `${t.rotulo} Ø ${v.w}`
-  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
+  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
   return `${t.rotulo} ${v.w} × ${v.d}${extra}`
 }
 
@@ -117,11 +135,48 @@ const cama = (nome: string, larg: number, comp: number, travesseiros: number) =>
 /** Categoria de cada móvel fixo (pra agrupar no menu). */
 export const CATEGORIA_MOVEL: Record<string, string> = {
   'Cadeira de jantar': 'Assentos', 'Cadeira de escritório': 'Assentos', 'Cadeira padrão': 'Assentos', 'Poltrona': 'Assentos',
+  'Cooktop 2 bocas': 'Cozinha', 'Cooktop 4 bocas': 'Cozinha', 'Cooktop 6 bocas': 'Cozinha',
+  'Máquina de lavar (abre em cima)': 'Lavanderia', 'Lava e seca (abre na frente)': 'Lavanderia', 'Tanque': 'Lavanderia',
   'Cama de solteiro 88 × 188': 'Dormitório', 'Cama de casal 138 × 188': 'Dormitório', 'Cama queen 158 × 198': 'Dormitório', 'Cama king 193 × 203': 'Dormitório',
 }
 
+/** Cooktop: vidro, queimadores (anel e miolo) e os botões na frente. */
+const cooktop = (nome: string, larg: number, bocas: [number, number, number][]) => bloco(nome, add => {
+  const L = larg / 2, P = 0.26
+  retArredondado(add, -L, -P, L, P, 0.025)
+  for (const [x, y, r] of bocas) { circ(add, x, y, r); circ(add, x, y, r * 0.45) }
+  const n = bocas.length
+  for (let i = 0; i < n; i++) circ(add, (i - (n - 1) / 2) * 0.05, -P + 0.035, 0.015)
+})
+
 export function blocosMoveis(): LibBlock[] {
   return [
+    cooktop('Cooktop 2 bocas', 0.3, [[0, 0.13, 0.08], [0, -0.08, 0.065]]),
+    cooktop('Cooktop 4 bocas', 0.59, [[-0.15, 0.12, 0.085], [0.15, 0.12, 0.07], [-0.15, -0.09, 0.07], [0.15, -0.09, 0.085]]),
+    cooktop('Cooktop 6 bocas', 0.9, [[-0.3, 0.12, 0.075], [0, 0.12, 0.095], [0.3, 0.12, 0.075], [-0.3, -0.09, 0.075], [0, -0.09, 0.075], [0.3, -0.09, 0.075]]),
+    // tambor pra cima: tampa redonda grande e o painel atrás
+    bloco('Máquina de lavar (abre em cima)', add => {
+      retArredondado(add, -0.31, -0.33, 0.31, 0.33, 0.04)
+      linha(add, [[-0.31, 0.2], [0.31, 0.2]]); circ(add, 0.18, 0.265, 0.035); ret(add, -0.22, 0.24, 0.04, 0.29)
+      circ(add, 0, -0.065, 0.23); circ(add, 0, -0.065, 0.17)
+    }),
+    // tambor deitado: visto de cima ele é tracejado, e a porta redonda aparece saliente na frente
+    bloco('Lava e seca (abre na frente)', add => {
+      retArredondado(add, -0.3, -0.29, 0.3, 0.32, 0.03)
+      linha(add, [[-0.3, 0.2], [0.3, 0.2]]); circ(add, 0.17, 0.26, 0.035); ret(add, -0.23, 0.235, -0.03, 0.29)
+      for (let y = -0.25; y < 0.13; y += 0.075) for (const x of [-0.21, 0.21]) add([x, y], [x, y + 0.045])
+      for (let x = -0.21; x < 0.19; x += 0.075) for (const y of [-0.25, 0.15]) add([x, y], [x + 0.045, y])
+      const bojo = (rx: number, ry: number) => arco(0, 0, 1, 180, 360, 24).map(([x, y]) => [x * rx, -0.29 + y * ry] as Pt)
+      linha(add, bojo(0.2, 0.07)); linha(add, bojo(0.14, 0.04))
+    }),
+    // tanque: cuba com o esfregador inclinado na frente e a torneira atrás
+    bloco('Tanque', add => {
+      ret(add, -0.3, -0.25, 0.3, 0.25)
+      linha(add, [[-0.25, 0.14], [0.25, 0.14], [0.22, -0.21], [-0.22, -0.21]], true)
+      linha(add, [[-0.232, -0.07], [0.232, -0.07]])
+      for (const y of [-0.105, -0.14, -0.175]) linha(add, [[-0.19, y], [0.19, y]])
+      circ(add, 0, 0.04, 0.022); circ(add, 0, 0.195, 0.022); ret(add, -0.01, 0.09, 0.01, 0.175)
+    }),
     cama('Cama de solteiro 88 × 188', 0.88, 1.88, 1),
     cama('Cama de casal 138 × 188', 1.38, 1.88, 2),
     cama('Cama queen 158 × 198', 1.58, 1.98, 2),

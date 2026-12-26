@@ -28,7 +28,7 @@ export interface Shape {
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
   caixaW?: number /* texto/seta: largura da caixa (quebra em linhas); vazio = automática */; opac?: number /* texto/seta: opacidade do balão (fundo = fill) */; borda?: boolean /* texto/seta: contorno do balão */
   vertical?: boolean /* perfil/fita descendo na parede: na planta é um ponto; a altura fica em `metros` */
-  padrao?: 'madeira' /* preenchimento com veios de madeira (marcenaria); vazio = cor lisa */
+  padrao?: 'madeira' | 'marmore' /* veios de madeira (marcenaria) ou de mármore (bancada); vazio = cor lisa */
   fonte?: number[] /* área (parede): ids das linhas que a formam */
   anel?: number /* retângulo preenchido só até o retângulo de dentro (id): parede entre os dois */
   facho45?: boolean /* linha que é um perfil 45° visto em corte: [origem, alcance] */; forca?: number /* facho em corte: potência da fita, W/m (9,6 se vazio) */; alcanceVista?: number /* vista: alcance da luz puxado à mão, m (vazio = medido no desenho) */; cor?: string; dentro?: number /* fonte alojada na luminária (id em cp) */; watts?: number // fonte

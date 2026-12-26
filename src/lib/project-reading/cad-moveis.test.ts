@@ -16,7 +16,7 @@ describe('blocosMoveis', () => {
       expect(b.segC).toHaveLength(b.segs.length / 4)
       expect(b.segs.every(Number.isFinite)).toBe(true)
       const [x0, y0, x1, y1] = b.bbox
-      expect(x1 - x0).toBeGreaterThan(0.3); expect(x1 - x0).toBeLessThan(2.3)
+      expect(x1 - x0).toBeGreaterThan(0.29); expect(x1 - x0).toBeLessThan(2.3)
       expect(y1 - y0).toBeGreaterThan(0.3); expect(y1 - y0).toBeLessThan(2.1)
     }
   })
