@@ -10,7 +10,7 @@ export type Olhando = 'cima' | 'direita' | 'baixo' | 'esquerda'
 export interface ItemPlanta {
   nome: string
   /** bloco, ou formas desenhadas na mão (entram só se informarem a altura), ou luminária (vai no teto) */
-  tipo: 'movel' | 'desenho' | 'luminaria'
+  tipo: 'movel' | 'desenho' | 'luminaria' | 'parede' /* traço do desenho original: só dá a largura */
   caixa: [number, number, number, number] // na planta: x0, y0, x1, y1
   /** pra onde a frente do bloco aponta na planta (vetor); sem isso vale a vista de frente */
   frente?: [number, number]
@@ -92,8 +92,17 @@ function frenteDe(nome: string, u: number, z: number, w: number, h: number, deFr
  * (altura 0 = não entra). O `item` -1 é a parede com o piso.
  */
 export function montarVista(itens: ItemPlanta[], medidas: Medida[], olhando: Olhando, peDireito: number, stroke: string): Traco[] {
-  const area = itens.reduce<ItemPlanta['caixa']>((a, i) => [Math.min(a[0], i.caixa[0]), Math.min(a[1], i.caixa[1]), Math.max(a[2], i.caixa[2]), Math.max(a[3], i.caixa[3])], [Infinity, Infinity, -Infinity, -Infinity])
-  const largura = olhando === 'cima' || olhando === 'baixo' ? area[2] - area[0] : area[3] - area[1]
+  const deitada = olhando === 'cima' || olhando === 'baixo' // a parede corre em x
+  const junta = (l: ItemPlanta[]) => l.reduce<ItemPlanta['caixa']>((a, i) => [Math.min(a[0], i.caixa[0]), Math.min(a[1], i.caixa[1]), Math.max(a[2], i.caixa[2]), Math.max(a[3], i.caixa[3])], [Infinity, Infinity, -Infinity, -Infinity])
+  const objetos = itens.filter(i => i.tipo !== 'parede')
+  const area = junta(objetos.length ? objetos : itens)
+  // traços de parede escolhidos, no sentido da parede: vale o mais curto que abraça os objetos (a face de dentro)
+  const [de, ate] = deitada ? [0, 2] : [1, 3], folga = (area[ate] - area[de]) * 0.05
+  const faces = itens.filter(i => i.tipo === 'parede' && i.caixa[ate] - i.caixa[de] > 5 * Math.abs(deitada ? i.caixa[3] - i.caixa[1] : i.caixa[2] - i.caixa[0])
+    && i.caixa[de] <= area[de] + folga && i.caixa[ate] >= area[ate] - folga).sort((a, b) => a.caixa[ate] - a.caixa[de] - (b.caixa[ate] - b.caixa[de]))
+  const limites = faces.length ? faces[0].caixa : junta(itens)
+  area[de] = limites[de]; area[ate] = limites[ate]
+  const largura = area[ate] - area[de]
   const out: Traco[] = [
     { item: -1, kind: 'rect', pts: [0, 0, largura, 0, largura, peDireito, 0, peDireito], stroke, fill: '#f7f7f7' },
     { item: -1, kind: 'line', pts: [-0.15, 0, largura + 0.15, 0], stroke, fill: null },
@@ -103,6 +112,7 @@ export function montarVista(itens: ItemPlanta[], medidas: Medida[], olhando: Olh
     .sort((a, b) => Number(a.it.tipo === 'luminaria') - Number(b.it.tipo === 'luminaria') || b.longe - a.longe || b.u1 - b.u0 - (a.u1 - a.u0))
   for (const { it, i, u0, u1 } of ordem) {
     const w = u1 - u0
+    if (it.tipo === 'parede') continue
     if (it.tipo === 'luminaria') { out.push({ item: i, kind: 'rect', pts: [u0, peDireito - 0.03, u1, peDireito - 0.03, u1, peDireito, u0, peDireito], stroke: '#b45309', fill: '#fbbf24' }); continue }
     const m = medidas[i]
     if (!m || !(m.altura > 0) || !(w > 0.005)) continue

@@ -1821,7 +1821,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const itens: ItemPlanta[] = [], grupos = new Map<string, string[]>()
     for (const k of selRef.current) {
       const id = Number(k.slice(1))
-      if (k[0] === 'c') {
+      if (k[0] === 'o') { const b = bboxOf(e0, k); if (b) itens.push({ nome: '', tipo: 'parede', caixa: b }) }
+      else if (k[0] === 'c') {
         const c = e0.cp.find(x => x.id === id), o = c && m.objs[c.src], b = bboxOf(e0, k)
         if (!c || !o || o.kind !== 'LIB' || !b) continue
         const nome = o.name.startsWith(PREFIXO_MOVEL) ? o.name.slice(PREFIXO_MOVEL.length) : o.name
@@ -1843,7 +1844,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const oQue = padrao === 'madeira' ? 'Madeira' : padrao === 'marmore' ? 'Mármore' : padrao ? 'Cerâmica' : formas.every(x => x.kind === 'circle') ? 'Círculo' : formas.every(x => x.kind === 'line') ? 'Linhas' : 'Forma'
       itens.push({ nome: `${oQue} ${++n} (${((b[2] - b[0]) * m.unitToMeters).toFixed(2).replace('.', ',')} × ${((b[3] - b[1]) * m.unitToMeters).toFixed(2).replace('.', ',')} m)`, tipo: 'desenho', caixa: b, chaves: keys })
     }
-    if (!itens.length) { setAviso('Selecione na planta os móveis que vão aparecer na vista.'); return }
+    if (!itens.some(i => i.tipo !== 'parede')) { setAviso('Selecione na planta os móveis que vão aparecer na vista.'); return }
     vistaSel.current = selRef.current
     setVistaDe(itens)
   }

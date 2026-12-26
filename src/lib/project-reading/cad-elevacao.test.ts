@@ -24,3 +24,11 @@ describe('vista a partir da planta', () => {
     expect(Math.max(...ys(r.find(t => t.item === 1)!.pts))).toBe(3)
   })
 })
+
+describe('largura pela parede escolhida', () => {
+  const linha = (x0: number, x1: number, y: number): ItemPlanta => ({ nome: '', tipo: 'parede', caixa: [x0, y, x1, y] })
+  it('usa a face de dentro, mesmo com os móveis só num canto', () => {
+    const [parede] = montarVista([gel, linha(-0.2, 5.2, 2.8), linha(0, 5, 2.6)], [med[1], med[1], med[1]], 'cima', 2.6, '#000')
+    expect(Math.max(...xs(parede.pts))).toBeCloseTo(5)
+  })
+})

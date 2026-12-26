@@ -30,7 +30,7 @@ export function CadElevacaoModal({ itens, unitToMeters, onVer, onOk, onCancel }:
         <table className="w-full text-[11px] text-gray-600">
           <thead><tr className="text-gray-400"><th className="text-left font-normal">Objeto</th><th className="font-normal">Altura</th><th className="font-normal">Do piso</th></tr></thead>
           <tbody>
-            {itens.map((it, i) => it.tipo === 'luminaria' ? null : (
+            {itens.map((it, i) => it.tipo === 'luminaria' || it.tipo === 'parede' ? null : (
               <tr key={i}><td className="py-0.5 pr-1"><button type="button" onClick={() => ver(i)} title="Mostrar na planta" className={`text-left rounded px-1 py-0.5 underline decoration-dotted ${vendo === i ? 'bg-blue-100 text-blue-800 font-medium' : 'hover:bg-gray-100'}`}>{it.nome}</button></td>
                 {(['altura', 'piso'] as const).map(k => <td key={k} className="text-center"><input inputMode="numeric" value={linhas[i][k]} placeholder="—" onFocus={() => ver(i)} onChange={e => setLinhas(l => l.map((x, j) => (j === i ? { ...x, [k]: e.target.value } : x)))} className={campo} /></td>)}
               </tr>
