@@ -160,14 +160,12 @@ export function blocosMoveis(): LibBlock[] {
       linha(add, [[-0.31, 0.2], [0.31, 0.2]]); circ(add, 0.18, 0.265, 0.035); ret(add, -0.22, 0.24, 0.04, 0.29)
       circ(add, 0, -0.065, 0.23); circ(add, 0, -0.065, 0.17)
     }),
-    // tambor deitado: visto de cima ele é tracejado, e a porta redonda aparece saliente na frente
+    // porta e botões ficam na frente: de cima só aparecem o que avança (a porta redonda e o seletor)
     bloco('Lava e seca (abre na frente)', add => {
       retArredondado(add, -0.3, -0.29, 0.3, 0.32, 0.03)
-      linha(add, [[-0.3, 0.2], [0.3, 0.2]]); circ(add, 0.17, 0.26, 0.035); ret(add, -0.23, 0.235, -0.03, 0.29)
-      for (let y = -0.25; y < 0.13; y += 0.075) for (const x of [-0.21, 0.21]) add([x, y], [x, y + 0.045])
-      for (let x = -0.21; x < 0.19; x += 0.075) for (const y of [-0.25, 0.15]) add([x, y], [x + 0.045, y])
       const bojo = (rx: number, ry: number) => arco(0, 0, 1, 180, 360, 24).map(([x, y]) => [x * rx, -0.29 + y * ry] as Pt)
       linha(add, bojo(0.2, 0.07)); linha(add, bojo(0.14, 0.04))
+      ret(add, -0.265, -0.315, -0.225, -0.29)
     }),
     // tanque: cuba com o esfregador inclinado na frente e a torneira atrás
     bloco('Tanque', add => {
