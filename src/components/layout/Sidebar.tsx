@@ -16,7 +16,7 @@ const NAV = [
   // as rotas continuam existindo, só não aparecem na navegação.
   { href: '/solicitacoes',    label: 'Solicitações', icon: ClipboardList },
   { href: '/documentos',      label: 'Documentos',   icon: BookOpen },
-  { href: '/dashboard/project-reading', label: 'Leitura de Projeto', icon: ScanSearch },
+  { href: '/dashboard/kotta', label: 'Kotta', icon: ScanSearch },
   { href: '/crm',             label: 'CRM WhatsApp', icon: MessagesSquare },
   { href: '/shipping',        label: 'Expedição',   icon: Package },
   { href: '/partners',        label: 'Parceiros',   icon: Users2 },

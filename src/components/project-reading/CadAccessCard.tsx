@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react'
 import { Users } from 'lucide-react'
 import { listCadLabMembers, setCadLabAccess, type CadLabMember } from '@/lib/project-reading/cad-access'
 
-// Card só da dona: marca quem da equipe pode usar o Laboratório CAD.
+// Card só da dona: marca quem da equipe pode usar o Kotta.
 export function CadAccessCard() {
   const [aberto, setAberto] = useState(false)
   const [rows, setRows] = useState<CadLabMember[] | null>(null)

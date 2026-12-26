@@ -19,7 +19,7 @@ export default async function ProjectReadingDetailPage({ params }: { params: { i
   return (
     <div className="flex flex-col h-full gap-3">
       <div className="flex items-center gap-3">
-        <Link href="/dashboard/project-reading" className="text-gray-400 hover:text-gray-600">
+        <Link href="/dashboard/project-reading?antigo=1" className="text-gray-400 hover:text-gray-600">
           <ArrowLeft className="w-4 h-4" />
         </Link>
         <h1 className="text-lg font-bold text-gray-900">{data.plan.name}</h1>

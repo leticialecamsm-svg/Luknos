@@ -10,7 +10,7 @@ import { ValuesMask } from '@/components/dashboard/ValuesMask'
 // Um componente client isolado (em vez de mexer no AppLayout global) porque
 // só ele precisa saber a rota atual — o resto do app continua exatamente
 // como estava.
-const FULL_WIDTH_PREFIXES = ['/dashboard/project-reading']
+const FULL_WIDTH_PREFIXES = ['/dashboard/project-reading', '/dashboard/kotta']
 
 export function ContentContainer({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
