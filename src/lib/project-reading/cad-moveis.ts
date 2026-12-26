@@ -129,6 +129,14 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (const yy of [-0.105, -0.14, -0.175]) l([[-0.19, yy], [0.19, yy]])
     circ(add, 0, 0.04 * y, 0.022); circ(add, 0, 0.195 * y, 0.022); ret(add, -0.01, 0.195 * y - 0.105, 0.01, 0.195 * y - 0.02) // torneira não estica
   } },
+  // fruteira de carrinho vista de cima: tampo, as alças dos lados, a gradinha da frente e os rodízios
+  { id: 'fruteira', rotulo: 'Fruteira 3 andares', cat: 'Cozinha', campos: medidas(40, 20), desenho: (add, w, d) => {
+    const t = Math.min(0.015, w / 20)
+    retArredondado(add, -w / 2 + t, -d / 2, w / 2 - t, d / 2, 0.012)
+    for (const x of [-w / 2, w / 2 - t]) retArredondado(add, x, -d / 2 + 0.01, x + t, d / 2 - 0.01, t / 2)
+    linha(add, [[-w / 2 + t, -d / 2 + 0.018], [w / 2 - t, -d / 2 + 0.018]])
+    for (const x of [-w / 2 + 0.035, w / 2 - 0.035]) for (const y of [-d / 2 + 0.04, d / 2 - 0.022]) circ(add, x, y, 0.012)
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', cantos: true, campos: medidas(180, 40), desenho: (add, w, d, _n, _p, c) => { retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
