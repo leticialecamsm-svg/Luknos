@@ -58,3 +58,32 @@ export function ajustarPolilinha(pts: number[], k: number, aj: Ajuste): number[]
   const depois = [x1, y1, x2, y2, ...pts.slice((k + 2) * 2)], antes = pts.slice(0, (k + 1) * 2)
   return antes.length >= 4 ? [depois, antes] : [depois]
 }
+
+/**
+ * Arredonda só o canto `i` de um contorno (pts = x,y…): o vértice vira um arco
+ * de raio `r` tangente aos dois lados. null = não é canto ou o raio não cabe.
+ */
+export function arredondarCanto(pts: number[], fechado: boolean, i: number, r: number, n = 8): number[] | null {
+  const repete = pts.length > 6 && Math.hypot(pts[0] - pts[pts.length - 2], pts[1] - pts[pts.length - 1]) < 1e-9
+  const q = repete ? pts.slice(0, -2) : pts, total = q.length / 2, volta = fechado || repete
+  const v = repete && i === total ? 0 : i
+  if (!(r > 0) || total < 3 || (!volta && (v <= 0 || v >= total - 1))) return null
+  const ponto = (k: number) => { const j = ((k % total) + total) % total; return [q[j * 2], q[j * 2 + 1]] }
+  const [vx, vy] = ponto(v), [ax, ay] = ponto(v - 1), [bx, by] = ponto(v + 1)
+  const la = Math.hypot(ax - vx, ay - vy), lb = Math.hypot(bx - vx, by - vy)
+  if (!la || !lb) return null
+  const ux = (ax - vx) / la, uy = (ay - vy) / la, wx = (bx - vx) / lb, wy = (by - vy) / lb
+  const ang = Math.acos(Math.max(-1, Math.min(1, ux * wx + uy * wy)))
+  if (ang < 0.05 || ang > Math.PI - 0.05) return null
+  const d = r / Math.tan(ang / 2)
+  if (d > la + 1e-9 || d > lb + 1e-9) return null
+  const bl = Math.hypot(ux + wx, uy + wy), dc = r / Math.sin(ang / 2), cx = vx + ((ux + wx) / bl) * dc, cy = vy + ((uy + wy) / bl) * dc
+  const a0 = Math.atan2(vy + uy * d - cy, vx + ux * d - cx)
+  let delta = Math.atan2(vy + wy * d - cy, vx + wx * d - cx) - a0
+  if (delta > Math.PI) delta -= 2 * Math.PI
+  if (delta < -Math.PI) delta += 2 * Math.PI
+  const arco: number[] = []
+  for (let k = 0; k <= n; k++) { const a = a0 + (delta * k) / n; arco.push(cx + r * Math.cos(a), cy + r * Math.sin(a)) }
+  const out = [...q.slice(0, v * 2), ...arco, ...q.slice(v * 2 + 2)]
+  return repete ? [...out, out[0], out[1]] : out
+}

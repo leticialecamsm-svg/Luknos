@@ -8,11 +8,11 @@ export function CadMovelModal({ tipo, inicial, confirmar, onOk, onCancel }: { ti
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries({ ...valoresPadrao(tipo), ...inicial }).map(([k, x]) => [k, String(x)])))
   const [folga, setFolga] = useState<string | null>(null) // null = não mexeu na posição da cuba
   const num = (k: string) => Number((v[k] ?? '').replace(',', '.')) || tipo.campos.find(c => c.key === k)?.padrao || 0
-  const atuais = () => Object.fromEntries(tipo.campos.map(c => [c.key, num(c.key)])) as ValoresMovel
+  const atuais = () => Object.fromEntries(tipo.campos.map(c => [c.key, num(c.key)])) as unknown as ValoresMovel
   const ok = () => {
     const x = atuais(), f = folga === null ? NaN : Number(folga.replace(',', '.'))
     if (folga !== null && folga.trim() && Number.isFinite(f)) x.p = folgaDireita(tipo, x, f)
-    onOk(x)
+    onOk(inicial?.c ? { ...x, c: inicial.c } : x) // os cantos arredondados continuam
   }
   return (
     <div className="fixed inset-0 z-[90] bg-black/50 flex items-center justify-center p-4" onClick={onCancel}>

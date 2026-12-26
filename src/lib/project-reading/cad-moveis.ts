@@ -35,15 +35,26 @@ export interface TipoMovel {
   campos: CampoMovel[]
   /** largura (m) que as cubas ocupam no tampo, pra converter a posição em distância até a borda */
   cubas?: (w: number, n: number) => number
+  /** o contorno é um retângulo que aceita canto arredondado */
+  cantos?: boolean
   /** w e d em metros; n = lugares ou cubas */
-  desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number, p: number) => void
+  desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number, p: number, c: number[]) => void
 }
 
 const medidas = (w: number, d: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Profundidade (cm)', padrao: d }]
 const elipse = (add: (a: Pt, b: Pt) => void, rx: number, ry: number) => linha(add, arco(0, 0, 1, 0, 360, 48).map(([x, y]) => [x * rx, y * ry] as Pt))
-const retangulo2 = (add: (a: Pt, b: Pt) => void, w: number, d: number) => {
+/** Retângulo com raio próprio em cada canto: [em cima à esquerda, em cima à direita, embaixo à direita, embaixo à esquerda]. */
+const retCantos = (add: (a: Pt, b: Pt) => void, x0: number, y0: number, x1: number, y1: number, c: number[] = []) => {
+  const max = Math.min(x1 - x0, y1 - y0) / 2
+  const canto = (i: number, x: number, y: number, sx: number, sy: number, a0: number): Pt[] => {
+    const r = Math.max(0, Math.min(max, c[i] ?? 0))
+    return r > 0 ? arco(x + sx * r, y + sy * r, r, a0, a0 - 90, 6) : [[x, y]]
+  }
+  linha(add, [...canto(0, x0, y1, 1, -1, 180), ...canto(1, x1, y1, -1, -1, 90), ...canto(2, x1, y0, -1, 1, 0), ...canto(3, x0, y0, 1, 1, 270)], true)
+}
+const retangulo2 = (add: (a: Pt, b: Pt) => void, w: number, d: number, _n = 1, _p = 0, c: number[] = []) => {
   const m = Math.min(0.04, w / 8, d / 8)
-  ret(add, -w / 2, -d / 2, w / 2, d / 2); ret(add, -w / 2 + m, -d / 2 + m, w / 2 - m, d / 2 - m)
+  retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); retCantos(add, -w / 2 + m, -d / 2 + m, w / 2 - m, d / 2 - m, c.map(r => Math.max(0, r - m)))
 }
 
 // guardado como deslocamento a partir do centro; na janela aparece como distância até a borda direita
@@ -61,10 +72,10 @@ export function folgaDireita(t: TipoMovel, v: ValoresMovel, p: number): number {
 const andar = (p: number, w: number, ocupado: number) => { const max = Math.max(0, (w - ocupado) / 2 - 0.03); return Math.max(-max, Math.min(max, p)) }
 
 export const TIPOS_MOVEL: TipoMovel[] = [
-  { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', campos: medidas(160, 90), desenho: retangulo2 },
+  { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', cantos: true, campos: medidas(160, 90), desenho: retangulo2 },
   { id: 'redonda', rotulo: 'Mesa redonda', cat: 'Mesas', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 120 }], desenho: (add, w) => { circ(add, 0, 0, w / 2); circ(add, 0, 0, w / 2 - Math.min(0.04, w / 8)) } },
   { id: 'oval', rotulo: 'Mesa oval', cat: 'Mesas', campos: medidas(200, 110), desenho: (add, w, d) => { const m = Math.min(0.04, w / 8, d / 8); elipse(add, w / 2, d / 2); elipse(add, w / 2 - m, d / 2 - m) } },
-  { id: 'escrivaninha', rotulo: 'Escrivaninha', cat: 'Mesas', campos: medidas(140, 70), desenho: retangulo2 },
+  { id: 'escrivaninha', rotulo: 'Escrivaninha', cat: 'Mesas', cantos: true, campos: medidas(140, 70), desenho: retangulo2 },
   { id: 'centro', rotulo: 'Mesa de centro', cat: 'Mesas', campos: medidas(90, 50), desenho: (add, w, d) => retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, Math.min(0.05, w / 4, d / 4)) },
   // sofá: encosto em cima, braços nas laterais, uma almofada por lugar
   { id: 'sofa', rotulo: 'Sofá', cat: 'Assentos', campos: [...medidas(220, 90), { key: 'n', rotulo: 'Lugares', padrao: 3 }], desenho: (add, w, d, n) => {
@@ -80,8 +91,8 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (let i = 1; i < portas; i++) { const x = -w / 2 + (w * i) / portas; linha(add, [[x, -d / 2], [x, d / 2]]) }
   } },
   // bancada: tampo encostado na parede (em cima), cubas ovais com torneira
-  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoBancada, desenho: (add, w, d, n, p) => {
-    ret(add, -w / 2, -d / 2, w / 2, d / 2)
+  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoBancada, cantos: true, desenho: (add, w, d, n, p, c) => {
+    retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c)
     const rx = raioDaCubaBancada(w, n), ry = Math.min(0.17, d * 0.32)
     const dx = andar(p, w, ocupadoBancada(w, n))
     for (let i = 0; i < n; i++) {
@@ -91,8 +102,8 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     }
   } },
   // pia: tampo encostado na parede (em cima), cubas retangulares com ralo e torneira
-  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoPia, desenho: (add, w, d, n, p) => {
-    ret(add, -w / 2, -d / 2, w / 2, d / 2)
+  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoPia, cantos: true, desenho: (add, w, d, n, p, c) => {
+    retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c)
     const lc = larguraDaCubaPia(w, n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08, dx = andar(p, w, ocupadoPia(w, n))
     for (let i = 0; i < n; i++) {
       const x = dx + (i - (n - 1) / 2) * (lc + 0.04)
@@ -118,27 +129,28 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (const yy of [-0.105, -0.14, -0.175]) l([[-0.19, yy], [0.19, yy]])
     circ(add, 0, 0.04 * y, 0.022); circ(add, 0, 0.195 * y, 0.022); ret(add, -0.01, 0.195 * y - 0.105, 0.01, 0.195 * y - 0.02) // torneira não estica
   } },
-  { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', campos: medidas(180, 40), desenho: (add, w, d) => { ret(add, -w / 2, -d / 2, w / 2, d / 2); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
+  { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', cantos: true, campos: medidas(180, 40), desenho: (add, w, d, _n, _p, c) => { retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
     ret(add, -w / 2, -d / 2, w / 2, -d / 2 + d * 0.5); ret(add, -w / 8, -d / 2 + d * 0.5, w / 8, d / 2)
   } },
 ]
 
-export type ValoresMovel = { w: number; d?: number; n?: number; p?: number }
+export type ValoresMovel = { w: number; d?: number; n?: number; p?: number; c?: number[] /* raio de cada canto, cm */ }
 const limite = (c: CampoMovel, v: number | undefined) => c.key === 'p' ? Math.max(-400, Math.min(400, Math.round(v || 0))) : c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
-export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(t.campos.map(c => [c.key, c.padrao])) as ValoresMovel
+export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(t.campos.map(c => [c.key, c.padrao])) as unknown as ValoresMovel
 
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
   if (t.id === 'redonda') return `${t.rotulo} Ø ${v.w}`
   const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
-  return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}`
+  return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}${v.c?.some(r => r > 0) ? ` · cantos ${v.c.join('-')}` : ''}`
 }
 
 export function blocoMovel(t: TipoMovel, valores: ValoresMovel): LibBlock {
-  const v = Object.fromEntries(t.campos.map(c => [c.key, limite(c, valores[c.key])])) as ValoresMovel
-  return bloco(nomeMovel(t, v), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1, (v.p ?? 0) / 100))
+  const v = Object.fromEntries(t.campos.map(c => [c.key, limite(c, valores[c.key])])) as unknown as ValoresMovel
+  const c = t.cantos ? valores.c?.map(r => Math.max(0, Math.round(r))) : undefined
+  return bloco(nomeMovel(t, { ...v, c }), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1, (v.p ?? 0) / 100, (c ?? []).map(r => r / 100)))
 }
 
 /** De volta do nome do bloco pro tipo e medidas (null = móvel de medida fixa). */
@@ -146,10 +158,10 @@ export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | n
   if (!ehMovel(nome)) return null
   // tanque colocado quando a medida era fixa
   if (nome === PREFIXO_MOVEL + 'Tanque') return { tipo: TIPOS_MOVEL.find(t => t.id === 'tanque')!, v: { w: 60, d: 50 } }
-  const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?(?: · cuba (-?\d+))?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
+  const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?(?: · cuba (-?\d+))?(?: · cantos ([\d-]+))?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
   const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
   if (!m || !tipo) return null
-  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}), ...(tipo.campos.some(c => c.key === 'p') ? { p: Number(m[6] ?? 0) } : {}) } }
+  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}), ...(tipo.campos.some(c => c.key === 'p') ? { p: Number(m[6] ?? 0) } : {}), ...(m[7] ? { c: m[7].split('-').map(Number) } : {}) } }
 }
 
 /* ── Móveis de medida fixa ─────────────────────────────────────────────────── */

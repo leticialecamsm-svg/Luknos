@@ -11,7 +11,7 @@ import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-c
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
 import { itensDoDesenho } from '@/lib/project-reading/cad-models'
 import { recortarEdits } from '@/lib/project-reading/cad-folhas'
-import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
+import { fillet, ajustarPolilinha, arredondarCanto, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
@@ -1005,11 +1005,40 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     })
     return achado
   }
+  /** Clique em cima de um canto: arredonda só ele (formas desenhadas e móveis retangulares). */
+  function arredondarEm(wx: number, wy: number): boolean {
+    const m = modelRef.current!, e0 = edRef.current, tol = 10 / view.current.scale, raio = num(filletR, 0) / m.unitToMeters
+    for (const c of [...e0.cp].reverse()) {
+      const o = m.objs[c.src], lido = o ? lerMovel(o.name) : null
+      if (!lido?.tipo.cantos) continue
+      const [x0, y0, x1, y1] = o.bbox, atual = lido.v.c ?? [0, 0, 0, 0]
+      const i = [[x0, y1], [x1, y1], [x1, y0], [x0, y0]].findIndex(([x, y], k) => { const [px, py] = ap6(c.xf, x, y); return Math.hypot(px - wx, py - wy) <= tol + (atual[k] ?? 0) / 100 / m.unitToMeters * 0.5 })
+      if (i < 0) continue
+      const cantos = atual.map((r, k) => (k === i ? Math.round(raio * m.unitToMeters * 100) : r))
+      trocarMovel([c.id], blocoMovel(lido.tipo, { ...lido.v, c: cantos }))
+      setAviso(raio > 0 ? 'Canto arredondado.' : 'Canto reto de novo.'); return true
+    }
+    for (const sh of [...e0.shapes].reverse()) {
+      if (sh.kind !== 'rect' && sh.kind !== 'line') continue
+      let i = -1
+      for (let k = 0; k < sh.pts.length; k += 2) if (Math.hypot(sh.pts[k] - wx, sh.pts[k + 1] - wy) <= tol) { i = k / 2; break }
+      if (i < 0) continue
+      const pts = arredondarCanto(sh.pts, sh.kind === 'rect', i, raio)
+      if (!pts) { // ponta solta ou canto entre duas linhas: segue o fillet de duas linhas
+        if (sh.kind === 'rect') { setAviso(raio > 0 ? 'Não coube: diminua o raio.' : 'Digite o raio (no quadro acima) pra arredondar o canto.'); return true }
+        continue
+      }
+      commit({ ...e0, shapes: e0.shapes.map(x => (x.id === sh.id ? { ...x, pts } : x)) })
+      setAviso('Canto arredondado.'); return true
+    }
+    return false
+  }
   function filetar(wx: number, wy: number) {
     const m = modelRef.current; if (!m) return
     const b = tracoEm(wx, wy)
     if (!b) { setAviso('Clique em cima da linha.'); return }
     const a = filletA
+    if (!a && arredondarEm(wx, wy)) return
     if (!a) { setFilletA(b); setAviso(null); return }
     const raio = num(filletR, 0) / m.unitToMeters
     const f = fillet(a.q, a.clique, b.q, b.clique, raio > 0 ? raio : 0)
@@ -4723,7 +4752,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="offset" icon={<ChevronsUpDown className="w-3.5 h-3.5 rotate-45" />} label="Offset (paralela)" k="O" />
               <TB id="facho" icon={<Lightbulb className="w-3.5 h-3.5" />} label="Perfil 45° em corte (facho)" k="Q" />
               <TB id="copiar" icon={<Files className="w-3.5 h-3.5" />} label="Repetir cópia" k="Y" />
-              <TB id="fillet" icon={<CornerDownRight className="w-3.5 h-3.5" />} label="Fillet (completar canto)" k="U" />
+              <TB id="fillet" icon={<CornerDownRight className="w-3.5 h-3.5" />} label="Fillet (arredondar ou completar canto)" k="U" />
               <TB id="guia" icon={<MoveDiagonal className="w-3.5 h-3.5" />} label="Linha guia" k="G" />
               <TB id="centro" icon={<SeparatorHorizontal className="w-3.5 h-3.5" />} label="Centerline" k="E" />
               <TB id="distribuir" icon={<GripHorizontal className="w-3.5 h-3.5" />} label="Distribuir luz" k="D" />
@@ -4978,7 +5007,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     <input value={copias} onChange={e => setCopias(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-10 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /></span>)}
                   {tool === 'fillet' && (<span className="flex items-center gap-1.5">Fillet: raio
                     <input value={filletR} onChange={e => setFilletR(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-14 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /> m ·
-                    {filletA ? 'agora clique na SEGUNDA linha, no lado que fica' : 'clique na PRIMEIRA linha, no lado que fica'}</span>)}
+                    {filletA ? 'agora clique na SEGUNDA linha, no lado que fica' : 'clique num canto pra arredondar, ou em duas linhas (no lado que fica) pra juntar'}</span>)}
                   {tool === 'aparar' && 'Aparar: clique no pedaço de linha que deve sumir. Shift+clique apaga a linha inteira. Ctrl+Z desfaz.'}
                   {tool === 'offset' && (<span className="flex items-center gap-1.5">Offset: distância
                     <input value={offsetTxt} onChange={e => setOffsetTxt(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-14 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /> m ·
