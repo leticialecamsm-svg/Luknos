@@ -85,6 +85,16 @@ const coracao = (add: (a: Pt, b: Pt) => void, x: number, y: number, graus: numbe
   linha(add, volta.map(([u, v]): Pt => [x + (c * u - s * v) * L, y + (s * u + c * v) * L]), true)
   add([x, y], [x + c * L * 0.7, y + s * L * 0.7])
 }
+const maca = (add: (a: Pt, b: Pt) => void, x: number, y: number, r: number) => {
+  // duas metades que se encontram numa covinha em cima, com o cabinho
+  linha(add, Array.from({ length: 33 }, (_, i): Pt => { const t = (i / 32) * 2 * Math.PI, k = 1 - 0.16 * Math.pow(Math.max(0, Math.cos(t)), 8); return [x + r * k * Math.sin(t), y + r * k * Math.cos(t)] }))
+  add([x, y + r * 0.84], [x + r * 0.16, y + r * 1.25])
+}
+/** Banana: um crescente entre dois arcos, de `a0` a `a1` graus. */
+const banana = (add: (a: Pt, b: Pt) => void, x: number, y: number, R: number, a0: number, a1: number) => {
+  const pts = (grosso: number) => Array.from({ length: 17 }, (_, i): Pt => { const t = i / 16, a = ((a0 + (a1 - a0) * t) * Math.PI) / 180, k = R * (1 + grosso * Math.sin(Math.PI * t)); return [x + k * Math.cos(a), y + k * Math.sin(a)] })
+  linha(add, [...pts(0.17), ...pts(-0.04).reverse()], true)
+}
 /** Campos de um bloco em vista: largura e altura. */
 const alturaDe = (w: number, h: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Altura (cm)', padrao: h }]
 
@@ -184,6 +194,16 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (const [x, y, ang, k] of [[-0.12, 0.14, 120, 1], [0.14, 0.16, 55, 1.05], [0, 0.22, 92, 0.85], [-0.24, -0.04, 190, 1], [0.24, -0.02, -8, 1], [-0.1, -0.18, 245, 1.1], [0.13, -0.2, 300, 1], [-0.38, -0.18, 215, 0.7], [0.37, -0.22, 325, 0.75], [0.01, -0.03, 265, 0.8]] as const)
     { coracao(add, x * w, y * d, ang, u * k); add([x * w * 0.35, y * d * 0.35], [x * w, y * d]) } // folha e cabinho
   } },
+  // tigela com frutas: maçã, laranjas, cacho de uva e bananas
+  { id: 'frutas', rotulo: 'Frutas', cat: 'Decoração', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 40 }], desenho: (add, w) => {
+    const R = w / 2
+    circ(add, 0, 0, R); circ(add, 0, 0, R * 0.9)
+    maca(add, -R * 0.36, R * 0.3, R * 0.27)
+    circ(add, R * 0.3, R * 0.42, R * 0.24); circ(add, R * 0.3, R * 0.42, R * 0.03)
+    circ(add, R * 0.55, -R * 0.03, R * 0.23); circ(add, R * 0.55, -R * 0.03, R * 0.03)
+    for (const [x, y] of [[-0.6, -0.08], [-0.42, -0.04], [-0.52, -0.23], [-0.34, -0.2], [-0.43, -0.38]]) circ(add, x * R, y * R, R * 0.1)
+    for (const k of [0, 0.16]) banana(add, R * (0.08 + k * 0.3), R * (0.24 - k), R * 0.66, 238, 314)
+  } },
   { id: 'gelagua', rotulo: 'Gelágua de mesa', cat: 'Decoração', campos: medidas(30, 34), desenho: (add, w, d) => {
     retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, 0.04)
     circ(add, 0, d * 0.08, Math.min(w, d) * 0.3); circ(add, 0, d * 0.08, Math.min(w, d) * 0.1)
@@ -219,6 +239,15 @@ export const TIPOS_MOVEL: TipoMovel[] = [
       linha(add, ramo)
       for (let i = 3; i < 17; i += 3) coracao(add, ramo[i][0], ramo[i][1], (i % 2 ? 215 : 325), u * (1 - i / 45))
     }
+  } },
+  { id: 'frutasvista', rotulo: 'Frutas (vista)', cat: 'Vistas', campos: alturaDe(40, 24), desenho: (add, w, h) => {
+    const boca = -h * 0.02, r = Math.min(w * 0.13, h * 0.24)
+    linha(add, [[-w / 2, boca], [-w * 0.4, -h * 0.28], [-w * 0.2, -h * 0.42], [w * 0.2, -h * 0.42], [w * 0.4, -h * 0.28], [w / 2, boca]], true)
+    ret(add, -w * 0.14, -h / 2, w * 0.14, -h * 0.42)
+    maca(add, -w * 0.25, boca + r, r)
+    circ(add, w * 0.02, boca + r, r); circ(add, w * 0.02, boca + r, r * 0.12)
+    const u = r * 0.36 // cacho de uva
+    for (const [a, b] of [[-2, 0], [0, 0], [2, 0], [-1, 1.7], [1, 1.7], [0, 3.4]]) circ(add, w * 0.27 + a * u, boca + u + b * u, u)
   } },
   { id: 'gelaguavista', rotulo: 'Gelágua de mesa (vista)', cat: 'Vistas', campos: alturaDe(30, 40), desenho: (add, w, h) => {
     retArredondado(add, -w / 2, -h / 2 + 0.015, w / 2, h / 2 - 0.03, 0.03); ret(add, -w * 0.3, h / 2 - 0.03, w * 0.3, h / 2)
