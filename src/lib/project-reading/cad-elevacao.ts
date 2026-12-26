@@ -1,6 +1,10 @@
 // Vista (elevação) a partir de um trecho da planta: cada objeto entra na posição e largura
 // que tem na planta, com altura padrão que dá pra mudar antes e depois.
 import type { Shape } from './cad-state'
+import { TIPOS_MOVEL, blocoMovel, valoresPadrao } from './cad-moveis'
+
+/** Objetos que têm bloco próprio "em vista": a elevação usa o mesmo desenho. */
+const COM_VISTA: [RegExp, string][] = [[/^planta/i, 'plantavista'], [/gel[aá]gua/i, 'gelaguavista'], [/gal[aã]o/i, 'galaovista'], [/potes/i, 'potesvista'], [/bandeja/i, 'bandejavista']]
 
 export type Olhando = 'cima' | 'direita' | 'baixo' | 'esquerda'
 export interface ItemPlanta {
@@ -18,6 +22,7 @@ export interface Medida { altura: number; piso: number } // metros
 /** Altura e distância do piso de cada objeto, pelo nome. */
 export function alturaPadrao(nome: string, larguraM: number): Medida {
   const regras: [RegExp, number, number?][] = [
+    [/^planta/i, 0.8], [/gel[aá]gua/i, 0.4, 0.9], [/gal[aã]o/i, 0.48], [/potes/i, 0.25, 0.9], [/bandeja/i, 0.06, 0.9],
     [/tapete/i, 0.02], [/pia de cozinha|bancada/i, 0.9], [/cooktop/i, 0.04, 0.9], [/geladeira/i, 1.8], [/tanque/i, 0.9],
     [/lava e seca/i, 0.85], [/lavar/i, 1.0], [/fruteira/i, 0.9], [/mesa lateral/i, 0.55], [/mesa de centro|centro/i, 0.4],
     [/mesa|escrivaninha/i, 0.75], [/rack/i, 0.5], [/^TV|\bTV /i, +(larguraM * 0.57).toFixed(2), 1.0],
@@ -51,7 +56,18 @@ function frenteDe(nome: string, u: number, z: number, w: number, h: number, deFr
     const n = Math.max(1, Math.round(w / larg)), v = w / n
     for (let i = 0; i < n; i++) { ret(i * v + 0.008, b + 0.008, (i + 1) * v - 0.008, d - 0.008, null); const x = i % 2 ? i * v + 0.05 : (i + 1) * v - 0.05; lin(x, d - 0.2, x, d - 0.08) }
   }
-  if (/tapete/i.test(nome)) ret(0, 0, w, h)
+  const proprio = TIPOS_MOVEL.find(t => t.id === COM_VISTA.find(([re]) => re.test(nome))?.[1])
+  if (proprio) {
+    const n = Number(/· (\d+) pote/.exec(nome)?.[1] ?? 0)
+    const b = blocoMovel(proprio, { ...valoresPadrao(proprio), w: w * 100, d: h * 100, ...(n ? { n } : {}) })
+    let atual: number[] = []
+    for (let i = 0; i + 3 < b.segs.length; i += 4) { // emenda os segmentos em linhas
+      const [x0, y0, x1, y1] = [b.segs[i] + u + w / 2, b.segs[i + 1] + z + h / 2, b.segs[i + 2] + u + w / 2, b.segs[i + 3] + z + h / 2]
+      if (atual.length && Math.hypot(atual[atual.length - 2] - x0, atual[atual.length - 1] - y0) < 1e-4) atual.push(x1, y1)
+      else { atual = [x0, y0, x1, y1]; out.push({ item, kind: 'line', pts: atual, stroke, fill: null }) }
+    }
+  }
+  else if (/tapete/i.test(nome)) ret(0, 0, w, h)
   else if (/mesa|escrivaninha/i.test(nome)) { ret(0, h - 0.04, w, h); pes(h - 0.04, Math.min(0.06, w / 8)) }
   else if (/fruteira/i.test(nome)) { pes(h, 0, 0.015); for (const k of [0.12, 0.54, 0.96]) ret(0, h * k - 0.02, w, h * k + 0.02); for (const a of [0.02, w - 0.02]) cir(a, 0.02, 0.02) }
   else if (!deFrente) ret(0, 0, w, h)

@@ -76,3 +76,14 @@ describe('distância da cuba até a borda', () => {
     expect(1 - Math.max(...xs)).toBeCloseTo(0.6)
   })
 })
+
+describe('decoração em planta e em vista', () => {
+  it('todos voltam do nome com as mesmas medidas', () => {
+    for (const t of TIPOS_MOVEL.filter(t => t.cat === 'Decoração' || t.cat === 'Vistas')) {
+      const b = blocoMovel(t, valoresPadrao(t))
+      expect(lerMovel(b.name)?.tipo.id, b.name).toBe(t.id)
+      expect(lerMovel(b.name)!.v.w).toBe(valoresPadrao(t).w)
+      expect(b.segs.length).toBeGreaterThan(8)
+    }
+  })
+})

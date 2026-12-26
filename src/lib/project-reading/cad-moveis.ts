@@ -31,7 +31,7 @@ const circ = (add: (a: Pt, b: Pt) => void, cx: number, cy: number, r: number) =>
 /* ── Móveis de medida livre (valores em centímetros) ───────────────────────── */
 export interface CampoMovel { key: 'w' | 'd' | 'n' | 'p'; rotulo: string; padrao: number }
 export interface TipoMovel {
-  id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia'
+  id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia' | 'Decoração' | 'Vistas'
   campos: CampoMovel[]
   /** largura (m) que as cubas ocupam no tampo, pra converter a posição em distância até a borda */
   cubas?: (w: number, n: number) => number
@@ -70,6 +70,15 @@ export function folgaDireita(t: TipoMovel, v: ValoresMovel, p: number): number {
 }
 /** Quanto as cubas podem andar sem sair do tampo. `ocupado` = largura do conjunto de cubas. */
 const andar = (p: number, w: number, ocupado: number) => { const max = Math.max(0, (w - ocupado) / 2 - 0.03); return Math.max(-max, Math.min(max, p)) }
+
+/** Folha saindo de (x, y): dois arcos que se encontram na ponta. */
+const folha = (add: (a: Pt, b: Pt) => void, x: number, y: number, graus: number, L: number) => {
+  const a = (graus * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a)
+  const lado = (k: number) => Array.from({ length: 9 }, (_, i): Pt => { const t = i / 8, u = L * t, v = k * L * 0.16 * Math.sin(Math.PI * t); return [x + c * u - s * v, y + s * u + c * v] })
+  linha(add, lado(1)); linha(add, lado(-1))
+}
+/** Campos de um bloco em vista: largura e altura. */
+const alturaDe = (w: number, h: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Altura (cm)', padrao: h }]
 
 export const TIPOS_MOVEL: TipoMovel[] = [
   { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', cantos: true, campos: medidas(160, 90), desenho: retangulo2 },
@@ -154,6 +163,61 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     ret(add, -w / 2 + f, -d / 2, w / 2 - f, d / 2); ret(add, -w / 2 + f + m, -d / 2 + m, w / 2 - f - m, d / 2 - m)
     for (let y = -d / 2 + 0.02; y < d / 2; y += 0.05) { add([-w / 2, y], [-w / 2 + f, y]); add([w / 2 - f, y], [w / 2, y]) }
   } },
+  // decoração e utensílios: cada um em planta (visto de cima) e em vista (de frente, com "altura" no lugar da profundidade)
+  { id: 'planta', rotulo: 'Planta', cat: 'Decoração', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 40 }], desenho: (add, w) => {
+    const r = w / 2
+    circ(add, 0, 0, r * 0.45)
+    for (let i = 0; i < 9; i++) folha(add, 0, 0, i * 40 + (i % 2) * 8, r * (i % 2 ? 0.8 : 1))
+  } },
+  { id: 'gelagua', rotulo: 'Gelágua de mesa', cat: 'Decoração', campos: medidas(30, 34), desenho: (add, w, d) => {
+    retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, 0.04)
+    circ(add, 0, d * 0.08, Math.min(w, d) * 0.3); circ(add, 0, d * 0.08, Math.min(w, d) * 0.1)
+    for (const x of [-w * 0.18, w * 0.18]) ret(add, x - 0.015, -d / 2 - 0.025, x + 0.015, -d / 2)
+  } },
+  { id: 'galao', rotulo: 'Galão de água', cat: 'Decoração', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 28 }], desenho: (add, w) => { for (const k of [1, 0.82, 0.22]) circ(add, 0, 0, (w / 2) * k) } },
+  { id: 'potes', rotulo: 'Potes de mantimentos', cat: 'Decoração', campos: [...medidas(60, 20), { key: 'n', rotulo: 'Potes', padrao: 3 }], desenho: (add, w, d, n) => {
+    const r = Math.min(w / n - 0.015, d) / 2
+    for (let i = 0; i < n; i++) { const x = -w / 2 + (w * (i + 0.5)) / n; circ(add, x, 0, r); circ(add, x, 0, r * 0.78); circ(add, x, 0, r * 0.18) }
+  } },
+  { id: 'bandeja', rotulo: 'Bandeja', cat: 'Decoração', campos: medidas(40, 26), desenho: (add, w, d) => {
+    retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, 0.04); retArredondado(add, -w / 2 + 0.02, -d / 2 + 0.02, w / 2 - 0.02, d / 2 - 0.02, 0.025)
+    const a = Math.min(0.1, d * 0.4) / 2
+    for (const x of [-w / 2 + 0.006, w / 2 - 0.014]) ret(add, x, -a, x + 0.008, a)
+  } },
+  { id: 'plantavista', rotulo: 'Planta (vista)', cat: 'Vistas', campos: alturaDe(40, 80), desenho: (add, w, h) => {
+    const base = -h / 2, boca = base + h * 0.34, lv = Math.min(w * 0.3, h * 0.2)
+    linha(add, [[-lv, boca], [-lv * 0.7, base], [lv * 0.7, base], [lv, boca]], true); ret(add, -lv - 0.008, boca, lv + 0.008, boca + 0.025)
+    const topo = h / 2 - boca
+    for (const [ang, k] of [[90, 0.95], [68, 0.85], [112, 0.82], [45, 0.62], [135, 0.66], [20, 0.45], [160, 0.48]] as const) {
+      const rad = (ang * Math.PI) / 180, L = Math.min(topo * k, Math.abs(Math.cos(rad)) > 0.05 ? w / 2 / Math.abs(Math.cos(rad)) : topo)
+      folha(add, 0, boca + 0.025, ang, L - 0.025)
+    }
+  } },
+  { id: 'gelaguavista', rotulo: 'Gelágua de mesa (vista)', cat: 'Vistas', campos: alturaDe(30, 40), desenho: (add, w, h) => {
+    retArredondado(add, -w / 2, -h / 2 + 0.015, w / 2, h / 2 - 0.03, 0.03); ret(add, -w * 0.3, h / 2 - 0.03, w * 0.3, h / 2)
+    for (const x of [-w / 2 + 0.03, w / 2 - 0.055]) ret(add, x, -h / 2, x + 0.025, -h / 2 + 0.015)
+    ret(add, -w * 0.36, -h * 0.22, w * 0.36, h * 0.16) // nicho das torneiras, com a bandeja embaixo
+    for (const x of [-w * 0.16, w * 0.16]) { ret(add, x - 0.022, h * 0.06, x + 0.022, h * 0.12); ret(add, x - 0.008, h * 0.01, x + 0.008, h * 0.06) }
+    ret(add, -w * 0.3, -h * 0.22, w * 0.3, -h * 0.19)
+  } },
+  { id: 'galaovista', rotulo: 'Galão de água (vista)', cat: 'Vistas', campos: alturaDe(28, 48), desenho: (add, w, h) => {
+    const corpo = -h / 2 + h * 0.78, gargalo = w * 0.14
+    linha(add, [[-w / 2, -h / 2 + 0.02], [-w / 2 + 0.02, -h / 2], [w / 2 - 0.02, -h / 2], [w / 2, -h / 2 + 0.02], [w / 2, corpo], [gargalo, corpo + h * 0.12], [-gargalo, corpo + h * 0.12], [-w / 2, corpo]], true)
+    ret(add, -gargalo * 0.8, corpo + h * 0.12, gargalo * 0.8, h / 2 - h * 0.035); ret(add, -gargalo, h / 2 - h * 0.035, gargalo, h / 2)
+    for (const k of [0.18, 0.36, 0.54]) { const y = -h / 2 + h * k; linha(add, [[-w / 2, y], [w / 2, y]]) }
+  } },
+  { id: 'potesvista', rotulo: 'Potes (vista)', cat: 'Vistas', campos: [...alturaDe(60, 25), { key: 'n', rotulo: 'Potes', padrao: 3 }], desenho: (add, w, h, n) => {
+    const l = Math.min(w / n - 0.015, 0.25)
+    for (let i = 0; i < n; i++) { // do maior pro menor
+      const x = -w / 2 + (w * (i + 0.5)) / n, alto = h * (1 - (0.35 * i) / Math.max(1, n - 1)), topo = -h / 2 + alto
+      retArredondado(add, x - l / 2, -h / 2, x + l / 2, topo - 0.035, 0.015); ret(add, x - l / 2 - 0.004, topo - 0.035, x + l / 2 + 0.004, topo - 0.008); ret(add, x - l * 0.18, topo - 0.008, x + l * 0.18, topo)
+    }
+  } },
+  { id: 'bandejavista', rotulo: 'Bandeja (vista)', cat: 'Vistas', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 40 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 6 }], desenho: (add, w, h) => {
+    const base = -h / 2 + h * 0.55
+    ret(add, -w / 2, -h / 2, w / 2, base)
+    for (const s of [-1, 1]) linha(add, [[s * w / 2, base], [s * w / 2, h / 2], [s * (w / 2 - 0.05), h / 2], [s * (w / 2 - 0.05), base]])
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', cantos: true, campos: medidas(180, 40), desenho: (add, w, d, _n, _p, c) => { retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
@@ -167,8 +231,8 @@ export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(
 
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
-  if (t.id === 'redonda' || t.id === 'lateral') return `${t.rotulo} Ø ${v.w}`
-  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
+  if (t.campos.length === 1) return `${t.rotulo} Ø ${v.w}`
+  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : t.id.startsWith('potes') ? ` · ${v.n} ${v.n === 1 ? 'pote' : 'potes'}` : ''
   return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}${v.c?.some(r => r > 0) ? ` · cantos ${v.c.join('-')}` : ''}`
 }
 
