@@ -28,6 +28,7 @@ export interface Shape {
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
   caixaW?: number /* texto/seta: largura da caixa (quebra em linhas); vazio = automática */; opac?: number /* texto/seta: opacidade do balão (fundo = fill) */; borda?: boolean /* texto/seta: contorno do balão */
   grupo?: number /* itens agrupados andam juntos */
+  vista?: boolean /* parte de uma vista: ao mudar a medida, a base fica no lugar */
   vertical?: boolean /* perfil/fita descendo na parede: na planta é um ponto; a altura fica em `metros` */
   padrao?: 'madeira' | 'marmore' | `ceramica-${number}x${number}` /* veios de madeira (marcenaria), de mármore (bancada) ou cerâmica (peça L x A em cm); vazio = cor lisa */
   fonte?: number[] /* área (parede): ids das linhas que a formam */

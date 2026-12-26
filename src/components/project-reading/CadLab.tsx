@@ -16,6 +16,8 @@ import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/cad-redim'
 import { CadRedimensionar } from './CadRedimensionar'
+import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
+import { CadElevacaoModal } from './CadElevacaoModal'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
@@ -372,6 +374,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [verCotasLuz, setVerCotasLuz] = useState(true) // esconde as cotas das luminárias só na tela
   const [cotaCurva, setCotaCurva] = useState(false) // ferramenta de cota: clicar numa curva
   const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
+  const [vistaDe, setVistaDe] = useState<ItemPlanta[] | null>(null) // objetos escolhidos pra virar vista
   const [medirMovel, setMedirMovel] = useState<null | { tipo: TipoMovel; v?: ValoresMovel; trocar?: number[] }>(null) // quadrinho de medidas (novo ou já colocado)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
@@ -1806,6 +1809,51 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!r) { setAviso('Selecione pelo menos dois itens desenhados pra agrupar.'); return }
     commit(r.ed); edRef.current = r.ed; setSel(r.keys)
     setAviso(selRef.current.some(k => k[0] === 'o') ? 'Agrupado (traços do arquivo original ficaram de fora).' : 'Agrupado: agora anda tudo junto.')
+  }
+  /** Os objetos escolhidos na planta, prontos pra virar vista. */
+  function abrirVista() {
+    const e0 = edRef.current, m = modelRef.current; if (!m) return
+    const itens: ItemPlanta[] = [], grupos = new Map<string, string[]>()
+    for (const k of selRef.current) {
+      const id = Number(k.slice(1))
+      if (k[0] === 'c') {
+        const c = e0.cp.find(x => x.id === id), o = c && m.objs[c.src], b = bboxOf(e0, k)
+        if (!c || !o || o.kind !== 'LIB' || !b) continue
+        const nome = o.name.startsWith(PREFIXO_MOVEL) ? o.name.slice(PREFIXO_MOVEL.length) : o.name
+        const f = Math.hypot(c.xf[2], c.xf[3]) || 1
+        itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f] })
+      } else if (k[0] === 's') {
+        const s = e0.shapes.find(x => x.id === id)
+        if (!s || !['rect', 'circle', 'area', 'line'].includes(s.kind)) continue
+        const g = s.grupo !== undefined ? 'g' + s.grupo : k
+        grupos.set(g, [...(grupos.get(g) ?? []), k])
+      }
+    }
+    let n = 0
+    for (const keys of Array.from(grupos.values())) { const b = unionBox(e0, keys); if (b && b[2] > b[0] && b[3] > b[1]) itens.push({ nome: `Desenho ${++n} (${((b[2] - b[0]) * m.unitToMeters).toFixed(2).replace('.', ',')} × ${((b[3] - b[1]) * m.unitToMeters).toFixed(2).replace('.', ',')} m)`, tipo: 'desenho', caixa: b }) }
+    if (!itens.length) { setAviso('Selecione na planta os móveis que vão aparecer na vista.'); return }
+    setVistaDe(itens)
+  }
+  /** Desenha a vista à direita de tudo, com cada objeto agrupado. */
+  function criarVista(olhando: Olhando, peDireito: number, medidas: Medida[]) {
+    const e0 = edRef.current, m = modelRef.current; if (!m || !vistaDe) return
+    const u = 1 / m.unitToMeters
+    const tracos = montarVista(vistaDe, medidas.map(x => ({ altura: x.altura * u, piso: x.piso * u })), olhando, peDireito * u, stroke)
+    const tudo = unionBox(e0, [...e0.shapes.map(s => 's' + s.id), ...e0.cp.map(c => 'c' + c.id)])
+    const direita = Math.max(tudo?.[2] ?? 0, ...regioes.map(r => r.x1)), base = unionBox(e0, selRef.current)?.[1] ?? 0
+    const x0 = direita + 1 * u
+    let prox = e0.next
+    const grupos = new Map<number, number>()
+    for (const t of tracos) if (t.item >= 0 && !grupos.has(t.item)) grupos.set(t.item, prox++)
+    const novas: Shape[] = tracos.map(t => ({
+      id: prox++, kind: t.kind, stroke: t.stroke, fill: t.fill, vista: true, grupo: grupos.get(t.item),
+      pts: t.kind === 'circle' ? [t.pts[0] + x0, t.pts[1] + base, t.pts[2]] : t.pts.map((v, i) => v + (i % 2 ? base : x0)),
+    }) as Shape)
+    commit({ ...e0, shapes: [...e0.shapes, ...novas], next: prox })
+    setVistaDe(null); setSel([])
+    const largura = Math.max(...novas[0].pts.filter((_, i) => i % 2 === 0)) - x0
+    fitBox(x0 - 0.5 * u, base - 0.5 * u, x0 + largura + 0.5 * u, base + peDireito * u + 0.5 * u)
+    setAviso('Vista criada. Clique num objeto e use Medidas pra mudar a altura (a base fica no lugar).')
   }
   function actDesagrupar() { const e2 = desagrupar(edRef.current, selRef.current); commit(e2); edRef.current = e2; setAviso('Grupo desfeito.') }
   /** Repetir cópia (COPY do AutoCAD): o 1º clique é o ponto base; cada clique seguinte coloca mais uma (ou N em linha). */
@@ -4713,6 +4761,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </div>
       )}
 
+      {vistaDe && model && <CadElevacaoModal itens={vistaDe} unitToMeters={model.unitToMeters} onOk={criarVista} onCancel={() => setVistaDe(null)} />}
       {medirMovel && <CadMovelModal tipo={medirMovel.tipo} inicial={medirMovel.v} confirmar={medirMovel.trocar ? 'Aplicar' : 'Colocar na planta'} onCancel={() => setMedirMovel(null)}
         onOk={v => { const b = blocoMovel(medirMovel.tipo, v); if (medirMovel.trocar) trocarMovel(medirMovel.trocar, b); else colocarMovel(b); setMedirMovel(null) }} />}
       {nomePasta && <CadNomeArquivo sugestao={nomePasta.sugestao} onOk={n => nomePasta.ok(n)} onCancel={() => nomePasta.ok(null)} />}
@@ -4874,6 +4923,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <AB onClick={() => actPaste()} icon={<ClipboardPaste className="w-3.5 h-3.5" />} label="Colar" disabled={!clip.current} />
               <AB onClick={actDuplicate} icon={<CopyPlus className="w-3.5 h-3.5" />} label="Duplicar" disabled={!sel.length} />
               <AB onClick={actAgrupar} icon={<Group className="w-3.5 h-3.5" />} label="Agrupar (Cmd+G)" disabled={sel.length < 2} />
+              <button onClick={abrirVista} disabled={!sel.length} title="Gerar a vista (elevação) dos objetos selecionados" className="flex items-center gap-1 text-[11px] px-2 py-1 rounded-lg text-navy-muted hover:bg-surface-secondary disabled:opacity-40">Vista</button>
               <AB onClick={actDesagrupar} icon={<Ungroup className="w-3.5 h-3.5" />} label="Desagrupar (Cmd+Shift+G)" disabled={!sel.some(k => grupoDaChave(ed, k) !== undefined)} />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <AB onClick={() => actRotate(90)} icon={<RotateCw className="w-3.5 h-3.5" />} label="Girar 90°" disabled={!sel.length} />

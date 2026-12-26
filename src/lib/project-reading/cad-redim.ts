@@ -62,9 +62,10 @@ export function arrastarAlca(shapes: Shape[], i: number, x: number, y: number, m
   return esticar(shapes, de, para)
 }
 
-/** Medidas digitadas, prendendo o canto de cima à esquerda. */
+/** Medidas digitadas, prendendo o canto de cima à esquerda (na vista, o de baixo: o piso). */
 export function comTamanho(shapes: Shape[], w: number, h: number): Shape[] {
   const de = caixaDe(shapes)
   const nw = de[2] - de[0] > 1e-9 && w > 0 ? w : de[2] - de[0], nh = de[3] - de[1] > 1e-9 && h > 0 ? h : de[3] - de[1]
+  if (shapes.every(s => s.vista)) return esticar(shapes, de, [de[0], de[1], de[0] + nw, de[1] + nh])
   return esticar(shapes, de, [de[0], de[3] - nh, de[0] + nw, de[3]])
 }
