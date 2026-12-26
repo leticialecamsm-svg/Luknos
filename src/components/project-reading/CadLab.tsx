@@ -597,7 +597,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const out: number[] = []
     for (let i = 0; i < s.pts.length; i += 2) out.push(...ap6(T, s.pts[i], s.pts[i + 1]))
     const areas = s.areas?.map(a => { const q: number[] = []; for (let i = 0; i < a.pts.length; i += 2) q.push(...ap6(T, a.pts[i], a.pts[i + 1])); return { ...a, pts: q } })
-    return { ...s, areas, pts: out, rotulo: s.rotulo ? ap6(T, ...s.rotulo) : undefined, rot: s.kind === 'text' ? (s.rot ?? 0) + Math.atan2(T[1], T[0]) : s.rot }
+    // espelhar inverte o lado: pra onde a porta abre e pra onde os spots do trilho/perfil saem
+    const espelhou = T[0] * T[3] - T[1] * T[2] < 0
+    const lado = espelhou && s.kind === 'porta' ? (s.lado === -1 ? 1 : -1) : s.lado
+    const itens = espelhou && s.itens ? s.itens.map(it => (it.t === 'spot' ? { ...it, lado: ((it.lado ?? 1) === -1 ? 1 : -1) as 1 | -1 } : it)) : s.itens
+    return { ...s, lado, itens, areas, pts: out, rotulo: s.rotulo ? ap6(T, ...s.rotulo) : undefined, rot: s.kind === 'text' ? (s.rot ?? 0) + Math.atan2(T[1], T[0]) : s.rot }
   }
   const xfDim = (d: Dim, T: M6): Dim => {
     const [ax, ay] = ap6(T, d.ax, d.ay), [bx, by] = ap6(T, d.bx, d.by)
