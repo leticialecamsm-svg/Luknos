@@ -1824,12 +1824,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (k[0] === 'o') { const b = bboxOf(e0, k); if (b) itens.push({ nome: '', tipo: 'parede', caixa: b }) }
       else if (k[0] === 'c') {
         const c = e0.cp.find(x => x.id === id), o = c && m.objs[c.src], b = bboxOf(e0, k)
-        if (!c || !o || o.kind !== 'LIB' || !b) continue
+        if (!c || !o || !b) continue
+        // cópia de traço do desenho original (parede colada ou duplicada): só dá a largura
+        if (o.kind !== 'LIB') { itens.push({ nome: '', tipo: 'parede', caixa: b }); continue }
         const nome = o.name.startsWith(PREFIXO_MOVEL) ? o.name.slice(PREFIXO_MOVEL.length) : o.name
         const f = Math.hypot(c.xf[2], c.xf[3]) || 1
         itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f], chaves: [k] })
       } else if (k[0] === 's') {
         const s = e0.shapes.find(x => x.id === id)
+        if (s && (s.kind === 'porta' || s.kind === 'janela')) { const b = bboxOf(e0, k); if (b) itens.push({ nome: '', tipo: 'parede', caixa: b }) }
         if (!s || !['rect', 'circle', 'area', 'line'].includes(s.kind)) continue
         const g = s.grupo !== undefined ? 'g' + s.grupo : k
         grupos.set(g, [...(grupos.get(g) ?? []), k])

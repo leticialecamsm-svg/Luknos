@@ -2,7 +2,7 @@
 
 // Antes de gerar a vista: pra que parede está olhando, o pé-direito e a altura de cada objeto.
 import { useState } from 'react'
-import { alturaPadrao, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
+import { alturaPadrao, montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 
 export function CadElevacaoModal({ itens, unitToMeters, onVer, onOk, onCancel }: { itens: ItemPlanta[]; unitToMeters: number; onVer: (chaves: string[]) => void; onOk: (olhando: Olhando, peDireito: number, medidas: Medida[]) => void; onCancel: () => void }) {
   const [olhando, setOlhando] = useState<Olhando>('cima')
@@ -27,6 +27,10 @@ export function CadElevacaoModal({ itens, unitToMeters, onVer, onOk, onCancel }:
           </select></label>
         <label className="block text-[11px] text-gray-500">Pé-direito (cm)
           <input autoFocus inputMode="numeric" value={pe} onChange={e => setPe(e.target.value)} className="w-full text-sm border border-gray-300 rounded-lg px-2 py-1.5 text-gray-800" /></label>
+        {(() => {
+          const parede = montarVista(itens, itens.map(() => ({ altura: 0, piso: 0 })), olhando, 1, '#000')[0].pts
+          return <p className="text-[11px] text-gray-600">Largura da parede na vista: <b>{((parede[2] - parede[0]) * unitToMeters).toFixed(2).replace('.', ',')} m</b></p>
+        })()}
         <table className="w-full text-[11px] text-gray-600">
           <thead><tr className="text-gray-400"><th className="text-left font-normal">Objeto</th><th className="font-normal">Altura</th><th className="font-normal">Do piso</th></tr></thead>
           <tbody>
