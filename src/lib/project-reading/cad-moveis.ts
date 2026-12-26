@@ -137,6 +137,23 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     linha(add, [[-w / 2 + t, -d / 2 + 0.018], [w / 2 - t, -d / 2 + 0.018]])
     for (const x of [-w / 2 + 0.035, w / 2 - 0.035]) for (const y of [-d / 2 + 0.04, d / 2 - 0.022]) circ(add, x, y, 0.012)
   } },
+  { id: 'lateral', rotulo: 'Mesa lateral', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 45 }], desenho: (add, w) => { circ(add, 0, 0, w / 2); circ(add, 0, 0, w / 2 - 0.025) } },
+  // composição de duas: a maior por cima, a menor aparece só no pedaço que sobra ao lado
+  { id: 'lateraldupla', rotulo: 'Mesa lateral dupla', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Diâmetro maior (cm)', padrao: 50 }, { key: 'd', rotulo: 'Diâmetro menor (cm)', padrao: 35 }], desenho: (add, w, d) => {
+    const R = w / 2, r = d / 2, dist = Math.max(R, r) + Math.min(R, r) * 0.35, total = dist + R + r, a = -total / 2 + R, b = a + dist
+    circ(add, a, 0, R); circ(add, a, 0, R - 0.025)
+    // só o arco da menor que fica fora da maior
+    for (const [raio, k] of [[r, 0], [r - 0.025, 0]] as const) {
+      const cos = Math.max(-1, Math.min(1, (R * R - dist * dist - raio * raio) / (2 * dist * raio))), corte = (Math.acos(cos) * 180) / Math.PI
+      linha(add, arco(b + k, 0, raio, -corte, corte, 32))
+    }
+  } },
+  // tapete: a borda interna e as franjas nas pontas
+  { id: 'tapete', rotulo: 'Tapete', cat: 'Estar', campos: medidas(200, 150), desenho: (add, w, d) => {
+    const f = Math.min(0.05, w / 20), m = Math.min(0.1, Math.min(w, d) / 10)
+    ret(add, -w / 2 + f, -d / 2, w / 2 - f, d / 2); ret(add, -w / 2 + f + m, -d / 2 + m, w / 2 - f - m, d / 2 - m)
+    for (let y = -d / 2 + 0.02; y < d / 2; y += 0.05) { add([-w / 2, y], [-w / 2 + f, y]); add([w / 2 - f, y], [w / 2, y]) }
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', cantos: true, campos: medidas(180, 40), desenho: (add, w, d, _n, _p, c) => { retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
@@ -150,7 +167,7 @@ export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(
 
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
-  if (t.id === 'redonda') return `${t.rotulo} Ø ${v.w}`
+  if (t.id === 'redonda' || t.id === 'lateral') return `${t.rotulo} Ø ${v.w}`
   const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : ''
   return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}${v.c?.some(r => r > 0) ? ` · cantos ${v.c.join('-')}` : ''}`
 }

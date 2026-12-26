@@ -14,6 +14,8 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, arredondarCanto, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
+import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/cad-redim'
+import { CadRedimensionar } from './CadRedimensionar'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
@@ -513,7 +515,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance' | 'caixa'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'redim' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance' | 'caixa'
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -711,6 +713,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(applyXf(edRef.current, selRef.current, rotAbout(deg, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2)))
   }
   // aumenta/diminui blocos selecionados (só blocos e cópias; formas desenhadas não mudam)
+  /** Seleção só de formas desenhadas que dá pra redimensionar (com os preenchimentos delas). */
+  function formasEscolhidas(e: Edits, keys: string[]) {
+    return keys.length && keys.every(k => k[0] === 's') ? paraRedimensionar(e.shapes, keys.map(k => Number(k.slice(1)))) : null
+  }
   function actScale(f: number) {
     const keys = selRef.current.filter(k => k[0] === 'c' || k[0] === 'o')
     const b = unionBox(edRef.current, keys); if (!b || !keys.length || !(f > 0)) return
@@ -3198,6 +3204,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x, y); ctx.stroke(); ctx.setLineDash([])
       ctx.beginPath(); ctx.arc(x, y, 6.5, 0, Math.PI * 2); ctx.fillStyle = '#fbbf24'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke()
     }
+    // alças das formas desenhadas (linha, retângulo, círculo, área, grupo)
+    if (!printing && tool === 'select') {
+      const grupo = formasEscolhidas(ed, sel)
+      if (grupo) for (const a of alcasDe(grupo)) {
+        const [x, y] = toScreen(a.x, a.y, w, h)
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.5
+        ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8)
+      }
+    }
     // alças de redimensionar e medida da fita/perfil selecionado
     if (!printing && tool === 'select' && sel.length === 1) {
       const s = ed.shapes.find(x => 's' + x.id === sel[0])
@@ -3265,8 +3280,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.fillStyle = cor; ctx.globalAlpha = padrao ? 0.3 : 1; ctx.fill('evenodd'); ctx.globalAlpha = 1
       if (padrao) (padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, a0, b0, a1, b1, 0.04 * scale / model!.unitToMeters, cor)
     }
+    function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => Number(ehMovel(model.objs[b.src]?.name ?? '')) - Number(ehMovel(model.objs[a.src]?.name ?? '')))) pintarMovel(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -3668,6 +3684,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const k = d ? [[d.ax, d.ay], [d.bx, d.by]].findIndex(([x, y]) => Math.abs(x - wx) <= tol && Math.abs(y - wy) <= tol) : -1
       if (d && k >= 0) { gesture.current = { type: 'dimponta', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: d.id, grip: k, moved: false }; return }
     }
+    const escolhidas = formasEscolhidas(edRef.current, selRef.current)
+    if (escolhidas && tool === 'select' && !e.shiftKey) {
+      const tol = 7 / view.current.scale, gi = alcasDe(escolhidas).findIndex(a => Math.abs(a.x - wx) <= tol && Math.abs(a.y - wy) <= tol)
+      if (gi >= 0) { gesture.current = { type: 'redim', x: px, y: py, cx: 0, cy: 0, base: edRef.current, grip: gi, moved: false }; return }
+    }
     if (selRef.current.length === 1) { // alça do perfil/fita selecionado tem prioridade
       const s = edRef.current.shapes.find(x => 's' + x.id === selRef.current[0])
       if (s && (isTape(s) || isRoom(s) || s.kind === 'trilho')) {
@@ -3766,6 +3787,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => { if (i !== g.grip) return it; const f = projetar(x.pts, wx, wy), q = pontoEm(x.pts, f), lado = (q.ux * (wy - q.y) - q.uy * (wx - q.x)) >= 0 ? 1 : -1; return { ...it, f, lado } }) })) })
       return
     }
+    if (g?.type === 'redim' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      const grupo = formasEscolhidas(g.base, selRef.current); if (!grupo) return
+      const snap = findSnap(wx, wy, new Set(grupo.map(x => 's' + x.id)))
+      setHover(snap)
+      const novas = new Map(arrastarAlca(grupo, g.grip!, snap ? snap.x : wx, snap ? snap.y : wy, 0.02 / u2m).map(x => [x.id, x]))
+      setEd({ ...g.base, shapes: g.base.shapes.map(x => novas.get(x.id) ?? x) })
+      return
+    }
     if (g?.type === 'grip' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
@@ -3856,7 +3887,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance' || g.type === 'caixa') && g.base) {
+    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'redim' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance' || g.type === 'caixa') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current
@@ -4851,6 +4882,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 const lido = nomes[0] ? lerMovel(nomes[0]) : null
                 if (!lido || cps.length !== sel.length || !nomes.every(n => lerMovel(n)?.tipo.id === lido.tipo.id)) return null
                 return <button onClick={() => setMedirMovel({ tipo: lido.tipo, v: lido.v, trocar: cps.map(c => c.id) })} title="Mudar as medidas deste móvel" className="flex items-center gap-1 text-[11px] ml-1 px-2 py-1 rounded-lg bg-violet-50 border border-violet-200 text-violet-700 font-semibold"><Ruler className="w-3 h-3" /> Medidas</button>
+              })()}
+              {(() => {
+                const grupo = formasEscolhidas(ed, sel)
+                if (!grupo || !model || grupo.every(x => x.kind === 'arrow')) return null
+                return <CadRedimensionar key={sel.join()} shapes={grupo} unitToMeters={model.unitToMeters}
+                  onOk={novas => { const porId = new Map(novas.map(x => [x.id, x])); commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => porId.get(x.id) ?? x) }) }} />
               })()}
               {selShapes.some(x => x.kind === 'text' || x.kind === 'arrow') && (() => {
                 const st = selShapes.filter(x => x.kind === 'text' || x.kind === 'arrow'), t1 = st[0]
