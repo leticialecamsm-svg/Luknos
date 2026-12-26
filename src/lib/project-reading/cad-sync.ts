@@ -6,7 +6,7 @@
 import type { CadModel, LibBlock } from './cad'
 import { cortesParaSalvar, cortesDeVolta, type Edits, type Shape, type Dim, type Cp, type M6, type Spec, type ItemModelo, type Corte } from './cad-state'
 
-type CpFio = { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }
+type CpFio = { grupo?: number; id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }
 export interface Pacote {
   de: string
   shapes?: { up: Shape[]; del: number[] }
@@ -47,7 +47,7 @@ export function diferenca(model: CadModel, a: Edits, b: Edits, de: string, libDe
     p.cp = { del: c.del, up: c.up.map(x => {
       const o = model.objs[x.src]
       if (o.kind === 'LIB') { const d = libDefs.get(o.name); if (d) libs.set(o.name, d) }
-      return { id: x.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: x.xf, attrs: x.attrs, spec: x.spec }
+      return { id: x.id, grupo: x.grupo, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: x.xf, attrs: x.attrs, spec: x.spec }
     }) }
     if (libs.size) p.libs = Array.from(libs.values())
   }
@@ -78,7 +78,7 @@ export function aplicar(e: Edits, p: Pacote, porHandle: Map<string, number>, obj
     const up: Cp[] = []
     for (const c of p.cp.up) {
       const src = 'lib' in c.ref ? obj(c.ref.lib) : porHandle.get(c.ref.h)
-      if (src !== undefined) up.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
+      if (src !== undefined) up.push({ id: c.id, grupo: c.grupo, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
     }
     cp = junta(e.cp, { up, del: p.cp.del })
   }

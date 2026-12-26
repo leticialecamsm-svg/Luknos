@@ -27,6 +27,7 @@ export interface Shape {
   wm?: number; volt?: number // fita: potência por metro e tensão
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
   caixaW?: number /* texto/seta: largura da caixa (quebra em linhas); vazio = automática */; opac?: number /* texto/seta: opacidade do balão (fundo = fill) */; borda?: boolean /* texto/seta: contorno do balão */
+  grupo?: number /* itens agrupados andam juntos */
   vertical?: boolean /* perfil/fita descendo na parede: na planta é um ponto; a altura fica em `metros` */
   padrao?: 'madeira' | 'marmore' /* veios de madeira (marcenaria) ou de mármore (bancada); vazio = cor lisa */
   fonte?: number[] /* área (parede): ids das linhas que a formam */
@@ -44,8 +45,8 @@ export interface Shape {
   areas?: AreaMedida[] // ambiente: áreas internas medidas à parte (bancada, mesa...)
   abertas?: number[] // ambiente: paredes integradas com o vizinho (parede i = ponto i → i+1)
 }
-export interface Dim { id: number; ax: number; ay: number; bx: number; by: number; off: number }
-export interface Cp { id: number; src: number; xf: M6; attrs?: Record<string, string>; spec?: Spec }
+export interface Dim { grupo?: number; id: number; ax: number; ay: number; bx: number; by: number; off: number }
+export interface Cp { grupo?: number; id: number; src: number; xf: M6; attrs?: Record<string, string>; spec?: Spec }
 /** Item trazido de outro desenho, pronto pra colocar. */
 export interface ItemModelo {
   key: string; kind: 'bloco' | 'perfil' | 'fita'; nome: string; spec: Spec
@@ -68,7 +69,7 @@ export interface SavedState {
   v: 1
   ov: [string, M6 | null][]
   ovg?: [M6 | null, string[]][] // mesmas alterações agrupadas por matriz (girar o desenho todo = 1 grupo)
-  cp: { id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }[]
+  cp: { grupo?: number; id: number; ref: { h: string } | { lib: string }; xf: M6; attrs?: Record<string, string>; spec?: Spec }[]
   shapes: Shape[]
   dims: Dim[]
   next: number
@@ -121,7 +122,7 @@ export function serializeState(model: CadModel, ed: Edits, layerVis: boolean[], 
   const cp: SavedState['cp'] = ed.cp.map(c => {
     const o = model.objs[c.src]
     if (o.kind === 'LIB') used.add(o.name)
-    return { id: c.id, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: c.xf, attrs: c.attrs, spec: c.spec }
+    return { id: c.id, grupo: c.grupo, ref: o.kind === 'LIB' ? { lib: o.name } : { h: o.h }, xf: c.xf, attrs: c.attrs, spec: c.spec }
   })
   return {
     v: 1,
@@ -163,7 +164,7 @@ export function restoreState(base: CadModel, saved: SavedState) {
   const cp: Cp[] = []
   for (const c of saved.cp ?? []) {
     const src = 'lib' in c.ref ? libObj.get(c.ref.lib) : byHandle.get(c.ref.h)
-    if (src === undefined) lost++; else cp.push({ id: c.id, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
+    if (src === undefined) lost++; else cp.push({ id: c.id, grupo: c.grupo, src, xf: c.xf, attrs: c.attrs, spec: c.spec })
   }
   let edits: Edits = { ov, cp, shapes: saved.shapes ?? [], dims: saved.dims ?? [], next: saved.next ?? 1, modelos: saved.modelos, cut: saved.cut ? cortesDeVolta(base, saved.cut, byHandle) : undefined }
   // guias (linhas ciano tracejadas) salvas com milhões de metros por causa de um traço perdido: reencurta em torno do ponto de origem

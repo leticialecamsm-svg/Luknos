@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import { Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, CookingPot, WashingMachine } from 'lucide-react'
+import { Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -93,6 +93,7 @@ import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
 import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import CadHistorico from './CadHistorico'
+import { agrupar, desagrupar, comGrupo, grupoDaChave } from '@/lib/project-reading/cad-grupo'
 import { mesclar, pacoteEntre, igual } from '@/lib/project-reading/cad-colab'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, getCadState, restoreCadVersion, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
@@ -273,8 +274,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const edRef = useRef(ed); edRef.current = ed
   const past = useRef<Edits[]>([])
   const future = useRef<Edits[]>([])
-  const [sel, setSel] = useState<string[]>([])
+  const [sel, setSelSo] = useState<string[]>([])
   const selRef = useRef(sel); selRef.current = sel
+  /** Seleciona levando o grupo junto. */
+  const setSel = (v: string[] | ((antes: string[]) => string[])) => {
+    const antes = selRef.current, novo = typeof v === 'function' ? v(antes) : v
+    selRef.current = comGrupo(edRef.current, novo, antes); setSelSo(selRef.current)
+  }
   const clip = useRef<{ ed: Edits; keys: string[] } | null>(null)
   const [draft, setDraft] = useState<number[][]>([]) // pontos já clicados da ferramenta atual
   const [stroke, setStroke] = useState('#a9b0b2')
@@ -660,6 +666,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k[0] === 's') { const s = from.shapes.find(s => s.id === id); if (!s) continue; shapes.push({ ...xfShape(s, T), id: next }); nk.push('s' + next++) }
       else { const d = from.dims.find(d => d.id === id); if (!d) continue; dims.push({ ...xfDim(d, T), id: next }); nk.push('d' + next++) }
     }
+    // cópia de um grupo vira outro grupo, pra não andar junto com o original
+    const novosGrupos = new Map<number, number>(), feitos = new Set(nk)
+    const regrupa = <T extends { id: number; grupo?: number }>(t: string, l: T[]) => l.forEach((x, i) => {
+      if (x.grupo === undefined || !feitos.has(t + x.id)) return
+      if (!novosGrupos.has(x.grupo)) novosGrupos.set(x.grupo, next++)
+      l[i] = { ...x, grupo: novosGrupos.get(x.grupo) }
+    })
+    regrupa('s', shapes); regrupa('c', cp); regrupa('d', dims)
     // fonte copiada junto com a sua fita passa a apontar pra cópia
     const remap = new Map<number, number>()
     keys.filter(k => k[0] === 's').forEach(k => { const i = keys.indexOf(k); if (nk[i]) remap.set(Number(k.slice(1)), Number(nk[i].slice(1))) })
@@ -1736,6 +1750,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     commit(r.ed); setSel(r.keys)
   }
   function actDuplicate() { actCopy(); actPaste() }
+  function actAgrupar() {
+    const r = agrupar(edRef.current, selRef.current)
+    if (!r) { setAviso('Selecione pelo menos dois itens desenhados pra agrupar.'); return }
+    commit(r.ed); edRef.current = r.ed; setSel(r.keys)
+    setAviso(selRef.current.some(k => k[0] === 'o') ? 'Agrupado (traços do arquivo original ficaram de fora).' : 'Agrupado: agora anda tudo junto.')
+  }
+  function actDesagrupar() { const e2 = desagrupar(edRef.current, selRef.current); commit(e2); edRef.current = e2; setAviso('Grupo desfeito.') }
   /** Repetir cópia (COPY do AutoCAD): o 1º clique é o ponto base; cada clique seguinte coloca mais uma (ou N em linha). */
   function copiarEmSerie(p: number[]) {
     const keys = selRef.current
@@ -1811,7 +1832,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         else {
           const poly = faixaDeLinhas(linhas.map(x => x.pts), 0.002 / (m?.unitToMeters ?? 1))
           if (!poly) { setAviso('Não consegui fechar a parede: as pontas das linhas precisam se tocar.'); return }
-          commit({ ...e0, shapes: [{ id: e0.next, kind: 'area', pts: poly, stroke: patch.fill, fill: patch.fill, fonte: linhas.map(x => x.id), padrao: patch.padrao ?? padraoFill }, ...sem], next: e0.next + 1 })
+          commit({ ...e0, shapes: [{ id: e0.next, kind: 'area', pts: poly, stroke: patch.fill, fill: patch.fill, fonte: linhas.map(x => x.id), grupo: linhas.every(x => x.grupo === linhas[0].grupo) ? linhas[0].grupo : undefined, padrao: patch.padrao ?? padraoFill }, ...sem], next: e0.next + 1 })
           setAviso(null)
           return
         }
@@ -3631,7 +3652,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         keys = keys.includes(hit) ? keys.filter(k => k !== hit) : [...keys, hit]
         setSel(keys); return
       }
-      if (!keys.includes(hit)) { keys = [hit]; setSel(keys) }
+      if (!keys.includes(hit)) { keys = comGrupo(edRef.current, [hit]); setSel(keys) }
       if (hit[0] === 'd' && keys.length === 1) {
         gesture.current = { type: 'dimdrag', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: Number(hit.slice(1)), moved: false }
       } else {
@@ -4332,6 +4353,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'c') { actCopy(); return }
       if (mod && k === 'v') { ev.preventDefault(); actPaste(); return }
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
+      if (mod && k === 'g') { ev.preventDefault(); ev.shiftKey ? actDesagrupar() : actAgrupar(); return }
       if (mod) return
       if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
       if (k === 'escape') { setRecorte(null); limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
@@ -4750,6 +4772,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <AB onClick={actCopy} icon={<Copy className="w-3.5 h-3.5" />} label="Copiar" disabled={!sel.length} />
               <AB onClick={() => actPaste()} icon={<ClipboardPaste className="w-3.5 h-3.5" />} label="Colar" disabled={!clip.current} />
               <AB onClick={actDuplicate} icon={<CopyPlus className="w-3.5 h-3.5" />} label="Duplicar" disabled={!sel.length} />
+              <AB onClick={actAgrupar} icon={<Group className="w-3.5 h-3.5" />} label="Agrupar (Cmd+G)" disabled={sel.length < 2} />
+              <AB onClick={actDesagrupar} icon={<Ungroup className="w-3.5 h-3.5" />} label="Desagrupar (Cmd+Shift+G)" disabled={!sel.some(k => grupoDaChave(ed, k) !== undefined)} />
               <span className="w-px h-5 bg-gray-200 mx-1" />
               <AB onClick={() => actRotate(90)} icon={<RotateCw className="w-3.5 h-3.5" />} label="Girar 90°" disabled={!sel.length} />
               <input value={angulo} onChange={e => setAngulo(e.target.value)} className="w-12 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" title="Ângulo em graus (anti-horário)" />
