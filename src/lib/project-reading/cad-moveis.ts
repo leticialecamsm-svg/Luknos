@@ -91,6 +91,16 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     ret(add, w / 2 - 0.09, -d / 2 - 0.025, w / 2 - 0.05, -d / 2)
     linha(add, [[-w / 2, -d / 2 + porta], [w / 2, d / 2]])
   } },
+  // tanque: cuba com o esfregador inclinado na frente e a torneira atrás
+  { id: 'tanque', rotulo: 'Tanque', cat: 'Lavanderia', campos: medidas(60, 50), desenho: (add, w, d) => {
+    const x = w / 0.6, y = d / 0.5 // o desenho base é de 60 × 50
+    const l = (pts: Pt[], fechada = false) => linha(add, pts.map(([a, b]) => [a * x, b * y] as Pt), fechada)
+    l([[-0.3, -0.25], [0.3, -0.25], [0.3, 0.25], [-0.3, 0.25]], true)
+    l([[-0.25, 0.14], [0.25, 0.14], [0.22, -0.21], [-0.22, -0.21]], true)
+    l([[-0.232, -0.07], [0.232, -0.07]])
+    for (const yy of [-0.105, -0.14, -0.175]) l([[-0.19, yy], [0.19, yy]])
+    circ(add, 0, 0.04 * y, 0.022); circ(add, 0, 0.195 * y, 0.022); ret(add, -0.01, 0.195 * y - 0.105, 0.01, 0.195 * y - 0.02) // torneira não estica
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', campos: medidas(180, 40), desenho: (add, w, d) => { ret(add, -w / 2, -d / 2, w / 2, d / 2); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
@@ -117,6 +127,8 @@ export function blocoMovel(t: TipoMovel, valores: ValoresMovel): LibBlock {
 /** De volta do nome do bloco pro tipo e medidas (null = móvel de medida fixa). */
 export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | null {
   if (!ehMovel(nome)) return null
+  // tanque colocado quando a medida era fixa
+  if (nome === PREFIXO_MOVEL + 'Tanque') return { tipo: TIPOS_MOVEL.find(t => t.id === 'tanque')!, v: { w: 60, d: 50 } }
   const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
   const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
   if (!m || !tipo) return null
@@ -136,7 +148,7 @@ const cama = (nome: string, larg: number, comp: number, travesseiros: number) =>
 export const CATEGORIA_MOVEL: Record<string, string> = {
   'Cadeira de jantar': 'Assentos', 'Cadeira de escritório': 'Assentos', 'Cadeira padrão': 'Assentos', 'Poltrona': 'Assentos',
   'Cooktop 2 bocas': 'Cozinha', 'Cooktop 4 bocas': 'Cozinha', 'Cooktop 6 bocas': 'Cozinha',
-  'Máquina de lavar (abre em cima)': 'Lavanderia', 'Lava e seca (abre na frente)': 'Lavanderia', 'Tanque': 'Lavanderia',
+  'Máquina de lavar (abre em cima)': 'Lavanderia', 'Lava e seca (abre na frente)': 'Lavanderia',
   'Cama de solteiro 88 × 188': 'Dormitório', 'Cama de casal 138 × 188': 'Dormitório', 'Cama queen 158 × 198': 'Dormitório', 'Cama king 193 × 203': 'Dormitório',
 }
 
@@ -166,14 +178,6 @@ export function blocosMoveis(): LibBlock[] {
       const bojo = (rx: number, ry: number) => arco(0, 0, 1, 180, 360, 24).map(([x, y]) => [x * rx, -0.29 + y * ry] as Pt)
       linha(add, bojo(0.2, 0.07)); linha(add, bojo(0.14, 0.04))
       ret(add, -0.265, -0.315, -0.225, -0.29)
-    }),
-    // tanque: cuba com o esfregador inclinado na frente e a torneira atrás
-    bloco('Tanque', add => {
-      ret(add, -0.3, -0.25, 0.3, 0.25)
-      linha(add, [[-0.25, 0.14], [0.25, 0.14], [0.22, -0.21], [-0.22, -0.21]], true)
-      linha(add, [[-0.232, -0.07], [0.232, -0.07]])
-      for (const y of [-0.105, -0.14, -0.175]) linha(add, [[-0.19, y], [0.19, y]])
-      circ(add, 0, 0.04, 0.022); circ(add, 0, 0.195, 0.022); ret(add, -0.01, 0.09, 0.01, 0.175)
     }),
     cama('Cama de solteiro 88 × 188', 0.88, 1.88, 1),
     cama('Cama de casal 138 × 188', 1.38, 1.88, 2),
