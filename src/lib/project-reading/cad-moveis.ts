@@ -33,6 +33,8 @@ export interface CampoMovel { key: 'w' | 'd' | 'n' | 'p'; rotulo: string; padrao
 export interface TipoMovel {
   id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia'
   campos: CampoMovel[]
+  /** largura (m) que as cubas ocupam no tampo, pra converter a posição em distância até a borda */
+  cubas?: (w: number, n: number) => number
   /** w e d em metros; n = lugares ou cubas */
   desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number, p: number) => void
 }
@@ -44,7 +46,17 @@ const retangulo2 = (add: (a: Pt, b: Pt) => void, w: number, d: number) => {
   ret(add, -w / 2, -d / 2, w / 2, d / 2); ret(add, -w / 2 + m, -d / 2 + m, w / 2 - m, d / 2 - m)
 }
 
-const cubaNaPosicao: CampoMovel = { key: 'p', rotulo: 'Cuba pra direita (cm, negativo = esquerda)', padrao: 0 }
+// guardado como deslocamento a partir do centro; na janela aparece como distância até a borda direita
+const cubaNaPosicao: CampoMovel = { key: 'p', rotulo: 'Da cuba até a borda direita (cm)', padrao: 0 }
+const larguraDaCubaPia = (w: number, n: number) => Math.min(0.5, (w * 0.8) / n)
+const ocupadoPia = (w: number, n: number) => n * larguraDaCubaPia(w, n) + (n - 1) * 0.04
+const raioDaCubaBancada = (w: number, n: number) => Math.min(0.23, (w / n) * 0.36)
+const ocupadoBancada = (w: number, n: number) => (w * (n - 1)) / n + 2 * raioDaCubaBancada(w, n)
+
+/** Espaço livre (cm) entre a borda direita do tampo e a cuba, com a cuba deslocada `p` cm do centro. A conta é a mesma na volta. */
+export function folgaDireita(t: TipoMovel, v: ValoresMovel, p: number): number {
+  return Math.round((v.w - (t.cubas?.(v.w / 100, v.n ?? 1) ?? 0) * 100) / 2 - p)
+}
 /** Quanto as cubas podem andar sem sair do tampo. `ocupado` = largura do conjunto de cubas. */
 const andar = (p: number, w: number, ocupado: number) => { const max = Math.max(0, (w - ocupado) / 2 - 0.03); return Math.max(-max, Math.min(max, p)) }
 
@@ -68,10 +80,10 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (let i = 1; i < portas; i++) { const x = -w / 2 + (w * i) / portas; linha(add, [[x, -d / 2], [x, d / 2]]) }
   } },
   // bancada: tampo encostado na parede (em cima), cubas ovais com torneira
-  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], desenho: (add, w, d, n, p) => {
+  { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoBancada, desenho: (add, w, d, n, p) => {
     ret(add, -w / 2, -d / 2, w / 2, d / 2)
-    const rx = Math.min(0.23, (w / n) * 0.36), ry = Math.min(0.17, d * 0.32)
-    const dx = andar(p, w, (w * (n - 1)) / n + 2 * rx)
+    const rx = raioDaCubaBancada(w, n), ry = Math.min(0.17, d * 0.32)
+    const dx = andar(p, w, ocupadoBancada(w, n))
     for (let i = 0; i < n; i++) {
       const x = dx - w / 2 + (w * (i + 0.5)) / n, y = -d * 0.07
       for (const k of [1, 0.82]) linha(add, arco(0, 0, 1, 0, 360, 32).map(([px, py]) => [x + px * rx * k, y + py * ry * k] as Pt))
@@ -79,9 +91,9 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     }
   } },
   // pia: tampo encostado na parede (em cima), cubas retangulares com ralo e torneira
-  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], desenho: (add, w, d, n, p) => {
+  { id: 'pia', rotulo: 'Pia de cozinha', cat: 'Cozinha', campos: [...medidas(180, 60), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoPia, desenho: (add, w, d, n, p) => {
     ret(add, -w / 2, -d / 2, w / 2, d / 2)
-    const lc = Math.min(0.5, (w * 0.8) / n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08, dx = andar(p, w, n * lc + (n - 1) * 0.04)
+    const lc = larguraDaCubaPia(w, n), pc = Math.min(0.4, d * 0.62), y = -d * 0.08, dx = andar(p, w, ocupadoPia(w, n))
     for (let i = 0; i < n; i++) {
       const x = dx + (i - (n - 1) / 2) * (lc + 0.04)
       retArredondado(add, x - lc / 2, y - pc / 2, x + lc / 2, y + pc / 2, Math.min(0.06, lc / 4, pc / 4)); circ(add, x, y, 0.025)

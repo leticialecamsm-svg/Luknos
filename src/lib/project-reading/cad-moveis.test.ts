@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, valoresPadrao, contornosDoBloco } from './cad-moveis'
+import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, valoresPadrao, contornosDoBloco, folgaDireita } from './cad-moveis'
 
 describe('blocosMoveis', () => {
   const bs = blocosMoveis()
@@ -62,5 +62,17 @@ describe('posição da cuba', () => {
   it('anda pros dois lados, sem sair do tampo, e volta do nome', () => {
     expect(meio(40)).toBeCloseTo(0.4); expect(meio(-30)).toBeCloseTo(-0.3); expect(meio(300)).toBeLessThan(0.65)
     expect(lerMovel(blocoMovel(pia, { ...valoresPadrao(pia), p: -30 }).name)!.v.p).toBe(-30)
+  })
+})
+
+describe('distância da cuba até a borda', () => {
+  const pia = TIPOS_MOVEL.find(t => t.id === 'pia')!
+  it('bate com o desenho, nos dois sentidos', () => {
+    const v = { w: 200, d: 55, n: 1 }
+    expect(folgaDireita(pia, v, 15)).toBe(60)
+    const p = folgaDireita(pia, v, 60)
+    expect(p).toBe(15)
+    const b = blocoMovel(pia, { ...v, p }), xs = contornosDoBloco(b.name, b.segs)[1].filter((_, i) => i % 2 === 0)
+    expect(1 - Math.max(...xs)).toBeCloseTo(0.6)
   })
 })
