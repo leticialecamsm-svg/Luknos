@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, valoresPadrao } from './cad-moveis'
+import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, valoresPadrao, contornosDoBloco } from './cad-moveis'
 
 describe('blocosMoveis', () => {
   const bs = blocosMoveis()
@@ -36,5 +36,22 @@ describe('móveis de medida livre', () => {
       expect(r.tipo.id).toBe(t.id); expect(r.v).toEqual(valoresPadrao(t))
     }
     expect(lerMovel(PREFIXO_MOVEL + 'Poltrona')).toBeNull()
+  })
+})
+
+describe('preencher móvel', () => {
+  const bloco = (id: string, n = 1) => blocoMovel(TIPOS_MOVEL.find(t => t.id === id)!, { ...valoresPadrao(TIPOS_MOVEL.find(t => t.id === id)!), n })
+  it('pia: o tampo com a cuba vazada', () => {
+    const b = bloco('pia')
+    expect(contornosDoBloco(b.name, b.segs)).toHaveLength(2)
+    const b2 = bloco('pia', 2)
+    expect(contornosDoBloco(b2.name, b2.segs)).toHaveLength(3)
+  })
+  it('tanque e bancada: um buraco por cuba', () => {
+    for (const id of ['tanque', 'bancada']) { const b = bloco(id); expect(contornosDoBloco(b.name, b.segs)).toHaveLength(2) }
+  })
+  it('os outros móveis pintam inteiro, sem anel', () => {
+    const b = bloco('jantar')
+    expect(contornosDoBloco(b.name, b.segs)).toHaveLength(1)
   })
 })

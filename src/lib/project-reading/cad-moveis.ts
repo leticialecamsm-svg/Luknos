@@ -212,3 +212,34 @@ export function blocosMoveis(): LibBlock[] {
     }),
   ]
 }
+
+/**
+ * O que pintar quando se preenche um móvel: os contornos de fora e, na pia, na
+ * bancada e no tanque, as cubas como buracos (o preenchimento fica em volta).
+ * `segs` = x1,y1,x2,y2…; devolve anéis pra preencher com a regra par-ímpar.
+ */
+export function contornosDoBloco(nome: string, segs: ArrayLike<number>): number[][] {
+  const aneis: number[][] = []
+  let atual: number[] = []
+  let folga = 0
+  for (let i = 0; i + 3 < segs.length; i += 4) folga = Math.max(folga, Math.abs(segs[i + 2] - segs[i]), Math.abs(segs[i + 3] - segs[i + 1]))
+  folga *= 1e-4
+  const perto = (ax: number, ay: number, bx: number, by: number) => Math.abs(ax - bx) <= folga && Math.abs(ay - by) <= folga
+  for (let i = 0; i + 3 < segs.length; i += 4) {
+    const n = atual.length
+    if (!n || !perto(atual[n - 2], atual[n - 1], segs[i], segs[i + 1])) atual = [segs[i], segs[i + 1]]
+    atual.push(segs[i + 2], segs[i + 3])
+    if (atual.length >= 8 && perto(atual[0], atual[1], segs[i + 2], segs[i + 3])) { aneis.push(atual.slice(0, -2)); atual = [] }
+  }
+  const area = (r: number[]) => { let a = 0; for (let i = 0; i < r.length; i += 2) { const j = (i + 2) % r.length; a += r[i] * r[j + 1] - r[j] * r[i + 1] } return Math.abs(a / 2) }
+  const dentro = (r: number[], x: number, y: number) => { let c = false; for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) if (r[i + 1] > y !== r[j + 1] > y && x < ((r[j] - r[i]) * (y - r[i + 1])) / (r[j + 1] - r[i + 1]) + r[i]) c = !c; return c }
+  const porTamanho = aneis.map(r => ({ r, a: area(r) })).sort((p, q) => q.a - p.a)
+  const fora: typeof porTamanho = [], cubas: typeof porTamanho = []
+  const temCuba = /(Pia de cozinha|Bancada de banheiro|Tanque)/.test(nome)
+  for (const p of porTamanho) {
+    const pai = fora.find(f => dentro(f.r, p.r[0], p.r[1]))
+    if (!pai) { fora.push(p); continue }
+    if (temCuba && p.a > pai.a * 0.03 && !cubas.some(c => dentro(c.r, p.r[0], p.r[1]))) cubas.push(p)
+  }
+  return [...fora, ...cubas].map(p => p.r)
+}

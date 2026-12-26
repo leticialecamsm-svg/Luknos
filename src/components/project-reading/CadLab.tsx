@@ -14,7 +14,7 @@ import { recortarEdits } from '@/lib/project-reading/cad-folhas'
 import { fillet, ajustarPolilinha, type Ajuste } from '@/lib/project-reading/cad-fillet'
 import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
-import { blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
+import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
 import { caixaDoTexto, ESPACO_LINHA } from '@/lib/project-reading/cad-texto'
@@ -1805,9 +1805,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   function setShapeStyle(patch: Partial<Pick<Shape, 'stroke' | 'fill' | 'estilo' | 'padrao'>>) {
     const ids = new Set(selRef.current.filter(k => k[0] === 's').map(k => Number(k.slice(1))))
+    const m = modelRef.current
+    // móvel (pia, mesa, bancada...) também aceita preenchimento
+    const moveis = new Set(('fill' in patch || 'padrao' in patch) ? edRef.current.cp.filter(c => selRef.current.includes('c' + c.id) && ehMovel(m?.objs[c.src]?.name ?? '')).map(c => c.id) : [])
     const cids = new Set(patch.stroke ? selRef.current.filter(k => k[0] === 'c').map(k => Number(k.slice(1))) : [])
-    if (!ids.size && !cids.size) return
-    const e0 = edRef.current, m = modelRef.current
+    if (!ids.size && !cids.size && !moveis.size) return
+    const pintar = (c: Cp): Cp => {
+      const attrs = { ...(c.attrs ?? {}) }
+      if ('fill' in patch) { if (patch.fill) attrs._fill = patch.fill; else delete attrs._fill }
+      if ('padrao' in patch) { if (patch.padrao) attrs._padrao = patch.padrao; else delete attrs._padrao }
+      else if (patch.fill && !c.attrs?._fill && padraoFill) attrs._padrao = padraoFill
+      return { ...c, attrs }
+    }
+    const e0 = moveis.size ? { ...edRef.current, cp: edRef.current.cp.map(c => (moveis.has(c.id) ? pintar(c) : c)) } : edRef.current
     // dois retângulos, um dentro do outro (ex.: o contorno e o offset): preencher pinta só a faixa entre eles, a parede
     if ('fill' in patch) {
       const rs = e0.shapes.filter(x => ids.has(x.id) && x.kind === 'rect' && x.pts.length === 8)
@@ -3213,8 +3223,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const nomes = mira.guias.map(g => g.tipo).filter(t => t !== 'reto')
       if (nomes.length) { const texto = Array.from(new Set(nomes)).join(' + '); ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(texto, mx + 10, my + 18); ctx.fillStyle = '#4ade80'; ctx.fillText(texto, mx + 10, my + 18) }
     }
+    function pintarMovel(c: Cp) {
+      const o = model!.objs[c.src], cor = c.attrs?._fill
+      if (!cor || !o || !ehMovel(o.name) || !layerVis[o.layer]) return
+      ctx.beginPath()
+      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
+      for (const r of contornosDoBloco(o.name, model!.segs.subarray(o.s0 * 4, o.s1 * 4))) {
+        for (let k = 0; k < r.length; k += 2) { const [wx, wy] = ap6(c.xf, r[k], r[k + 1]), [x, y] = toScreen(wx, wy, w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y); if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
+        ctx.closePath()
+      }
+      const padrao = c.attrs?._padrao
+      ctx.fillStyle = cor; ctx.globalAlpha = padrao ? 0.3 : 1; ctx.fill('evenodd'); ctx.globalAlpha = 1
+      if (padrao) (padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, a0, b0, a1, b1, 0.04 * scale / model!.unitToMeters, cor)
+    }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => Number(ehMovel(model.objs[b.src]?.name ?? '')) - Number(ehMovel(model.objs[a.src]?.name ?? '')))) drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    for (const c of [...ed.cp].sort((a, b) => Number(ehMovel(model.objs[b.src]?.name ?? '')) - Number(ehMovel(model.objs[a.src]?.name ?? '')))) pintarMovel(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -4510,6 +4533,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const b = bboxOf(ed, k); if (b) roomOfKey.set(k, roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
   }
   const selShapes = ed.shapes.filter(s => sel.includes('s' + s.id))
+  const selMovel = ed.cp.find(c => sel.includes('c' + c.id) && ehMovel(model?.objs[c.src]?.name ?? ''))
   const sobreNome = tool === 'select' && !!cursor && !!model && !!nomeDeAmbienteEm(cursor.x, cursor.y)
   const cursorCss = tool === 'pan' ? 'grab' : tool === 'select' ? (sobreNome ? 'move' : 'default') : 'crosshair'
 
@@ -4856,15 +4880,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <option value="">Contínuo</option><option value="tracejada">Tracejado</option><option value="pontilhada">Pontilhado</option>
                 </select></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
-                <input type="checkbox" checked={selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
-                <input type="color" list="cores-do-desenho" value={selShapes[0]?.fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+                <input type="checkbox" checked={selMovel && !selShapes.length ? !!selMovel.attrs?._fill : selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
+                <input type="color" list="cores-do-desenho" value={selShapes[0]?.fill ?? selMovel?.attrs?._fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Madeira pra marcenaria; mármore pra bancada">Padrão
-                <select value={(selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
+                <select value={(selMovel && !selShapes.length ? selMovel.attrs?._padrao : selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
                   const v = (e.target.value || undefined) as Shape['padrao']; setPadraoFill(v)
                   const corDoPadrao = v === 'madeira' ? '#b08968' : v === 'marmore' ? '#c9ccd4' : null
-                  if (corDoPadrao && !selShapes.some(x => x.fill)) { setFill(corDoPadrao); setUseFill(true) }
-                  if (!selShapes.length) return
-                  const jaTem = selShapes.some(x => x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id)))
+                  if (corDoPadrao && !selShapes.some(x => x.fill) && !selMovel?.attrs?._fill) { setFill(corDoPadrao); setUseFill(true) }
+                  if (!selShapes.length && !selMovel) return
+                  const jaTem = !!selMovel?.attrs?._fill || selShapes.some(x => x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id)))
                   setShapeStyle(jaTem ? { padrao: v } : { padrao: v, fill: corDoPadrao ?? fill })
                 }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white"><option value="">Liso</option><option value="madeira">Madeira</option><option value="marmore">Mármore</option></select></label>
             </div>
