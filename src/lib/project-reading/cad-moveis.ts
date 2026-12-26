@@ -77,6 +77,14 @@ const folha = (add: (a: Pt, b: Pt) => void, x: number, y: number, graus: number,
   const lado = (k: number) => Array.from({ length: 9 }, (_, i): Pt => { const t = i / 8, u = L * t, v = k * L * 0.16 * Math.sin(Math.PI * t); return [x + c * u - s * v, y + s * u + c * v] })
   linha(add, lado(1)); linha(add, lado(-1))
 }
+/** Folha em formato de coração: o cabo em (x, y) e a ponta a `L` na direção `graus`. */
+const coracao = (add: (a: Pt, b: Pt) => void, x: number, y: number, graus: number, L: number) => {
+  const a = (graus * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a)
+  const meio: [number, number][] = [[0, 0], [-0.1, 0.22], [0.08, 0.4], [0.34, 0.45], [0.62, 0.34], [0.85, 0.16], [1, 0]]
+  const volta = [...meio, ...meio.slice(1, -1).reverse().map(([u, v]): [number, number] => [u, -v])]
+  linha(add, volta.map(([u, v]): Pt => [x + (c * u - s * v) * L, y + (s * u + c * v) * L]), true)
+  add([x, y], [x + c * L * 0.7, y + s * L * 0.7])
+}
 /** Campos de um bloco em vista: largura e altura. */
 const alturaDe = (w: number, h: number): CampoMovel[] => [{ key: 'w', rotulo: 'Largura (cm)', padrao: w }, { key: 'd', rotulo: 'Altura (cm)', padrao: h }]
 
@@ -169,6 +177,13 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     circ(add, 0, 0, r * 0.45)
     for (let i = 0; i < 9; i++) folha(add, 0, 0, i * 40 + (i % 2) * 8, r * (i % 2 ? 0.8 : 1))
   } },
+  // jiboia de prateleira: o vaso baixo cheio de folhas de coração, com ramos caindo
+  { id: 'jiboia', rotulo: 'Jiboia', cat: 'Decoração', campos: medidas(45, 30), desenho: (add, w, d) => {
+    const u = Math.min(w, d) * 0.2
+    circ(add, 0, 0, u * 1.1)
+    for (const [x, y, ang, k] of [[-0.12, 0.14, 120, 1], [0.14, 0.16, 55, 1.05], [0, 0.22, 92, 0.85], [-0.24, -0.04, 190, 1], [0.24, -0.02, -8, 1], [-0.1, -0.18, 245, 1.1], [0.13, -0.2, 300, 1], [-0.38, -0.18, 215, 0.7], [0.37, -0.22, 325, 0.75], [0.01, -0.03, 265, 0.8]] as const)
+    { coracao(add, x * w, y * d, ang, u * k); add([x * w * 0.35, y * d * 0.35], [x * w, y * d]) } // folha e cabinho
+  } },
   { id: 'gelagua', rotulo: 'Gelágua de mesa', cat: 'Decoração', campos: medidas(30, 34), desenho: (add, w, d) => {
     retArredondado(add, -w / 2, -d / 2, w / 2, d / 2, 0.04)
     circ(add, 0, d * 0.08, Math.min(w, d) * 0.3); circ(add, 0, d * 0.08, Math.min(w, d) * 0.1)
@@ -191,6 +206,18 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (const [ang, k] of [[90, 0.95], [68, 0.85], [112, 0.82], [45, 0.62], [135, 0.66], [20, 0.45], [160, 0.48]] as const) {
       const rad = (ang * Math.PI) / 180, L = Math.min(topo * k, Math.abs(Math.cos(rad)) > 0.05 ? w / 2 / Math.abs(Math.cos(rad)) : topo)
       folha(add, 0, boca + 0.025, ang, L - 0.025)
+    }
+  } },
+  { id: 'jiboiavista', rotulo: 'Jiboia (vista)', cat: 'Vistas', campos: alturaDe(45, 70), desenho: (add, w, h) => {
+    const u = Math.min(w * 0.17, h * 0.11), boca = h / 2 - h * 0.2, base = boca - Math.min(h * 0.18, w * 0.3)
+    linha(add, [[-w * 0.2, boca], [-w * 0.15, base], [w * 0.15, base], [w * 0.2, boca]], true)
+    for (const [x, ang, k] of [[-0.16, 140, 1], [-0.06, 105, 1.15], [0.07, 70, 1.1], [0.17, 35, 1], [0, 88, 0.8]] as const) coracao(add, x * w, boca + u * 0.2, ang, u * k)
+    // ramos pendurados: cada um desce ondulando, com folhas dos dois lados
+    for (const [x0, fim, lado] of [[-0.19, -0.5, -1], [-0.07, -0.22, -1], [0.19, -0.36, 1]] as const) {
+      const yFim = fim === -0.5 ? -h / 2 + u : boca + (fim * h)
+      const ramo = Array.from({ length: 17 }, (_, i): Pt => { const t = i / 16; return [x0 * w + lado * w * 0.1 * Math.sin(t * Math.PI * 0.6) + w * 0.025 * Math.sin(t * 9), boca + (yFim - boca) * t] })
+      linha(add, ramo)
+      for (let i = 3; i < 17; i += 3) coracao(add, ramo[i][0], ramo[i][1], (i % 2 ? 215 : 325), u * (1 - i / 45))
     }
   } },
   { id: 'gelaguavista', rotulo: 'Gelágua de mesa (vista)', cat: 'Vistas', campos: alturaDe(30, 40), desenho: (add, w, h) => {

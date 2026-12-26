@@ -4,7 +4,7 @@ import type { Shape } from './cad-state'
 import { TIPOS_MOVEL, blocoMovel, valoresPadrao } from './cad-moveis'
 
 /** Objetos que têm bloco próprio "em vista": a elevação usa o mesmo desenho. */
-const COM_VISTA: [RegExp, string][] = [[/^planta/i, 'plantavista'], [/gel[aá]gua/i, 'gelaguavista'], [/gal[aã]o/i, 'galaovista'], [/potes/i, 'potesvista'], [/bandeja/i, 'bandejavista']]
+const COM_VISTA: [RegExp, string][] = [[/jiboia/i, 'jiboiavista'], [/^planta/i, 'plantavista'], [/gel[aá]gua/i, 'gelaguavista'], [/gal[aã]o/i, 'galaovista'], [/potes/i, 'potesvista'], [/bandeja/i, 'bandejavista']]
 
 export type Olhando = 'cima' | 'direita' | 'baixo' | 'esquerda'
 export interface ItemPlanta {
@@ -22,7 +22,7 @@ export interface Medida { altura: number; piso: number } // metros
 /** Altura e distância do piso de cada objeto, pelo nome. */
 export function alturaPadrao(nome: string, larguraM: number): Medida {
   const regras: [RegExp, number, number?][] = [
-    [/^planta/i, 0.8], [/gel[aá]gua/i, 0.4, 0.9], [/gal[aã]o/i, 0.48], [/potes/i, 0.25, 0.9], [/bandeja/i, 0.06, 0.9],
+    [/jiboia/i, 0.7, 1.1], [/^planta/i, 0.8], [/gel[aá]gua/i, 0.4, 0.9], [/gal[aã]o/i, 0.48], [/potes/i, 0.25, 0.9], [/bandeja/i, 0.06, 0.9],
     [/tapete/i, 0.02], [/pia de cozinha|bancada/i, 0.9], [/cooktop/i, 0.04, 0.9], [/geladeira/i, 1.8], [/tanque/i, 0.9],
     [/lava e seca/i, 0.85], [/lavar/i, 1.0], [/fruteira/i, 0.9], [/mesa lateral/i, 0.55], [/mesa de centro|centro/i, 0.4],
     [/mesa|escrivaninha/i, 0.75], [/rack/i, 0.5], [/^TV|\bTV /i, +(larguraM * 0.57).toFixed(2), 1.0],
