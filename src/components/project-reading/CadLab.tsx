@@ -226,12 +226,16 @@ function veiosDeMadeira(ctx: CanvasRenderingContext2D, x0: number, y0: number, x
 function juntasDeCeramica(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, pw: number, ph: number, cor: string) {
   if (!(x1 - x0 > 2 && y1 - y0 > 2) || pw < 3 || ph < 3) return // muito longe: as juntas virariam um borrão
   ctx.save(); ctx.clip()
-  ctx.strokeStyle = cor; ctx.lineWidth = 1; ctx.globalAlpha = 0.85
+  // a peça é pintada na cor cheia; o rejunte escurece (ou clareia, se a peça for escura)
+  const n = parseInt(cor.slice(1), 16), clara = !/^#[0-9a-f]{6}$/i.test(cor) || 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 110
+  ctx.strokeStyle = clara ? '#000000' : '#ffffff'; ctx.lineWidth = 1; ctx.globalAlpha = 0.28
   ctx.beginPath()
   for (let x = x0 + pw; x < x1 - 0.5; x += pw) { ctx.moveTo(x, y0); ctx.lineTo(x, y1) }
   for (let y = y1 - ph; y > y0 + 0.5; y -= ph) { ctx.moveTo(x0, y); ctx.lineTo(x1, y) }
   ctx.stroke(); ctx.restore()
 }
+/** Madeira e mármore deixam o fundo claro atrás dos veios; a cerâmica é a cor cheia. */
+const opacidadeDoFundo = (padrao: string) => (padrao.startsWith('ceramica') ? 1 : 0.3)
 /** `passo` = 4 cm na tela. */
 function desenharPadrao(padrao: string, ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, passo: number, cor: string) {
   const m = /^ceramica-(\d+)x(\d+)$/.exec(padrao)
@@ -3144,7 +3148,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
         ctx.closePath(); ctx.fillStyle = s.fill ?? '#888'
         if (s.padrao) {
-          ctx.globalAlpha = 0.3; ctx.fill('evenodd'); ctx.globalAlpha = 1
+          ctx.globalAlpha = opacidadeDoFundo(s.padrao); ctx.fill('evenodd'); ctx.globalAlpha = 1
           let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
           for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
           desenharPadrao(s.padrao, ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill ?? '#888')
@@ -3230,7 +3234,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           for (let i = 0; i < 8; i += 2) { const [x, y] = toScreen(miolo.pts[i], miolo.pts[i + 1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }
           ctx.closePath(); ctx.fill('evenodd'); shapePath(s)
         } else if (s.padrao) {
-          ctx.globalAlpha = 0.3; ctx.fill(); ctx.globalAlpha = 1
+          ctx.globalAlpha = opacidadeDoFundo(s.padrao); ctx.fill(); ctx.globalAlpha = 1
           let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
           if (s.kind === 'circle') { const [cx, cy] = toScreen(s.pts[0], s.pts[1], w, h), r = s.pts[2] * scale; a0 = cx - r; a1 = cx + r; b0 = cy - r; b1 = cy + r }
           else for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
@@ -3350,7 +3354,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.closePath()
       }
       const padrao = c.attrs?._padrao
-      ctx.fillStyle = cor; ctx.globalAlpha = padrao ? 0.3 : 1; ctx.fill('evenodd'); ctx.globalAlpha = 1
+      ctx.fillStyle = cor; ctx.globalAlpha = padrao ? opacidadeDoFundo(padrao) : 1; ctx.fill('evenodd'); ctx.globalAlpha = 1
       if (padrao) desenharPadrao(padrao, ctx, a0, b0, a1, b1, 0.04 * scale / model!.unitToMeters, cor)
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
