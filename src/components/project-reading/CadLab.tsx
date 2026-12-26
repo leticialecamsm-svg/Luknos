@@ -220,6 +220,22 @@ function veiosDeMadeira(ctx: CanvasRenderingContext2D, x0: number, y0: number, x
   }
   ctx.restore()
 }
+/** Cerâmica: juntas em quadrados (ou retângulos) do tamanho real da peça, começando do canto de baixo à esquerda (o piso). */
+function juntasDeCeramica(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, pw: number, ph: number, cor: string) {
+  if (!(x1 - x0 > 2 && y1 - y0 > 2) || pw < 3 || ph < 3) return // muito longe: as juntas virariam um borrão
+  ctx.save(); ctx.clip()
+  ctx.strokeStyle = cor; ctx.lineWidth = 1; ctx.globalAlpha = 0.85
+  ctx.beginPath()
+  for (let x = x0 + pw; x < x1 - 0.5; x += pw) { ctx.moveTo(x, y0); ctx.lineTo(x, y1) }
+  for (let y = y1 - ph; y > y0 + 0.5; y -= ph) { ctx.moveTo(x0, y); ctx.lineTo(x1, y) }
+  ctx.stroke(); ctx.restore()
+}
+/** `passo` = 4 cm na tela. */
+function desenharPadrao(padrao: string, ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, passo: number, cor: string) {
+  const m = /^ceramica-(\d+)x(\d+)$/.exec(padrao)
+  if (m) juntasDeCeramica(ctx, x0, y0, x1, y1, (passo * Number(m[1])) / 4, (passo * Number(m[2])) / 4, cor)
+  else (padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, x0, y0, x1, y1, passo, cor)
+}
 /** Veios de mármore: poucas linhas inclinadas e tremidas, com ramificações, dentro do caminho atual. */
 function veiosDeMarmore(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, passo: number, cor: string) {
   const W = x1 - x0, H = y1 - y0; if (!(W > 2 && H > 2)) return
@@ -3074,7 +3090,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.globalAlpha = 0.3; ctx.fill('evenodd'); ctx.globalAlpha = 1
           let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
           for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
-          (s.padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill ?? '#888')
+          desenharPadrao(s.padrao, ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill ?? '#888')
         } else ctx.fill('evenodd')
         if (on) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.stroke() }
         continue
@@ -3161,7 +3177,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity
           if (s.kind === 'circle') { const [cx, cy] = toScreen(s.pts[0], s.pts[1], w, h), r = s.pts[2] * scale; a0 = cx - r; a1 = cx + r; b0 = cy - r; b1 = cy + r }
           else for (let i = 0; i < s.pts.length; i += 2) { const [x, y] = toScreen(s.pts[i], s.pts[i + 1], w, h); a0 = Math.min(a0, x); a1 = Math.max(a1, x); b0 = Math.min(b0, y); b1 = Math.max(b1, y) }
-          (s.padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill); shapePath(s)
+          desenharPadrao(s.padrao, ctx, a0, b0, a1, b1, 0.04 * scale / model.unitToMeters, s.fill); shapePath(s)
         } else ctx.fill()
       }
       if (s.estilo === 'pontilhada') { ctx.lineCap = 'round'; ctx.setLineDash([0.1, 5]) } else if (s.estilo === 'tracejada') ctx.setLineDash([9, 5]); else if (s.dash) ctx.setLineDash([14, 4, 3, 4])
@@ -3278,7 +3294,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       const padrao = c.attrs?._padrao
       ctx.fillStyle = cor; ctx.globalAlpha = padrao ? 0.3 : 1; ctx.fill('evenodd'); ctx.globalAlpha = 1
-      if (padrao) (padrao === 'marmore' ? veiosDeMarmore : veiosDeMadeira)(ctx, a0, b0, a1, b1, 0.04 * scale / model!.unitToMeters, cor)
+      if (padrao) desenharPadrao(padrao, ctx, a0, b0, a1, b1, 0.04 * scale / model!.unitToMeters, cor)
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
@@ -4948,15 +4964,27 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">
                 <input type="checkbox" checked={selMovel && !selShapes.length ? !!selMovel.attrs?._fill : selShapes.length ? selShapes.some(x => !!x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id))) : useFill} onChange={e => { setUseFill(e.target.checked); setShapeStyle({ fill: e.target.checked ? fill : null }) }} /> Preencher
                 <input type="color" list="cores-do-desenho" value={selShapes[0]?.fill ?? selMovel?.attrs?._fill ?? fill} onChange={e => { setFill(e.target.value); setUseFill(true); setShapeStyle({ fill: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
-              <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Madeira pra marcenaria; mármore pra bancada">Padrão
-                <select value={(selMovel && !selShapes.length ? selMovel.attrs?._padrao : selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
-                  const v = (e.target.value || undefined) as Shape['padrao']; setPadraoFill(v)
-                  const corDoPadrao = v === 'madeira' ? '#b08968' : v === 'marmore' ? '#c9ccd4' : null
+              <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Madeira pra marcenaria; mármore pra bancada; cerâmica pra parede e piso">Padrão
+                <select value={((selMovel && !selShapes.length ? selMovel.attrs?._padrao : selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? '').startsWith('ceramica') ? 'ceramica' : (selMovel && !selShapes.length ? selMovel.attrs?._padrao : selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''} onChange={e => {
+                  const v = (e.target.value === 'ceramica' ? 'ceramica-60x60' : e.target.value || undefined) as Shape['padrao']; setPadraoFill(v)
+                  const corDoPadrao = v === 'madeira' ? '#b08968' : v === 'marmore' ? '#c9ccd4' : v ? '#9ca3af' : null
                   if (corDoPadrao && !selShapes.some(x => x.fill) && !selMovel?.attrs?._fill) { setFill(corDoPadrao); setUseFill(true) }
                   if (!selShapes.length && !selMovel) return
                   const jaTem = !!selMovel?.attrs?._fill || selShapes.some(x => x.fill || ed.shapes.some(a => a.kind === 'area' && a.fonte?.includes(x.id)))
                   setShapeStyle(jaTem ? { padrao: v } : { padrao: v, fill: corDoPadrao ?? fill })
-                }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white"><option value="">Liso</option><option value="madeira">Madeira</option><option value="marmore">Mármore</option></select></label>
+                }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white"><option value="">Liso</option><option value="madeira">Madeira</option><option value="marmore">Mármore</option><option value="ceramica">Cerâmica</option></select></label>
+              {(() => {
+                const atual = (selMovel && !selShapes.length ? selMovel.attrs?._padrao : selShapes.length ? (selShapes[0].padrao ?? ed.shapes.find(a => a.kind === 'area' && a.fonte?.includes(selShapes[0].id))?.padrao) : padraoFill) ?? ''
+                const m = /^ceramica-(\d+)x(\d+)$/.exec(atual); if (!m) return null
+                const mudar = (t: string) => {
+                  const n = /^\s*(\d+)\s*(?:[x×*]\s*(\d+))?\s*$/i.exec(t); if (!n) return
+                  const lado = (v: string) => Math.max(5, Math.min(300, Number(v)))
+                  const v = `ceramica-${lado(n[1])}x${lado(n[2] ?? n[1])}` as Shape['padrao']
+                  setPadraoFill(v); if (selShapes.length || selMovel) setShapeStyle({ padrao: v })
+                }
+                return <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Largura x altura de cada peça, em cm (Enter aplica)">Peça
+                  <input key={atual + sel.join()} defaultValue={`${m[1]}x${m[2]}`} onFocus={e => e.target.select()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={e => mudar(e.target.value)} className="w-16 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />cm</label>
+              })()}
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
