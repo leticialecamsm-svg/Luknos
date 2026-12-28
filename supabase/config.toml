@@ -33,3 +33,6 @@ verify_jwt = false
 
 [functions.generate-attachment-signed-url]
 verify_jwt = true
+
+[functions.crm-audio-export]
+verify_jwt = false
