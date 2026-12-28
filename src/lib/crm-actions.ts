@@ -15,7 +15,8 @@ import { FOLLOWUP_NOTE_MAX } from '@/lib/crm-followup'
 import { isUrgentWait } from '@/lib/crm-awaiting'
 import { groupReactions, isValidReaction } from '@/lib/crm-reactions'
 import { centsToDb, dbValueToCents, MAX_DEAL_CENTS } from '@/lib/crm-money'
-import { copyCrmLinksToStageFiles } from '@/lib/solicitations/actions'
+import { copyCrmLinksToStageFiles, createStageRecordForSolicitation } from '@/lib/solicitations/actions'
+import { discardNewSolicitation } from '@/lib/solicitations/discard'
 import { currentStages } from '@/lib/solicitations/current-stage'
 import { MAX_STAGES, isValidInstanceName, samePhoneDigits, sameStageName, validateStageInput, type CrmStage } from '@/lib/crm-stages'
 
@@ -3357,6 +3358,7 @@ export async function createSolicitationFromCrm(input: {
   const supabase = createClient()
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: 'Não autenticado' }
+  if (!input.stage) return { error: 'Escolha a etapa da solicitação' }
   const admin = createAdminClient()
 
   async function ensureContact(name: string, type: string): Promise<string | { error: string }> {
@@ -3414,6 +3416,13 @@ export async function createSolicitationFromCrm(input: {
     created_by: user.id,
   }).select('id, number').single()
   if (error) return { error: error.message }
+  const stageRes = await createStageRecordForSolicitation({
+    solicitationId: data.id, clientId, stage: input.stage, openNegotiation: true,
+  })
+  if (stageRes.error) {
+    await discardNewSolicitation(data.id)
+    return { error: stageRes.error }
+  }
   return data as { id: string; number: number }
 }
 

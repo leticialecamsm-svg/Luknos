@@ -9,6 +9,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Link2, MessageCircle, Plus, Search, User, X, Loader2 } from 'lucide-react'
 import { cn, formatRelativeWithTime } from '@/lib/utils'
+import { ContactTypeTag } from './ContactTypeTag'
 import {
   addStageLink, removeStageLink, searchStageLinkTargets, getCrmConversationsForClient,
   type CrmConversationOption, type StageLink,
@@ -85,6 +86,7 @@ export function StageLinks({
           <>
             {l.kind === 'conversation' ? <MessageCircle className="w-3 h-3 text-emerald-600 shrink-0" /> : <User className="w-3 h-3 text-gray-500 shrink-0" />}
             <span className="truncate max-w-[140px] font-medium">{l.label}</span>
+            <ContactTypeTag type={l.contactType} />
             {l.sublabel && <span className="text-gray-400 truncate max-w-[110px]">· {l.sublabel}</span>}
           </>
         )
@@ -147,7 +149,10 @@ export function StageLinks({
                     className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-start gap-2">
                     <MessageCircle className="w-3.5 h-3.5 text-emerald-600 mt-0.5 shrink-0" />
                     <span className="min-w-0">
-                      <span className="block text-sm text-gray-800 truncate">{c.instanceLabel}{c.phone ? ` · ${c.phone}` : ''}</span>
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span className="text-sm text-gray-800 truncate">{c.instanceLabel}{c.phone ? ` · ${c.phone}` : ''}</span>
+                        <ContactTypeTag type={c.contactType} />
+                      </span>
                       <span className="block text-[11px] text-gray-400 truncate">
                         {c.lastAt ? formatRelativeWithTime(c.lastAt) : 'sem mensagens'}{c.lastBody ? ` — ${c.lastBody}` : ''}
                       </span>
@@ -165,6 +170,7 @@ export function StageLinks({
                     className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2">
                     <User className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                     <span className="text-sm text-gray-800 truncate">{c.name}</span>
+                    <ContactTypeTag type={c.contactType} />
                     {c.phone && <span className="ml-auto text-[11px] text-gray-400 shrink-0">{c.phone}</span>}
                   </button>
                 ))}
@@ -174,6 +180,7 @@ export function StageLinks({
                     className="w-full text-left px-3 py-1.5 hover:bg-gray-50 flex items-center gap-2">
                     <MessageCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span className="text-sm text-gray-800 truncate">{c.label}</span>
+                    <ContactTypeTag type={c.contactType} />
                     {c.sublabel && <span className="ml-auto text-[11px] text-gray-400 shrink-0 truncate max-w-[110px]">{c.sublabel}</span>}
                   </button>
                 ))}

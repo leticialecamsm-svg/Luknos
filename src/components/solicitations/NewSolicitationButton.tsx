@@ -1,6 +1,6 @@
 'use client'
 
-// Modal de nova solicitação: título opcional + cliente (typeahead).
+// Modal de nova solicitação: título opcional + cliente (typeahead) + etapa.
 // Se o cliente não existir, abre um sub-formulário para criá-lo na hora
 // (createContact com type='client') e já seleciona ele.
 
@@ -9,12 +9,17 @@ import { useRouter } from 'next/navigation'
 import { Plus, X, Loader2, Search, UserPlus } from 'lucide-react'
 import { createSolicitation } from '@/lib/solicitations/actions'
 import { searchContacts, createContact } from '@/lib/actions'
+import { SOLIC_STAGES } from '@/components/crm/CrmSolicitationModal'
+
+// Separação/entrega depende de orçamento, então não abre uma solicitação.
+const START_STAGES = SOLIC_STAGES.filter(s => s.id !== 'expedicao')
 
 export function NewSolicitationButton() {
   const router = useRouter()
   const [open, setOpen] = useState(false)
   const [pending, startTransition] = useTransition()
   const [title, setTitle] = useState('')
+  const [stage, setStage] = useState('')
   const [clientId, setClientId] = useState<string | null>(null)
   const [clientLabel, setClientLabel] = useState('')
   const [query, setQuery] = useState('')
@@ -46,7 +51,7 @@ export function NewSolicitationButton() {
   }, [])
 
   function resetAll() {
-    setTitle(''); setClientId(null); setClientLabel(''); setQuery(''); setResults([])
+    setTitle(''); setStage(''); setClientId(null); setClientLabel(''); setQuery(''); setResults([])
     setListOpen(false); setError(null); setShowNewContact(false)
     setNewName(''); setNewPhone(''); setNewEmail('')
   }
@@ -80,9 +85,13 @@ export function NewSolicitationButton() {
 
   function submit() {
     if (!clientId) { setError('Selecione um cliente'); return }
+    if (!stage) { setError('Escolha a etapa'); return }
     setError(null)
     startTransition(async () => {
-      const res = await createSolicitation({ clientId, title: title.trim() || null })
+      const res = await createSolicitation({
+        clientId, title: title.trim() || null,
+        initialStage: { stage, openNegotiation: true },
+      })
       if (!res.ok) { setError(res.error ?? 'Erro ao criar'); return }
       close()
       if (res.solicitationId) router.push(`/solicitacoes/${res.solicitationId}`)
@@ -193,6 +202,15 @@ export function NewSolicitationButton() {
               )}
             </div>
 
+            {/* Etapa (obrigatória) */}
+            <div className="mt-3">
+              <label htmlFor="new-sol-stage" className="text-[11px] uppercase tracking-wide text-gray-500 font-semibold block mb-1">Etapa</label>
+              <select id="new-sol-stage" value={stage} onChange={e => setStage(e.target.value)} className="input w-full text-sm">
+                <option value="">Escolha a etapa…</option>
+                {START_STAGES.map(s => <option key={s.id} value={s.id}>{s.label}</option>)}
+              </select>
+            </div>
+
             {error && <p className="text-xs text-red-600 mt-3">{error}</p>}
 
             <div className="flex gap-2 justify-end mt-5">
@@ -200,7 +218,7 @@ export function NewSolicitationButton() {
               <button
                 type="button"
                 onClick={submit}
-                disabled={pending || !clientId}
+                disabled={pending || !clientId || !stage}
                 className="btn-primary px-4 py-1.5 text-sm inline-flex items-center gap-1.5"
               >
                 {pending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}

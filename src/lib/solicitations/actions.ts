@@ -17,6 +17,7 @@ import { headers } from 'next/headers'
 import { fetchCrmMediaToDrive } from '@/lib/crm-media'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { discardNewSolicitation } from '@/lib/solicitations/discard'
 import { updateShipment, updateTemperature } from '@/lib/actions'
 import { updateDesignProjectStatus } from '@/lib/design-projects-actions'
 import { PROJECT_TITLE, stageOfKind, kindOfStage, type ProjectKind } from '@/lib/solicitations/project-kinds'
@@ -41,6 +42,7 @@ export type SolicitationEvent = {
 }
 
 export type CrmConversationOption = {
+  contactType?: string | null
   id: string
   instanceId: string
   isGroup: boolean
@@ -55,6 +57,7 @@ export type CrmConversationOption = {
 }
 
 export type StageLink = {
+  contactType?: string | null
   id: string
   kind: 'contact' | 'conversation'
   refId: string
@@ -238,18 +241,18 @@ export async function getSolicitation(id: string): Promise<SolicitationView | nu
     const contactIds = rows.filter(l => l.kind === 'contact').map(l => l.ref_id)
     const convIds = rows.filter(l => l.kind === 'conversation').map(l => l.ref_id)
     const [{ data: cs }, convInfo] = await Promise.all([
-      contactIds.length ? db.from('contacts').select('id, name, phone').in('id', contactIds) : Promise.resolve({ data: [] as any[] }),
-      convIds.length ? resolveConversationLabels(convIds) : Promise.resolve(new Map<string, { label: string; sublabel: string | null; phone: string | null }>()),
+      contactIds.length ? db.from('contacts').select('id, name, phone, type').in('id', contactIds) : Promise.resolve({ data: [] as any[] }),
+      convIds.length ? resolveConversationLabels(convIds) : Promise.resolve(new Map<string, { label: string; sublabel: string | null; phone: string | null; contactType: string | null }>()),
     ])
     const contactById = new Map<string, any>((cs ?? []).map((c: any) => [c.id, c]))
     for (const l of rows) {
       let item: StageLink | null = null
       if (l.kind === 'contact') {
         const c = contactById.get(l.ref_id)
-        if (c) item = { id: l.id, kind: 'contact', refId: l.ref_id, label: c.name, sublabel: c.phone ?? null, phone: c.phone ?? null, href: null }
+        if (c) item = { id: l.id, kind: 'contact', refId: l.ref_id, label: c.name, sublabel: c.phone ?? null, phone: c.phone ?? null, href: null, contactType: c.type ?? null }
       } else {
         const c = convInfo.get(l.ref_id)
-        if (c) item = { id: l.id, kind: 'conversation', refId: l.ref_id, label: c.label, sublabel: c.sublabel, phone: c.phone, href: `/crm/conversas?c=${l.ref_id}` }
+        if (c) item = { id: l.id, kind: 'conversation', refId: l.ref_id, label: c.label, sublabel: c.sublabel, phone: c.phone, href: `/crm/conversas?c=${l.ref_id}`, contactType: c.contactType }
       }
       if (item) (stageLinks[l.stage] ??= []).push(item)
     }
@@ -1283,21 +1286,30 @@ function jidPhone(jid: string | null): string | null {
   return d ? `+${d}` : null
 }
 
+// Categoria (cliente, arquiteto…) dos contatos, por id.
+async function contactTypesById(ids: (string | null | undefined)[]): Promise<Map<string, string>> {
+  const unique = Array.from(new Set(ids.filter(Boolean) as string[]))
+  if (!unique.length) return new Map()
+  const { data } = await createAdminClient().from('contacts').select('id, type').in('id', unique)
+  return new Map((data ?? []).map((c: any) => [c.id, c.type]))
+}
+
 async function resolveConversationLabels(ids: string[]) {
   const sb = createClient()
   const { data: convs } = await sb
     .from('crm_conversations')
-    .select('id, instance_id, remote_jid, contact_name_cache')
+    .select('id, instance_id, remote_jid, contact_name_cache, contact_id')
     .in('id', ids)
   const instIds = Array.from(new Set((convs ?? []).map((c: any) => c.instance_id)))
   const { data: insts } = instIds.length
     ? await sb.from('crm_instances').select('id, label').in('id', instIds)
     : { data: [] as any[] }
   const instLabel = new Map<string, string>((insts ?? []).map((i: any) => [i.id, i.label]))
-  const out = new Map<string, { label: string; sublabel: string | null; phone: string | null }>()
+  const types = await contactTypesById((convs ?? []).map((c: any) => c.contact_id))
+  const out = new Map<string, { label: string; sublabel: string | null; phone: string | null; contactType: string | null }>()
   for (const c of (convs ?? []) as any[]) {
     const phone = jidPhone(c.remote_jid)
-    out.set(c.id, { label: c.contact_name_cache || phone || 'Conversa', sublabel: instLabel.get(c.instance_id) ?? null, phone })
+    out.set(c.id, { label: c.contact_name_cache || phone || 'Conversa', sublabel: instLabel.get(c.instance_id) ?? null, phone, contactType: types.get(c.contact_id) ?? null })
   }
   return out
 }
@@ -1323,6 +1335,7 @@ async function conversationOptions(convs: any[]): Promise<CrmConversationOption[
   ])
   const instLabel = new Map<string, string>((insts ?? []).map((i: any) => [i.id, i.label]))
   const userName = new Map<string, string>((users ?? []).map((u: any) => [u.id, u.name]))
+  const types = await contactTypesById(convs.map(c => c.contact_id))
   return convs.map((c, i) => {
     const m = last[i]
     return {
@@ -1332,6 +1345,7 @@ async function conversationOptions(convs: any[]): Promise<CrmConversationOption[
       instanceLabel: instLabel.get(c.instance_id) ?? 'WhatsApp',
       phone: jidPhone(c.remote_jid),
       contactName: c.contact_name_cache ?? null,
+      contactType: types.get(c.contact_id) ?? null,
       assignedName: c.assigned_user_id ? (userName.get(c.assigned_user_id) ?? null) : null,
       lastAt: m?.created_at ?? c.last_message_at ?? null,
       lastBody: m?.body ?? null,
@@ -1352,7 +1366,7 @@ export async function getCrmConversationsForClient(clientId: string, extraConver
     const extraIds = extraConversationIds.filter(Boolean).slice(0, 10)
     const extra = extraIds.length
       ? ((await createClient().from('crm_conversations')
-          .select('id, instance_id, remote_jid, contact_name_cache, assigned_user_id, last_message_at')
+          .select('id, instance_id, remote_jid, contact_name_cache, contact_id, assigned_user_id, last_message_at')
           .in('id', extraIds)).data ?? []) as any[]
       : []
     const { data: client } = await createAdminClient().from('contacts').select('phone').eq('id', clientId).maybeSingle()
@@ -1360,7 +1374,7 @@ export async function getCrmConversationsForClient(clientId: string, extraConver
     const tail = digits.length >= 8 ? digits.slice(-8) : null
     let q = createClient()
       .from('crm_conversations')
-      .select('id, instance_id, remote_jid, contact_name_cache, assigned_user_id, last_message_at')
+      .select('id, instance_id, remote_jid, contact_name_cache, contact_id, assigned_user_id, last_message_at')
     q = tail ? q.or(`contact_id.eq.${clientId},remote_jid.ilike.%${tail}@%`) : q.eq('contact_id', clientId)
     const { data } = await q.order('last_message_at', { ascending: false }).limit(10)
     const merged = [...extra, ...((data ?? []) as any[]).filter((r) => !extra.some((x) => x.id === r.id))]
@@ -1373,8 +1387,8 @@ export async function getCrmConversationsForClient(clientId: string, extraConver
 
 // Busca para o seletor de vínculos: contatos (cadastro) e conversas do CRM.
 export async function searchStageLinkTargets(query: string): Promise<{
-  contacts: { id: string; name: string; phone: string | null }[]
-  conversations: { id: string; label: string; sublabel: string | null; phone: string | null }[]
+  contacts: { id: string; name: string; phone: string | null; contactType: string | null }[]
+  conversations: { id: string; label: string; sublabel: string | null; phone: string | null; contactType: string | null }[]
 }> {
   const user = await requireUser()
   const q = query.trim()
@@ -1382,7 +1396,7 @@ export async function searchStageLinkTargets(query: string): Promise<{
   const safe = q.replace(/[%,()]/g, ' ')
   const digits = q.replace(/\D/g, '')
   const [{ data: contacts }, { data: convs }] = await Promise.all([
-    createAdminClient().from('contacts').select('id, name, phone').ilike('name', `%${safe}%`).order('name').limit(6),
+    createAdminClient().from('contacts').select('id, name, phone, type').ilike('name', `%${safe}%`).order('name').limit(6),
     createClient()
       .from('crm_conversations')
       .select('id')
@@ -1392,7 +1406,7 @@ export async function searchStageLinkTargets(query: string): Promise<{
   ])
   const labels = await resolveConversationLabels((convs ?? []).map((c: any) => c.id))
   return {
-    contacts: (contacts ?? []).map((c: any) => ({ id: c.id, name: c.name, phone: c.phone ?? null })),
+    contacts: (contacts ?? []).map((c: any) => ({ id: c.id, name: c.name, phone: c.phone ?? null, contactType: c.type ?? null })),
     conversations: Array.from(labels.entries()).map(([id, v]) => ({ id, ...v })),
   }
 }
@@ -1774,10 +1788,13 @@ export async function createSolicitation(data: {
   clientId: string
   architectId?: string | null
   title?: string | null
+  // Obrigatória: não existe solicitação sem etapa.
+  initialStage: Omit<Parameters<typeof createStageRecordForSolicitation>[0], 'solicitationId' | 'clientId'>
 }): Promise<R & { solicitationId?: string }> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
   if (!data.clientId) return { error: 'Selecione um cliente' }
+  if (!data.initialStage?.stage) return { error: 'Escolha a etapa da solicitação' }
   const db = createAdminClient()
   const { data: inserted, error } = await db.from('solicitations').insert({
     client_id: data.clientId,
@@ -1786,11 +1803,17 @@ export async function createSolicitation(data: {
     created_by: user.id,
   }).select('id').maybeSingle()
   if (error) return { error: error.message }
-  if (inserted?.id) {
-    await logSolicitationEvent(inserted.id, null, 'Solicitação criada', user.id)
+  if (!inserted?.id) return { error: 'Erro ao criar solicitação' }
+  await logSolicitationEvent(inserted.id, null, 'Solicitação criada', user.id)
+  const stageRes = await createStageRecordForSolicitation({
+    ...data.initialStage, solicitationId: inserted.id, clientId: data.clientId,
+  })
+  if (stageRes.error) {
+    await discardNewSolicitation(inserted.id)
+    return { error: stageRes.error }
   }
   revalidatePath('/solicitacoes')
-  return { ok: true, solicitationId: inserted?.id, id: inserted?.id }
+  return { ok: true, solicitationId: inserted.id, id: inserted.id }
 }
 
 // ── Busca rápida de solicitações (modal de criação por etapa) ────────────────
@@ -1828,6 +1851,8 @@ export async function createStageRecordForSolicitation(input: {
   deliveryDate?: string | null
   projectStatus?: 'fila' | 'em_andamento' | 'concluido' | null
   finalValue?: number | null
+  // Negociação em aberto, sem registrar venda fechada.
+  openNegotiation?: boolean
 }): Promise<R> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
@@ -1863,6 +1888,16 @@ export async function createStageRecordForSolicitation(input: {
         const res = await createQuoteForSolicitation(solicitationId, { clientId, status: 'done' })
         if (res.error) return { error: res.error }
         existingQuote = { id: res.quoteId! }
+      }
+      if (input.openNegotiation) {
+        const { error: openErr } = await db.from('negotiations').upsert(
+          { quote_id: existingQuote.id, solicitation_id: solicitationId },
+          { onConflict: 'quote_id', ignoreDuplicates: true },
+        )
+        if (openErr) return { error: openErr.message }
+        await logSolicitationEvent(solicitationId, 'negociacao', 'Negociação iniciada', user.id)
+        refresh(solicitationId)
+        return { ok: true }
       }
       const finalValue = input.finalValue != null && input.finalValue > 0 ? input.finalValue : null
       const { error } = await db.from('negotiations').upsert({

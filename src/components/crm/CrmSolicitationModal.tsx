@@ -103,6 +103,8 @@ export function CrmSolicitationModal({ contactId: contactIdProp, contactName, co
   const [loadedOnce, setLoadedOnce] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [creating, setCreating] = useState(false)
+  // Solicitação nova só é gravada depois de escolhida a etapa.
+  const [isNew, setIsNew] = useState(false)
   const [chosenSolic, setChosenSolic] = useState<{ id: string; number: number; workStage?: string | null; label?: string } | null>(null)
   const [search, setSearch] = useState('')
   const [results, setResults] = useState<CrmSolicitation[] | null>(null)
@@ -164,34 +166,41 @@ export function CrmSolicitationModal({ contactId: contactIdProp, contactName, co
     setEditingName(false)
   }
 
-  async function handleCreateNew() {
+  function handleCreateNew() {
     if (!newTitle.trim() || (!contactId && !isGroup)) return
-    setCreating(true)
-    const r = await createSolicitationFromCrm({
-      contactId: isGroup ? null : contactIdProp,
-      groupName: isGroup ? displayName : undefined,
-      groupJid: isGroup ? groupJid : undefined,
-      conversationId,
-      role,
-      clientId: role === 'specifier' ? clientPick?.id ?? null : null,
-      clientName: role === 'specifier' && !clientPick ? clientQuery : undefined,
-      title: newTitle.trim(),
-      stage: 'visita',
-    })
-    setCreating(false)
-    if ('error' in r) { toast.error('ERRO', r.error); return }
-    setChosenSolic({ id: r.id, number: r.number })
+    setIsNew(true)
+    setChosenSolic(null)
     setStep('stage')
   }
 
   function pickExisting(s: CrmSolicitation) {
+    setIsNew(false)
     setChosenSolic({ id: s.id, number: s.number, workStage: s.work_stage, label: [s.title, s.client_name].filter(Boolean).join(' · ') })
     setStep('stage')
   }
 
-  function pickStage(stageId: string, stageLabel: string) {
-    if (!chosenSolic) return
-    onStartSelecting({ solicitationId: chosenSolic.id, solicitationNumber: chosenSolic.number, stage: stageId, stageLabel })
+  async function pickStage(stageId: string, stageLabel: string) {
+    let solic: { id: string; number: number } | null = chosenSolic
+    if (isNew) {
+      if (creating) return
+      setCreating(true)
+      const r = await createSolicitationFromCrm({
+        contactId: isGroup ? null : contactIdProp,
+        groupName: isGroup ? displayName : undefined,
+        groupJid: isGroup ? groupJid : undefined,
+        conversationId,
+        role,
+        clientId: role === 'specifier' ? clientPick?.id ?? null : null,
+        clientName: role === 'specifier' && !clientPick ? clientQuery : undefined,
+        title: newTitle.trim(),
+        stage: stageId,
+      })
+      setCreating(false)
+      if ('error' in r) { toast.error('ERRO', r.error); return }
+      solic = r
+    }
+    if (!solic) return
+    onStartSelecting({ solicitationId: solic.id, solicitationNumber: solic.number, stage: stageId, stageLabel })
   }
 
   return (
@@ -305,12 +314,12 @@ export function CrmSolicitationModal({ contactId: contactIdProp, contactName, co
                   className="w-full px-3 py-2 text-sm bg-gray-50 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-300"
                 />
                 <button
-                  disabled={!newTitle.trim() || creating}
+                  disabled={!newTitle.trim()}
                   onClick={handleCreateNew}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-40"
                 >
-                  {creating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-                  Criar e continuar
+                  <Plus className="w-4 h-4" />
+                  Escolher etapa
                 </button>
               </div>}
 
@@ -362,11 +371,13 @@ export function CrmSolicitationModal({ contactId: contactIdProp, contactName, co
           {step === 'stage' && (
             <div className="space-y-2">
               <p className="text-sm text-gray-500 mb-3">
-                Solicitação <span className="font-semibold text-gray-800">#{chosenSolic?.number}</span>
-                {chosenSolic?.label && <span className="text-gray-700"> ({chosenSolic.label})</span>} — em qual etapa ficam essas informações?
+                {isNew
+                  ? <>Nova solicitação <span className="font-semibold text-gray-800">{newTitle.trim()}</span></>
+                  : <>Solicitação <span className="font-semibold text-gray-800">#{chosenSolic?.number}</span></>}
+                {!isNew && chosenSolic?.label && <span className="text-gray-700"> ({chosenSolic.label})</span>} — em qual etapa ficam essas informações?
               </p>
-              {SOLIC_STAGES.map((s) => (
-                <button key={s.id} onClick={() => pickStage(s.id, s.label)}
+              {SOLIC_STAGES.filter((s) => !isNew || s.id !== 'expedicao').map((s) => (
+                <button key={s.id} disabled={creating} onClick={() => pickStage(s.id, s.label)}
                   className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border border-gray-200 hover:bg-gray-50 text-left">
                   <span className={cn('inline-flex items-center text-xs font-semibold px-2.5 py-1 rounded-full border', s.color)}>
                     {s.label}

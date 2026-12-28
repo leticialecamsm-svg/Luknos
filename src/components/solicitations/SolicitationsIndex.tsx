@@ -655,7 +655,7 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
   onClose: () => void; onCreated: (id: string) => void
 }) {
   const [pending, startTransition] = useTransition()
-  const [mode, setMode] = useState<'new' | 'existing'>('new')
+  const [mode, setMode] = useState<'new' | 'existing'>(stageId === 'expedicao' ? 'existing' : 'new')
   const { ask, askModal } = useAllocationAsk()
 
   // Dados de solicitação (modo "nova")
@@ -718,20 +718,20 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
     if (mode === 'new') {
       if (!clientId) { setError('Selecione um cliente'); return }
       startTransition(async () => {
-        const res = await createSolicitation({ clientId, title: solTitle.trim() || null })
+        const res = await createSolicitation({
+          clientId, title: solTitle.trim() || null,
+          initialStage: {
+            stage: stageId,
+            title: stageTitle.trim() || null,
+            scheduledAt: scheduledAt || null,
+            deliveryType, deliveryDate: deliveryDate || null,
+            projectStatus,
+            finalValue: finalValue ? Number(finalValue.replace(/\./g, '').replace(',', '.')) : null,
+          },
+        })
         if ('error' in res && res.error) { setError(res.error); return }
         const sid = res.solicitationId
         if (!sid) { setError('Erro ao criar solicitação'); return }
-        const res2 = await createStageRecordForSolicitation({
-          solicitationId: sid, clientId,
-          stage: stageId,
-          title: stageTitle.trim() || null,
-          scheduledAt: scheduledAt || null,
-          deliveryType, deliveryDate: deliveryDate || null,
-          projectStatus,
-          finalValue: finalValue ? Number(finalValue.replace(/\./g, '').replace(',', '.')) : null,
-        })
-        if ('error' in res2 && res2.error) { setError(res2.error); return }
         if (stageId === 'negociacao') await ask({ solicitationId: sid })
         onCreated(sid)
       })
@@ -773,7 +773,8 @@ function QuickCreateModal({ stageId, stageLabel, onClose, onCreated }: {
 
         <div className="px-6 py-4 space-y-4">
           {/* Seletor de modo */}
-          <div className="inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 w-full">
+          {/* Separação exige orçamento, então só vale para solicitação existente. */}
+          <div className={cn('inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 w-full', stageId === 'expedicao' && 'hidden')}>
             {([['new', 'Nova solicitação'], ['existing', 'Solicitação existente']] as const).map(([m, l]) => (
               <button key={m} type="button" onClick={() => setMode(m)}
                 className={cn('flex-1 py-1.5 rounded-md text-xs font-semibold transition-colors',
