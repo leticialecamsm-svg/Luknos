@@ -874,9 +874,10 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
                     <div className="mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                       {clientResults.map((c: any) => (
                         <button key={c.id} type="button"
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50 flex items-center justify-between gap-2"
                           onClick={() => { setClientId(c.id); setClientLabel(c.name); setClientQuery(''); setClientOpen(false) }}>
-                          {c.name}
+                          <span>{c.name}</span>
+                          {c.type && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-gray-100 text-gray-500">{c.type}</span>}
                         </button>
                       ))}
                       <button type="button" onMouseDown={e => e.preventDefault()}
@@ -917,9 +918,10 @@ export function DetailsCard({ s, primaryQuote }: { s: SolicitationView; primaryQ
                     <div className="mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                       {archResults.map((c: any) => (
                         <button key={c.id} type="button"
-                          className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50"
+                          className="w-full text-left px-3 py-2 text-xs hover:bg-gray-50 flex items-center justify-between gap-2"
                           onClick={() => { setArchitectId(c.id); setArchitectLabel(c.name); setArchQuery(''); setArchOpen(false) }}>
-                          {c.name}
+                          <span>{c.name}</span>
+                          {c.type && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-gray-100 text-gray-500">{c.type}</span>}
                         </button>
                       ))}
                       <button type="button" disabled={archBusy} onClick={createArchitect}
