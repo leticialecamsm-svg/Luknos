@@ -11,7 +11,7 @@ import { Search, X, FileSearch, Check, LayoutList, LayoutGrid, Users, ChevronLef
 import { cn, formatCurrency } from '@/lib/utils'
 import { PRIORITY_LABEL, PRIORITY_COLOR, CATEGORY_LABEL, SIZE_LABEL } from '@/types'
 import { daysInPipeline } from '@/lib/solicitations/stages'
-import { isDoneStatus, STAGE_DONE_STATUSES, dueState, localYmd, resolveCardProps, type IndexRow, type TeamUser, type CardPropsConfig, type ResolvedCardProp } from '@/lib/solicitations/index-types'
+import { isDoneStatus, dueState, localYmd, resolveCardProps, type IndexRow, type TeamUser, type CardPropsConfig, type ResolvedCardProp } from '@/lib/solicitations/index-types'
 import { moveStageCardStatus, saveCardProps, createSolicitation, createStageRecordForSolicitation, searchSolicitationsForStage } from '@/lib/solicitations/actions'
 import { useAllocationAsk } from '@/components/solicitations/AllocationAsk'
 import { searchContacts, createContact } from '@/lib/actions'
@@ -968,10 +968,8 @@ function KanbanBoard({ rows, props }: { rows: IndexRow[]; props: ResolvedCardPro
       // fallback: solicitação sem nenhuma etapa ativa vai para a coluna do currentStage
       // ou para a coluna especial '__none__' se não tiver nenhuma etapa
       if (!placed && r.currentStage) {
-        // Orçamento concluído e venda fechada/perdida não aparecem nas colunas do comercial
-        const hide = (r.currentStage === 'orcamento' || r.currentStage === 'negociacao')
-          && isDoneStatus(r.currentStage, r.stageStatus[r.currentStage] ?? '')
-        if (!hide) (map[r.currentStage] ??= []).push(r)
+        // na visão geral não entra nada concluído, em nenhuma etapa
+        if (!isDoneStatus(r.currentStage, r.stageStatus[r.currentStage] ?? '')) (map[r.currentStage] ??= []).push(r)
       } else if (!placed) {
         ;(map['__none__'] ??= []).push(r)
       }
@@ -1121,10 +1119,7 @@ function StatusKanban({ stageId, rows, onMove, props }: { stageId: string; rows:
       if (id) onMove(id, stageId, colKey)
     },
   })
-  // Kanban mostra apenas colunas "em aberto" — finalizadas ficam fora da visão
-  const allCols = STAGE_STATUSES[stageId] ?? []
-  const doneKeys = new Set(STAGE_DONE_STATUSES[stageId] ?? [])
-  const cols = allCols.filter(c => !doneKeys.has(c.key))
+  const cols = STAGE_STATUSES[stageId] ?? []
   const stageLabel = STAGE_PILLS.find(s => s.id === stageId)?.label ?? ''
 
   const byStatus = useMemo(() => {
