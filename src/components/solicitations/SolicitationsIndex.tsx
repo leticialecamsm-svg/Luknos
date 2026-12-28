@@ -11,7 +11,7 @@ import { Search, X, FileSearch, Check, LayoutList, LayoutGrid, Users, ChevronLef
 import { cn, formatCurrency } from '@/lib/utils'
 import { PRIORITY_LABEL, PRIORITY_COLOR, CATEGORY_LABEL, SIZE_LABEL } from '@/types'
 import { daysInPipeline } from '@/lib/solicitations/stages'
-import { isDoneStatus, dueState, localYmd, resolveCardProps, type IndexRow, type TeamUser, type CardPropsConfig, type ResolvedCardProp } from '@/lib/solicitations/index-types'
+import { isDoneStatus, STAGE_DONE_STATUSES, dueState, localYmd, resolveCardProps, type IndexRow, type TeamUser, type CardPropsConfig, type ResolvedCardProp } from '@/lib/solicitations/index-types'
 import { moveStageCardStatus, saveCardProps, createSolicitation, createStageRecordForSolicitation, searchSolicitationsForStage } from '@/lib/solicitations/actions'
 import { useAllocationAsk } from '@/components/solicitations/AllocationAsk'
 import { searchContacts, createContact } from '@/lib/actions'
@@ -59,6 +59,7 @@ const STAGE_STATUSES: Record<string, StatusCol[]> = {
   projeto: [
     { key: 'fila',         label: 'Na fila',      color: '#9ca3af' },
     { key: 'em_andamento', label: 'Em andamento', color: '#f59e0b' },
+    { key: 'pausado',      label: 'Pausado',      color: '#6b7280' },
     { key: 'concluido',    label: 'Concluído',    color: '#22c55e' },
   ],
   orcamento: [
@@ -80,6 +81,7 @@ const STAGE_STATUSES: Record<string, StatusCol[]> = {
   alocacao: [
     { key: 'fila',         label: 'Na fila',      color: '#9ca3af' },
     { key: 'em_andamento', label: 'Em andamento', color: '#f59e0b' },
+    { key: 'pausado',      label: 'Pausado',      color: '#6b7280' },
     { key: 'concluido',    label: 'Concluído',    color: '#22c55e' },
   ],
   compra: [
@@ -1119,7 +1121,10 @@ function StatusKanban({ stageId, rows, onMove, props }: { stageId: string; rows:
       if (id) onMove(id, stageId, colKey)
     },
   })
-  const cols = STAGE_STATUSES[stageId] ?? []
+  // Kanban mostra apenas colunas "em aberto" — finalizadas ficam fora da visão
+  const allCols = STAGE_STATUSES[stageId] ?? []
+  const doneKeys = new Set(STAGE_DONE_STATUSES[stageId] ?? [])
+  const cols = allCols.filter(c => !doneKeys.has(c.key))
   const stageLabel = STAGE_PILLS.find(s => s.id === stageId)?.label ?? ''
 
   const byStatus = useMemo(() => {
