@@ -10,7 +10,7 @@ import { setAuditResponsible, setAuditStatus, type AuditStatus } from '@/lib/crm
 
 interface Item {
   id: string
-  section: 'problema' | 'responder' | 'retomar' | 'envio' | 'lead'
+  section: 'problema' | 'responder' | 'quente' | 'promessa' | 'cadastro' | 'orcamento' | 'solicitacao' | 'negociacao'
   client_name: string
   detail: string
   action_label: string
@@ -24,13 +24,16 @@ interface Item {
 
 const SECTIONS: { key: Item['section']; label: string; tone: string }[] = [
   { key: 'problema', label: 'Problemas e cobranças', tone: 'bg-red-50 text-red-800' },
-  { key: 'responder', label: 'Responder e orçar', tone: 'bg-orange-50 text-orange-800' },
-  { key: 'retomar', label: 'Vendas para retomar', tone: 'bg-amber-50 text-amber-800' },
-  { key: 'envio', label: 'Confirmar envio do orçamento', tone: 'bg-blue-50 text-blue-800' },
-  { key: 'lead', label: 'Contatos que pararam de responder', tone: 'bg-gray-100 text-gray-700' },
+  { key: 'responder', label: 'Esperando resposta ou ação', tone: 'bg-orange-50 text-orange-800' },
+  { key: 'quente', label: 'Oportunidades quentes', tone: 'bg-amber-50 text-amber-800' },
+  { key: 'promessa', label: 'Promessas a cumprir', tone: 'bg-orange-50 text-orange-800' },
+  { key: 'cadastro', label: 'Pedidos que não estão no sistema', tone: 'bg-blue-50 text-blue-800' },
+  { key: 'orcamento', label: 'Orçamentos parados', tone: 'bg-blue-50 text-blue-800' },
+  { key: 'solicitacao', label: 'Solicitações sem orçamento', tone: 'bg-blue-50 text-blue-800' },
+  { key: 'negociacao', label: 'Negociações para atacar', tone: 'bg-gray-100 text-gray-700' },
 ]
 
-export function Auditoria({ items, users, isAdmin }: { items: Item[]; users: { id: string; name: string }[]; isAdmin: boolean }) {
+export function Auditoria({ items, users }: { items: Item[]; users: { id: string; name: string }[] }) {
   const router = useRouter()
   const [error, setError] = useState<string | null>(null)
   const [who, setWho] = useState('')
@@ -60,13 +63,11 @@ export function Auditoria({ items, users, isAdmin }: { items: Item[]; users: { i
             {shown.length} {shown.length === 1 ? 'pendência aberta' : 'pendências abertas'}. Confira a conversa antes de agir.
           </p>
         </div>
-        {isAdmin && (
-          <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filtrar por responsável" className="text-sm rounded-md border border-gray-200 px-2 py-1">
-            <option value="">Todos os responsáveis</option>
-            <option value="none">Sem responsável</option>
-            {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-          </select>
-        )}
+        <select value={who} onChange={(e) => setWho(e.target.value)} aria-label="Filtrar por responsável" className="text-sm rounded-md border border-gray-200 px-2 py-1">
+          <option value="">Todos os responsáveis</option>
+          <option value="none">Sem responsável</option>
+          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
       </header>
 
       {error && <p className="mb-3 text-sm text-red-600">{error}</p>}
@@ -114,12 +115,10 @@ export function Auditoria({ items, users, isAdmin }: { items: Item[]; users: { i
                       <button type="button" onClick={() => run(setAuditStatus(item.id, 'descartado'))} className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-gray-500 hover:bg-gray-100">
                         <X className="w-3.5 h-3.5" /> Descartar
                       </button>
-                      {isAdmin && (
-                        <select value={item.responsible_user_id ?? ''} onChange={(e) => run(setAuditResponsible(item.id, e.target.value || null))} aria-label="Responsável" className="ml-auto text-xs rounded-md border border-gray-200 px-1.5 py-1">
-                          <option value="">Sem responsável</option>
-                          {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                        </select>
-                      )}
+                      <select value={item.responsible_user_id ?? ''} onChange={(e) => run(setAuditResponsible(item.id, e.target.value || null))} aria-label="Responsável" className="ml-auto text-xs rounded-md border border-gray-200 px-1.5 py-1">
+                        <option value="">Sem responsável</option>
+                        {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                      </select>
                     </div>
                   </li>
                 ))}
