@@ -9,6 +9,7 @@ import { FollowupNotifier } from './FollowupNotifier'
 const TABS = [
   { href: '/crm', label: 'Quadro' },
   { href: '/crm/conversas', label: 'Conversas' },
+  { href: '/crm/auditoria', label: 'Auditoria' },
   { href: '/crm/metricas-trafego', label: 'Métricas do tráfego', adminOnly: true },
   { href: '/crm/automacao', label: 'Atendimento automático', adminOnly: true },
   { href: '/crm/conexoes', label: 'Conexões', adminOnly: true },
