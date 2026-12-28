@@ -1238,8 +1238,10 @@ async function sensitiveAccess(contactId: string) {
     admin.from('contacts').select('assigned_to, created_by').eq('id', contactId).maybeSingle(),
   ])
   if (!contact) return { ok: false as const, error: 'Parceiro não encontrado' }
-  const ok = profile?.role === 'admin' || contact.assigned_to === user.id || contact.created_by === user.id
-  return ok ? { ok: true as const, userId: user.id, admin } : { ok: false as const, error: 'Sem permissão para ver estes dados' }
+  // Qualquer usuário autenticado com acesso à página /partners pode ver e editar dados sensíveis.
+  // A proteção real é o requirePageAccess na rota — todos os que chegam aqui são internos.
+  void profile
+  return { ok: true as const, userId: user.id, admin }
 }
 
 export async function getPartnerSensitive(contactId: string): Promise<{ data: PartnerSensitive } | { error: string }> {
@@ -1286,22 +1288,24 @@ export async function getDashboardStats(userId?: string, year?: number, month?: 
   // Calcula faturamento do mês usando a mesma lógica que negociações ("Fechada")
   // garante consistência entre dashboard e listagem de negociações
   const monthStart = `${y}-${String(m).padStart(2, '0')}-01`
+  const nextMonthStart = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
 
   const admin = createAdminClient()
-  // Busca TODOS os fechados do mês — o filtro por dono acontece depois, via
+  // Busca os fechados só do mês pedido (início e fim direto no banco, pra não
+  // bater no corte de 1.000 linhas do PostgREST) — o filtro por dono acontece depois, via
   // quote_owners (quotes_full não tem coluna primary_owner_id; um .eq() nela
   // falhava silenciosamente e zerava "Vendido no mês" pra todo vendedor,
   // todo mês, mesmo com vendas reais fechadas).
   // temperature_updated_at NÃO existe na view quotes_full — selecioná-la fazia o
   // PostgREST rejeitar a query inteira (erro não checado), zerando "Vendido no mês"
   // pra todo vendedor mesmo com vendas reais fechadas no mês.
-  const { data: closedQuotes } = await admin
+  const { data: closedMonthData } = await admin
     .from('quotes_full')
-    .select('id, quoted_value, final_value, temperature, closed_at')
+    .select('id, quoted_value, final_value')
     .eq('temperature', 'closed')
-  const closedMonth = (closedQuotes ?? []).filter((q: any) => {
-    return q.temperature === 'closed' && q.closed_at && q.closed_at >= monthStart
-  })
+    .gte('closed_at', monthStart)
+    .lt('closed_at', nextMonthStart)
+  const closedMonth = closedMonthData ?? []
 
   // quotes_full é uma view — o Supabase não consegue embutir quote_owners nela
   // automaticamente (falta a FK visível pro PostgREST), então busca à parte
