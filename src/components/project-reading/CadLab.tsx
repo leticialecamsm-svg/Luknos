@@ -379,6 +379,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
   const [menuGerar, setMenuGerar] = useState(false)
+  const [menuMais, setMenuMais] = useState(false)
   const [slot, setSlot] = useState<HTMLElement | null>(null) // faixa do topo do sistema
   const [alturaTela, setAlturaTela] = useState<number | null>(null)
   useEffect(() => {
@@ -3424,7 +3425,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         [P(x0 - folga, y0 - folga), P(x1 + folga, y0 - folga), P(x1 + folga, y1 + folga), P(x0 - folga, y1 + folga)].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
         ctx.closePath()
       }
-      ctx.setLineDash([5, 4]); ctx.lineWidth = 2.4
+      // traço proporcional à peça na tela/papel: em peça pequena o pontilhado grosso escondia o desenho
+      const [ax, ay] = P(x0, y0), [bx, by] = P(x1, y0), [cx2, cy2] = P(x0, y1)
+      const lado = Math.min(Math.hypot(bx - ax, by - ay), Math.hypot(cx2 - ax, cy2 - ay))
+      const esp = Math.max(0.6, Math.min(2.4, lado * 0.07))
+      ctx.setLineDash([esp * 2.2, esp * 1.8]); ctx.lineWidth = esp
       ctx.strokeStyle = selSet.has('c' + c.id) ? SEL : corDoBloco(c) || colorOf(model!.segCol[o.s0], model!.segLayer[o.s0])
       ctx.stroke(); ctx.restore()
     }
@@ -4809,7 +4814,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       {!model && !drawing && (<div className="flex items-start gap-3"><div className="flex-1">
         <h1 className="text-2xl font-bold text-navy">Kotta</h1>
         <p className="text-sm text-navy-muted">Abre DWG ou DXF no navegador. O arquivo e as suas alterações ficam salvos na sua conta. Camadas, blocos, snap, cotas, e edição: selecionar, mover, copiar, girar, espelhar, apagar, desenhar linhas, retângulos e círculos.</p>
-      </div>{acesso}</div>)}
+      </div><div className="flex items-center gap-3 whitespace-nowrap">{acesso}<a href="/dashboard/project-reading?antigo=1" className="text-xs text-navy-muted underline hover:text-navy">Plantas antigas em PDF</a></div></div>)}
 
       {!drawing && <button onClick={() => { void novoDesenho() }} disabled={loading} className="w-full flex items-center justify-center gap-2 border border-brand-400 text-brand-700 bg-white hover:bg-brand-50 rounded-card px-4 py-3 text-sm font-semibold disabled:opacity-50">+ Novo desenho em branco</button>}
       {!drawing && <label className="flex items-center gap-3 border-2 border-dashed border-surface-border hover:border-brand-400 rounded-card px-4 py-3 cursor-pointer bg-gradient-card shadow-card">
@@ -4823,10 +4828,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
       {drawing && (() => {
         const barra = (
-        <div className={cn('flex items-center gap-2 text-sm', slot ? 'w-full min-w-0 [&>*]:shrink-0 [&>span.truncate]:shrink' : 'flex-wrap')}>
+        <div className={cn('flex items-center gap-2 text-sm', slot ? 'w-full min-w-0 [&>*]:shrink-0 [&>span.truncate]:shrink [&>span.truncate]:min-w-[6rem]' : 'flex-wrap')}>
           <button onClick={closeDrawing} className="text-brand-600 font-medium hover:underline">← Meus desenhos</button>
           <span className="font-semibold text-navy truncate max-w-[40ch]">{drawing.name}</span>
-          {drawing.id && !alheio && <button onClick={() => renameDrawing(drawing.id!, drawing.name)} className="text-xs text-gray-400 hover:text-gray-700 underline">renomear</button>}
           {aoVivo.presentes.length > 0 && (
             <span className="flex items-center gap-1 text-xs text-gray-500">
               {aoVivo.presentes.map(p => <span key={p.id} title={`${p.nome} está com este desenho aberto`} className="w-6 h-6 rounded-full text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-white" style={{ background: p.cor }}>{p.nome.slice(0, 2).toUpperCase()}</span>)}
@@ -4854,9 +4858,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )}
             </div>
           )}
-          {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
           {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
-          {drawing?.id && !vendo && <button onClick={() => { void flushSave(); setHistorico(true) }} title="Ver quem mudou o quê e voltar a uma versão" className="text-xs font-medium border border-surface-border rounded-lg px-2.5 py-1 text-navy-muted hover:text-navy">Histórico</button>}
           {saveStatus && (
             <span className={cn('ml-auto text-xs rounded-full px-2.5 py-1', saveStatus.kind === 'erro' ? 'bg-red-50 text-red-600' : saveStatus.kind === 'salvo' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
               {saveStatus.kind === 'salvo' && `✓ Salvo${saveStatus.msg ? ` às ${saveStatus.msg}` : ''}`}
@@ -4866,11 +4868,25 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </span>
           )}
           {saveStatus?.kind === 'erro' && drawing.id && <button onClick={() => flushSave()} className="text-xs font-medium bg-brand-600 text-white rounded-lg px-3 py-1">Tentar de novo</button>}
-          <button onClick={() => { void novoDesenho() }} disabled={loading} title="Começar um desenho em branco" className={cn('text-xs text-navy-muted hover:text-navy', !saveStatus && 'ml-auto')}>+ Novo</button>
-          <label title={fileName ? `${fileName} — abrir outro arquivo .dwg/.dxf` : 'Abrir outro arquivo .dwg/.dxf'} className="flex items-center gap-1 text-xs text-navy-muted hover:text-navy cursor-pointer">
-            <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) abrirArquivo(f); e.target.value = '' }} />
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />} Abrir outro
-          </label>
+          <div className={cn('relative', !saveStatus && 'ml-auto')}>
+            <button onClick={() => setMenuMais(v => !v)} className="flex items-center gap-1 text-xs font-medium border border-surface-border rounded-lg px-2.5 py-1 text-navy-muted hover:text-navy">{loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}Mais<ChevronDown className="w-3 h-3" /></button>
+            {menuMais && (
+              <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-white border border-surface-border rounded-xl shadow-xl py-1 text-xs text-navy" onMouseLeave={() => setMenuMais(false)}>
+                {([
+                  drawing.id && !alheio ? ['Renomear', () => { void renameDrawing(drawing.id!, drawing.name) }] : null,
+                  drawing.id ? ['Duplicar', () => { void duplicateDrawing(drawing.id!, drawing.name) }] : null,
+                  drawing.id && !vendo ? ['Histórico de versões', () => { void flushSave(); setHistorico(true) }] : null,
+                  ['Novo desenho em branco', () => { void novoDesenho() }],
+                ] as ([string, () => void] | null)[]).map(item => item && (
+                  <button key={item[0]} onClick={() => { setMenuMais(false); item[1]() }} className="w-full px-3 py-2 text-left hover:bg-surface-secondary">{item[0]}</button>
+                ))}
+                <label className="block px-3 py-2 cursor-pointer hover:bg-surface-secondary">Abrir outro arquivo
+                  <input type="file" accept=".dwg,.dxf,.pdf" className="hidden" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; setMenuMais(false); if (f) abrirArquivo(f) }} />
+                </label>
+                <a href="/dashboard/project-reading?antigo=1" className="block px-3 py-2 border-t border-gray-100 text-navy-muted hover:bg-surface-secondary">Plantas antigas em PDF</a>
+              </div>
+            )}
+          </div>
           {acesso}
         </div>
         )

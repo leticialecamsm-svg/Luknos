@@ -7,6 +7,7 @@ const r5 = (v: number) => Math.round(v * 1e5) / 1e5
 /** [potência, largura em metros, focos] — a mesma pegada nas duas versões */
 const MODELOS = [[2, 0.045, 1], [4, 0.075, 2], [6, 0.105, 3], [10, 0.145, 5], [20, 0.28, 10], [30, 0.415, 15]] as const
 const H = 0.045
+const SIMBOLO = 2
 /** Cor padrão do que é de sobrepor (embutir fica no vinho). */
 export const COR_SOBREPOR = '#14b8a6'
 
@@ -34,7 +35,9 @@ function vigo(nome: string, W: number, n: number, sobrepor: boolean): LibBlock {
     const circulo = Array.from({ length: 32 }, (_, j): [number, number] => [cx + raio * Math.cos((j * Math.PI) / 16), raio * Math.sin((j * Math.PI) / 16)])
     fills.push({ rings: [anel(circulo)], c: 1, a: 1 }); linha(circulo)
   }
-  return { name: nome, unitToMeters: 1, cols: [sobrepor ? COR_SOBREPOR : '#74253a', '#f2e45a'], segs, segC, texts: [], fills, bbox: [r5(-W / 2), -H / 2, r5(W / 2), H / 2] }
+  // na planta o Vigo real (4,5 cm) some: o símbolo é desenhado no dobro do tamanho
+  const g = (v: number) => r5(v * SIMBOLO)
+  return { name: nome, unitToMeters: 1, cols: [sobrepor ? COR_SOBREPOR : '#74253a', '#f2e45a'], segs: segs.map(g), segC, texts: [], fills: fills.map(x => ({ ...x, rings: x.rings.map(a => a.map(g)) })), bbox: [g(-W / 2), g(-H / 2), g(W / 2), g(H / 2)] }
 }
 
 export function blocosVigo(): { data: LibBlock; family: string }[] {
