@@ -19,7 +19,7 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 /** Nome escrito pelo usuário + escolhas. Enquanto o nome não for mexido à mão, as escolhas o preenchem. */
-export function CadPerfilFitaFields({ perfil, value, onChange, colunas = false }: { perfil: boolean; value: PerfilFita; onChange: (v: PerfilFita) => void; colunas?: boolean }) {
+export function CadPerfilFitaFields({ perfil, value, onChange, colunas = false, extra }: { perfil: boolean; value: PerfilFita; onChange: (v: PerfilFita) => void; colunas?: boolean; extra?: React.ReactNode /* cores, metragem e foto: ficam embaixo da coluna mais curta */ }) {
   const { spec, wm, volt } = value
   const automatico = (s: Spec, w: string, v: number) => (perfil ? nomeDoPerfil(s) : nomeDaFita(s, w, v))
   const set = (patch: Partial<Spec>, w = wm, v = volt) => {
@@ -62,7 +62,9 @@ export function CadPerfilFitaFields({ perfil, value, onChange, colunas = false }
   return (
     <div className="space-y-4">
       {nome}
-      <div className={colunas && perfil ? 'grid gap-6 md:grid-cols-2 items-start' : 'space-y-3'}>{doPerfil}{daFita}</div>
+      {colunas && perfil
+        ? <div className="grid gap-6 md:grid-cols-2 items-start"><div className="space-y-3">{doPerfil}{extra}</div>{daFita}</div>
+        : <div className="space-y-3">{doPerfil}{daFita}{extra}</div>}
     </div>
   )
 }

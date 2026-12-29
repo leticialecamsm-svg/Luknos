@@ -2193,6 +2193,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return null
   }
+  const ehDriver = (c: Cp) => /^driver/i.test(model?.objs[c.src]?.name ?? '')
   function hitTest(wx: number, wy: number): string | null {
     if (!model) return null
     const e = edRef.current
@@ -2247,7 +2248,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (d === 0 && s.fill && (s.kind === 'circle' || s.kind === 'rect' || s.kind === 'area')) consider('s' + s.id, tol * 1.01) // dentro de uma forma preenchida: só pega se não houver nada por cima (luminária, linha, borda)
       else if (d <= tol) consider('s' + s.id, d * 0.5)
     }
-    for (const c of e.cp) consider('c' + c.id, hitObj(c.src, c.xf, wx, wy, tol))
+    for (const c of e.cp) if (verDrivers || !ehDriver(c)) consider('c' + c.id, hitObj(c.src, c.xf, wx, wy, tol))
     for (let i = 0; i < model.objs.length; i++) {
       const v = e.ov[i]
       if (v === null || model.objs[i].kind === 'LIB') continue
@@ -3224,6 +3225,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         continue
       }
       if (s.kind === 'fonte') {
+        if (!printing && !verDrivers) continue
         if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
         const color = on ? SEL : naFolha(coresDasFontes(ed.shapes).get(s.id)!)
@@ -3454,7 +3456,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c))
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c))
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -5417,14 +5419,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                     <form className={cn('w-full max-h-full overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 space-y-4 cursor-default', tape.kind === 'perfil' ? 'max-w-2xl' : 'max-w-md')} onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
                       <p className="text-lg font-bold text-navy flex items-center gap-2"><Zap className="w-5 h-5 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
-                      <CadPerfilFitaFields colunas perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })} />
-                      <div className="flex items-center gap-3 text-[11px] text-gray-500">
+                      <CadPerfilFitaFields colunas perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })}  extra={<>
+                      <div className="flex items-center gap-3 flex-wrap text-[11px] text-gray-500 pt-3 border-t border-gray-100">
                         {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Perfil na planta <input type="color" list="cores-do-desenho" value={fonteModal.corManual || fonteModal.spec.name === fonteModal.nomeAntes ? fonteModal.spec.color || '#e5e7eb' : corDoPerfil(ed.shapes, fonteModal.id, fonteModal.spec.name)} onChange={e => setFonteModal({ ...fonteModal, corManual: true, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>}
                         <span className="flex items-center gap-1.5">Fita {CORES_FITA.map(c => <button type="button" key={c} onClick={() => setFonteModal(tape.kind === 'perfil' ? { ...fonteModal, tapeColor: c } : { ...fonteModal, spec: { ...fonteModal.spec, color: c } })} className={cn('w-5 h-5 rounded-full border-2', (tape.kind === 'perfil' ? fonteModal.tapeColor : fonteModal.spec.color) === c ? 'border-gray-900' : 'border-white shadow')} style={{ background: c }} />)}</span>
                         {nUnidos === 1 && <label className="ml-auto flex items-center gap-1"><input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} title={tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho' : 'Alterar vale pra legenda e pra fonte'} className="w-16 text-sm border border-gray-200 rounded-lg px-2 py-1 text-center text-gray-900" /> m</label>}
                       </div>
                       <details className="text-[11px] text-gray-500"><summary className="cursor-pointer text-xs">Foto do produto e ambientes</summary>
                         <div className="pt-2"><CadSpecFields soExtras value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} /></div></details>
+                      </>} />
                       {fonteModal.volt === 220 ? (
                         <p className="flex items-center gap-2 text-sm text-gray-600 border border-gray-200 rounded-xl p-4"><Plug className="w-5 h-5 text-brand-600" /> 220 V liga direto na rede: não leva fonte.</p>
                       ) : r ? (
