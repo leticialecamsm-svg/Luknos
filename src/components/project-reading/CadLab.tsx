@@ -3348,6 +3348,24 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const nomes = mira.guias.map(g => g.tipo).filter(t => t !== 'reto')
       if (nomes.length) { const texto = Array.from(new Set(nomes)).join(' + '); ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(texto, mx + 10, my + 18); ctx.fillStyle = '#4ade80'; ctx.fillText(texto, mx + 10, my + 18) }
     }
+    /** Tudo que é de sobrepor (pela instalação escolhida ou pelo nome do bloco) ganha um contorno pontilhado em volta. */
+    function contornoDeSobrepor(c: Cp) {
+      const o = model!.objs[c.src]
+      if (!o || o.kind !== 'LIB' || ehMovel(o.name) || !layerVis[o.layer] || !/sobrepor/i.test(`${c.spec?.mounting ?? ''} ${o.name}`)) return
+      const [x0, y0, x1, y1] = o.bbox, folga = Math.min(x1 - x0, y1 - y0) * 0.16
+      const P = (x: number, y: number) => { const [a, b] = ap6(c.xf, x, y); return toScreen(a, b, w, h) }
+      ctx.save(); ctx.beginPath()
+      if (/redondo/i.test(o.name)) {
+        const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2), [bx, by] = P(x1 + folga, (y0 + y1) / 2)
+        ctx.arc(cx, cy, Math.hypot(bx - cx, by - cy), 0, Math.PI * 2)
+      } else {
+        [P(x0 - folga, y0 - folga), P(x1 + folga, y0 - folga), P(x1 + folga, y1 + folga), P(x0 - folga, y1 + folga)].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
+        ctx.closePath()
+      }
+      ctx.setLineDash([2.5, 3]); ctx.lineWidth = 1.2
+      ctx.strokeStyle = selSet.has('c' + c.id) ? SEL : c.spec?.color || colorOf(model!.segCol[o.s0], model!.segLayer[o.s0])
+      ctx.stroke(); ctx.restore()
+    }
     function pintarMovel(c: Cp) {
       const o = model!.objs[c.src], cor = c.attrs?._fill
       if (!cor || !o || !ehMovel(o.name) || !layerVis[o.layer]) return
@@ -3363,7 +3381,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.

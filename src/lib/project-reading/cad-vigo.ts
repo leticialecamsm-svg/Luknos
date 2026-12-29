@@ -5,7 +5,7 @@ import type { LibBlock } from './cad'
 
 const r5 = (v: number) => Math.round(v * 1e5) / 1e5
 /** [potência, largura em metros, focos] — a mesma pegada nas duas versões */
-const MODELOS = [[2, 0.045, 1], [4, 0.075, 2], [6, 0.105, 3], [10, 0.145, 5], [20, 0.28, 10]] as const
+const MODELOS = [[2, 0.045, 1], [4, 0.075, 2], [6, 0.105, 3], [10, 0.145, 5], [20, 0.28, 10], [30, 0.415, 15]] as const
 const H = 0.045
 
 function vigo(nome: string, W: number, n: number, sobrepor: boolean): LibBlock {

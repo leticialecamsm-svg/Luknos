@@ -20,7 +20,8 @@ export async function listCadLibrary(): Promise<{ rows?: CadLibRow[]; error?: st
   const { data, error } = await createAdminClient().from('cad_block_library').select('id, name, data, family').order('name')
   if (error) return { error: error.message }
   // a linha Vigo é desenhada no código: substitui o desenho das linhas de mesmo nome e acrescenta as que faltam
-  const rows = (data ?? []) as CadLibRow[]
+  // os "Vigo N focos" antigos saem da lista (continuam no banco: os desenhos que já os usam não mudam)
+  const rows = ((data ?? []) as CadLibRow[]).filter(r => !/^Vigo \d+ focos?$/i.test(r.name))
   for (const v of blocosVigo()) {
     const salvo = rows.find(r => r.name === v.data.name)
     if (salvo) salvo.data = v.data
