@@ -410,7 +410,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [voltPadrao, setVoltPadrao] = useState(12)
   const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number; corManual?: boolean; nomeAntes: string }>(null)
   const ultimoPerfil = useRef<Partial<Spec>>({ perfilModelo: '25x14', mounting: 'Embutir', acabamento: 'Branco', fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
-  const [perfilModo, setPerfilModo] = useState<'reta' | 'continuo' | 'retangulo'>('reta')
+  const [perfilModo, setPerfilModo] = useState<'linha' | 'retangulo'>('linha')
   const [verCotas, setVerCotas] = useState(true)
   const [verDrivers, setVerDrivers] = useState(true)
   const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean; fita?: { wm: string; volt: number } }>(null)
@@ -3610,12 +3610,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (tool === 'linha') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
       if (tool === 'trilho') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
       if (tool === 'fita') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
-      if (tool === 'perfil' && perfilModo !== 'reta') guide(() => {
+      if (tool === 'perfil' && (perfilModo === 'retangulo' || !(num(perfilM) > 0))) guide(() => {
         const [a, b] = draft[0]
         const pts = perfilModo === 'retangulo' ? [[a, b], [cur[0], b], cur, [a, cur[1]], [a, b]] : [...draft, cur]
         ctx.beginPath(); pts.forEach((q, i) => { const [x, y] = toScreen(q[0], q[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke()
+        const ult = draft[draft.length - 1], [tx, ty] = toScreen(cur[0], cur[1], w, h)
+        if (perfilModo === 'linha') { ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 12px sans-serif'; ctx.fillText(fmtM(Math.hypot(cur[0] - ult[0], cur[1] - ult[1]) * model.unitToMeters), tx + 8, ty - 8) }
       })
-      if (tool === 'perfil' && perfilModo === 'reta') guide(() => {
+      if (tool === 'perfil' && perfilModo === 'linha' && num(perfilM) > 0) guide(() => {
         const L = num(perfilM) / model.unitToMeters
         const d = Math.hypot(cur[0] - draft[0][0], cur[1] - draft[0][1]) || 1
         const end = L > 0 ? [draft[0][0] + ((cur[0] - draft[0][0]) / d) * L, draft[0][1] + ((cur[1] - draft[0][1]) / d) * L] : cur
@@ -4256,7 +4258,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return
     }
     if ((tool === 'perfil' || tool === 'fita') && seguir && !draft.length) { seguirNoDesenho(raw[0], raw[1]); return }
-    if (tool === 'perfil' && perfilModo === 'continuo') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
+    if (tool === 'perfil' && perfilModo === 'linha' && !(num(perfilM) > 0)) { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'perfil') {
       if (!draft.length) { setDraft([p]); return }
       const d = Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1])
@@ -4348,7 +4350,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function onDbl(e: React.MouseEvent) {
     if (tool === 'seta') { finishSeta(); return }
     if (tool === 'fita') { finishFita(); return }
-    if (tool === 'perfil' && perfilModo === 'continuo') { finishPerfil(); return }
+    if (tool === 'perfil' && perfilModo === 'linha') { finishPerfil(); return }
     if (tool === 'trilho') { finishTrilho(); return }
     if (tool === 'ambiente') { finishRoom(); return }
     if (tool === 'copiar') return
@@ -5189,7 +5191,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: alturaTela ?? 'max(360px, calc(100vh - 260px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
-              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'perfil' && perfilModo === 'continuo') finishPerfil(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
+              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'perfil' && perfilModo === 'linha') finishPerfil(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
               {cotaEdit && (() => {
                 const d = ed.dims.find(x => x.id === cotaEdit.id); if (!d) return null
@@ -5251,7 +5253,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'circulo' && (draft.length ? 'Clique pra definir o raio' : 'Clique no centro')}
                   {(tool === 'perfil' || tool === 'fita') && descida && 'Vertical: clique no ponto da planta onde desce (a altura está no quadro da direita)'}
                   {(tool === 'perfil' || tool === 'fita') && !descida && seguir && !draft.length && `${tool === 'perfil' ? 'Perfil' : 'Fita'}: clique em cima da linha curva do desenho`}
-                  {tool === 'perfil' && !descida && !(seguir && !draft.length) && (draft.length ? 'Clique pra definir a direção/fim do perfil (sai reto; Shift solta)' : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}
+                  {tool === 'perfil' && !descida && !(seguir && !draft.length) && (draft.length ? (perfilModo === 'retangulo' ? 'Clique no canto oposto' : num(perfilM) > 0 ? 'Clique pra dar a direção do perfil' : 'Clique os próximos pontos (L, U...). Enter, duplo clique ou botão direito termina') : (modeloTape.current ? `Mais um "${modeloTape.current.nome}": ` : 'Perfil + fita: ') + 'clique no início (ou segure e arraste até o fim)')}
                   {tool === 'trilho' && (draft.length ? 'Clique os próximos pontos (faz L, U...) — Enter, botão direito ou duplo clique termina' : <>Trilho: clique no ponto inicial{sel.length > 0 && <> — ou <button onClick={selecaoEmTrilho} className="underline font-semibold text-brand-600">transformar as {sel.length} linhas selecionadas em trilho</button></>}</>)}
                   {tool === 'fita' && !descida && !(seguir && !draft.length) && (draft.length ? 'Clique os próximos pontos — Enter, botão direito ou duplo clique termina' : (modeloTape.current ? `Mais uma "${modeloTape.current.nome}": ` : 'Fita: ') + 'clique no ponto inicial')}
                   {tool === 'centro' && (centroA ? 'Centerline: clique na SEGUNDA linha' : 'Centerline: clique na PRIMEIRA linha')}
@@ -5375,8 +5377,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {(tool === 'perfil' || tool === 'fita') && (
                 <div className="absolute right-2 top-2 z-10 flex items-center gap-2 text-[11px] bg-white/95 border border-gray-200 rounded px-2 py-1 text-gray-600" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                   {tool === 'perfil' && (<>
-                    <span className="flex rounded border border-gray-200 overflow-hidden">{([['reta', 'Reta'], ['continuo', 'L / U'], ['retangulo', 'Retângulo']] as const).map(([m, n]) => <button type="button" key={m} onClick={() => { setPerfilModo(m); setDraft([]) }} className={cn('px-2 py-0.5', perfilModo === m ? 'bg-brand-600 text-white font-semibold' : 'text-gray-600')}>{n}</button>)}</span>
-                    {perfilModo === 'continuo' && <span className="text-brand-700">Enter termina</span>}
+                    <span className="flex rounded border border-gray-200 overflow-hidden">{([['linha', 'Linha / L / U'], ['retangulo', 'Retângulo']] as const).map(([m, n]) => <button type="button" key={m} onClick={() => { setPerfilModo(m); setDraft([]) }} className={cn('px-2 py-0.5', perfilModo === m ? 'bg-brand-600 text-white font-semibold' : 'text-gray-600')}>{n}</button>)}</span>
+                    {perfilModo === 'linha' && !(num(perfilM) > 0) && <span className="text-brand-700">Enter, duplo clique ou botão direito termina</span>}
                     <label className="flex items-center gap-1">Espessura <input value={perfilCm} onChange={e => setPerfilCm(e.target.value)} className="w-11 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> cm</label>
                     <label className="flex items-center gap-1">Comprimento <input value={perfilM} onChange={e => setPerfilM(e.target.value)} placeholder="livre" className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> m</label>
                     <label className="flex items-center gap-1">Perfil <input type="color" list="cores-do-desenho" value={perfilCor} onChange={e => setPerfilCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
