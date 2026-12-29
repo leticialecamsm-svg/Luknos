@@ -7,7 +7,13 @@ const r5 = (v: number) => Math.round(v * 1e5) / 1e5
 /** [potência, largura em metros, focos] — a mesma pegada nas duas versões */
 const MODELOS = [[2, 0.045, 1], [4, 0.075, 2], [6, 0.105, 3], [10, 0.145, 5], [20, 0.28, 10], [30, 0.415, 15]] as const
 const H = 0.045
-const SIMBOLO = 2
+export const SIMBOLO = 2
+/** Matriz pra desenhar no tamanho real: os blocos Vigo (centrados na origem) são guardados ampliados. */
+export function emEscalaReal(nome: string, xf: [number, number, number, number, number, number]): [number, number, number, number, number, number] {
+  if (!/^Vigo (Embutir|Sobrepor) /.test(nome)) return xf
+  const k = 1 / SIMBOLO
+  return [xf[0] * k, xf[1] * k, xf[2] * k, xf[3] * k, xf[4], xf[5]]
+}
 /** Cor padrão do que é de sobrepor (embutir fica no vinho). */
 export const COR_SOBREPOR = '#14b8a6'
 

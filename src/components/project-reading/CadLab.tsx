@@ -24,7 +24,7 @@ import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEsta
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
 import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
-import { COR_SOBREPOR } from '@/lib/project-reading/cad-vigo'
+import { COR_SOBREPOR, emEscalaReal } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
@@ -417,6 +417,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [perfilModo, setPerfilModo] = useState<'linha' | 'retangulo'>('linha')
   const [verCotas, setVerCotas] = useState(true)
   const [verDrivers, setVerDrivers] = useState(true)
+  const [escalaReal, setEscalaReal] = useState(false) // luminárias do tamanho que são, na tela e no que for gerado
   const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean; fita?: { wm: string; volt: number } }>(null)
   const lastSpec = useRef(new Map<string, Spec>())
   const [placeScale, setPlaceScale] = useState('1') // multiplicador do tamanho ao colocar bloco
@@ -3459,11 +3460,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.font = `bold ${Math.max(7, 11 * ui)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       ctx.fillText(`LED estante · ${r.fitas + r.spots} nichos`, tx, ty); ctx.restore()
     }
+    const naPlanta = (c: Cp): M6 => (escalaReal ? emEscalaReal(model!.objs[c.src]?.name ?? '', c.xf) : c.xf)
     function contornoDeSobrepor(c: Cp) {
       const o = model!.objs[c.src]
       if (!o || o.kind !== 'LIB' || ehMovel(o.name) || !layerVis[o.layer] || !/sobrepor/i.test(`${c.spec?.mounting ?? ''} ${o.name}`)) return
       const [x0, y0, x1, y1] = o.bbox, folga = Math.min(x1 - x0, y1 - y0) * 0.16
-      const P = (x: number, y: number) => { const [a, b] = ap6(c.xf, x, y); return toScreen(a, b, w, h) }
+      const xf = naPlanta(c), P = (x: number, y: number) => { const [a, b] = ap6(xf, x, y); return toScreen(a, b, w, h) }
       ctx.save(); ctx.beginPath()
       if (/redondo/i.test(o.name)) {
         const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2), [bx, by] = P(x1 + folga, (y0 + y1) / 2)
@@ -3501,7 +3503,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, naPlanta(c), selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -5566,6 +5568,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 {([['Nomes', <Tag key="n" className="w-3.5 h-3.5" />, verRotulos, setVerRotulos], ['Facho de luz', <Zap key="f" className="w-3.5 h-3.5" />, verLuz, setVerLuz], ['Ambientes', <Square key="a" className="w-3.5 h-3.5" />, verAmbientes, setVerAmbientes], ['Cotas', <Ruler key="c" className="w-3.5 h-3.5" />, verCotas, setVerCotas], ['Drivers', <Plug key="d" className="w-3.5 h-3.5" />, verDrivers, setVerDrivers]] as const).map(([nome, icone, on, set]) => (
                   <button key={nome} type="button" aria-pressed={on} onClick={() => set(!on)} className={cn('flex items-center gap-1.5 text-xs font-medium rounded-full border px-3 py-1.5', on ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-gray-200 text-gray-400 line-through')}>{icone}{nome}</button>
                 ))}
+                <button type="button" aria-pressed={escalaReal} onClick={() => setEscalaReal(v => !v)} title="Desenha as luminárias no tamanho real, na tela, no PDF e na apresentação" className={cn('flex items-center gap-1.5 text-xs font-medium rounded-full border px-3 py-1.5', escalaReal ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-gray-200 text-gray-600')}><Scaling className="w-3.5 h-3.5" />Luminárias em escala real</button>
               <div className="ml-auto text-[11px] text-gray-400 text-right">
                 {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
                 <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
