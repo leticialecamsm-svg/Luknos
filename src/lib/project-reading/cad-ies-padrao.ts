@@ -6,7 +6,7 @@ import type { Luz } from './cad-luz'
 import { IES_VIGO_2W, IES_VIGO_4W, IES_VIGO_6W, IES_VIGO_10W, IES_VIGO_20W, IES_PAINEL_24W, IES_DICROICA, IES_REFLETOR } from './cad-ies-fabricantes'
 
 interface Regra { teste: (nome: string) => boolean; luz: Luz }
-const L = (ies: Luz['ies']): Luz => ({ qtd: 1, pd: 2.7, ies })
+const L = (ies: Luz['ies']): Luz => ({ qtd: 1, pd: 2.5, ies })
 
 // A ordem importa: a primeira regra que casar vale.
 const REGRAS: Regra[] = [

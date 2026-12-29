@@ -10,8 +10,13 @@ import { luzPadrao } from '@/lib/project-reading/cad-ies-padrao'
 const campo = 'w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white'
 
 /** Campos de especificação de um item (nome, instalação, potência, cor da luz). */
-export function CadSpecFields({ value, onChange, showPower = true, nameLabel = 'Nome', tapeField = false }: { value: Spec; onChange: (v: Spec) => void; showPower?: boolean; nameLabel?: string; tapeField?: boolean }) {
+export function CadSpecFields({ value, onChange, showPower = true, nameLabel = 'Nome', tapeField = false, soExtras = false }: { value: Spec; onChange: (v: Spec) => void; showPower?: boolean; nameLabel?: string; tapeField?: boolean; soExtras?: boolean /* a tela do perfil já tem o resto: só foto e ambientes */ }) {
   const set = (patch: Partial<Spec>) => onChange({ ...value, ...patch })
+  const extras = (
+    <label className="block text-[11px] text-gray-500">Ambientes
+      <input value={value.rooms ?? ''} onChange={e => set({ rooms: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="automático, pelos ambientes marcados" className={campo} /></label>
+  )
+  if (soExtras) return <div className="space-y-2"><ProdutoFields value={value.produto} onChange={produto => set({ produto })} />{extras}</div>
   return (
     <div className="space-y-2">
       <label className="block text-[11px] text-gray-500">{nameLabel}
@@ -43,8 +48,7 @@ export function CadSpecFields({ value, onChange, showPower = true, nameLabel = '
         </span></label>
       <ProdutoFields value={value.produto} onChange={produto => set({ produto, name: value.name.trim() || !produto ? value.name : produto.nome })} />
       {showPower && <LuzFields value={value.luz} nome={value.name} onChange={luz => set({ luz })} />}
-      <label className="block text-[11px] text-gray-500">Ambientes
-        <input value={value.rooms ?? ''} onChange={e => set({ rooms: e.target.value })} onKeyDown={e => e.stopPropagation()} placeholder="automático, pelos ambientes marcados" className={campo} /></label>
+      {extras}
     </div>
   )
 }
@@ -54,7 +58,7 @@ const num = (v: string) => { const n = Number(v.replace(',', '.')); return isFin
 /** Facho de luz: lâmpadas no bloco, fluxo e abertura (ou IES), pé-direito e plano. */
 function LuzFields({ value, onChange, nome }: { value?: Luz; nome?: string; onChange: (v: Luz | undefined) => void }) {
   const pad = !(value?.ies || value?.fluxo) ? luzPadrao(nome) : undefined
-  if (!value) return <div className="space-y-1">{pad?.ies && <p className="text-[11px] text-emerald-700 bg-emerald-50 rounded px-2 py-1">IES padrão já em uso: <b>{pad.ies.nome}</b> · {pad.ies.lm} lm/lâmp. · {pad.qtd} lâmpada(s)</p>}<button type="button" onClick={() => onChange({ qtd: 1, pd: 2.7 })} className="text-[11px] text-brand-600 underline">+ Facho de luz (fluxo, abertura ou IES, pé-direito)</button></div>
+  if (!value) return <div className="space-y-1">{pad?.ies && <p className="text-[11px] text-emerald-700 bg-emerald-50 rounded px-2 py-1">IES padrão já em uso: <b>{pad.ies.nome}</b> · {pad.ies.lm} lm/lâmp. · {pad.qtd} lâmpada(s)</p>}<button type="button" onClick={() => onChange({ qtd: 1, pd: 2.5 })} className="text-[11px] text-brand-600 underline">+ Facho de luz (fluxo, abertura ou IES, pé-direito)</button></div>
   const set = (p: Partial<Luz>) => onChange({ ...value, ...p })
   const f = (value.ies || value.fluxo) ? facho(value) : null
   const n = (label: string, v: number | undefined, k: keyof Luz, ph = '', w = 'w-20') => (
@@ -70,7 +74,7 @@ function LuzFields({ value, onChange, nome }: { value?: Luz; nome?: string; onCh
         {n('Lâmpadas', value.qtd, 'qtd', '1')}
         {!value.ies && n('Fluxo/lâmp. (lm)', value.fluxo, 'fluxo', 'ex. 800', 'w-28')}
         {!value.ies && n('Abertura (°)', value.angulo, 'angulo', 'ex. 24', 'w-24')}
-        {n('Pé-direito (m)', value.pd, 'pd', '2,7', 'w-24')}
+        {n('Pé-direito (m)', value.pd, 'pd', '2,5', 'w-24')}
         {n('Plano (m)', value.plano, 'plano', '0 = piso', 'w-20')}
       </div>
       <div className="flex items-center gap-2 text-[11px]">

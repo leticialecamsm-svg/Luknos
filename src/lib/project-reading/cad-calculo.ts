@@ -21,7 +21,7 @@ export interface CalcAmb {
   rt: number; rp: number; rpiso: number // refletâncias teto, paredes, piso
   borda: number // faixa de borda excluída das métricas, m
 }
-export const CALC_PADRAO: CalcAmb = { meta: 150, u0: 0.4, pd: 2.7, plano: 0.75, fm: 0.8, rt: 0.75, rp: 0.6, rpiso: 0.3, borda: 0.5 }
+export const CALC_PADRAO: CalcAmb = { meta: 150, u0: 0.4, pd: 2.5, plano: 0.75, fm: 0.8, rt: 0.75, rp: 0.6, rpiso: 0.3, borda: 0.5 }
 
 /** Refletâncias de partida (a ficha da tinta/LRV do fabricante vale mais). */
 export const REFLETANCIAS: [string, number][] = [

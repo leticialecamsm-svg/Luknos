@@ -20,7 +20,7 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false, l
   return (
                       <div className={`border border-amber-200 bg-amber-50/50 rounded-lg p-2 min-w-0 ${largo ? 'md:columns-2 md:gap-3 [&>*]:mb-1.5 [&>*]:break-inside-avoid' : 'space-y-1.5'}`}>
                         <p className="text-[11px] font-bold text-amber-800">Efeito de luz</p>
-                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.7, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, umLado: ll?.umLado, inclinado: ll?.inclinado, vista: ll?.vista, nicho: ll?.nicho, aplic: a } : undefined) }}
+                        <select value={ll?.aplic ?? ''} onChange={e => { const a = e.target.value as Aplicacao | ''; setLL(a ? { ies: ll?.ies ?? IES_FITA, iesCompr: ll?.iesCompr, difusor: ll?.difusor, lmm: ll?.lmm ?? (wm ? Math.round(wm * 90) : 900), pd: ll?.pd ?? 2.5, alt: ll?.alt ?? 2.1, plano: ll?.plano ?? 0, lado: ll?.lado, umLado: ll?.umLado, inclinado: ll?.inclinado, vista: ll?.vista, nicho: ll?.nicho, aplic: a } : undefined) }}
                           className="w-full text-xs border border-gray-200 rounded px-1 py-1 bg-white">
                           <option value="">Sem cálculo</option>
                           {APLICACOES.map(([k, t]) => <option key={k} value={k}>{t}</option>)}
@@ -29,7 +29,7 @@ export function LuzLinearFields({ id, ll, onChange: setLL, wm, perfil = false, l
                           <div className="grid grid-cols-2 gap-1.5">
                             {inp(perfil ? 'Fluxo da fita nua (lm/m)' : 'Fluxo (lm/m)', 'lmm', ll.lmm, '900')}
                             {perfil && inp('Transmissão do difusor (0–1)', 'difusor', ll.difusor ?? DIFUSOR_PADRAO, '0,8')}
-                            {inp('Pé-direito (m)', 'pd', ll.pd, '2,7')}
+                            {inp('Pé-direito (m)', 'pd', ll.pd, '2,5')}
                             {(ll.aplic === 'marc-baixo' || ll.aplic === 'marc-cima') && inp('Altura da fita (m)', 'alt', ll.alt, '2,1')}
                             {ll.aplic === 'sanca' && <>{inp('Fita ao teto (m)', 'folga', ll.folga, '0,25')}{inp('Altura da aba (m)', 'aba', ll.aba, '0,12')}{inp('Recuo da aba (m)', 'recuo', ll.recuo, '0,08')}</>}
                             {inp('Plano (m)', 'plano', ll.plano, '0')}

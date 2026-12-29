@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug } from 'lucide-react'
+import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -398,7 +398,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
   const [perfilCor, setPerfilCor] = useState('#e5e7eb')
   const [fitaCor, setFitaCor] = useState(CORES_FITA[0])
-  const [wmPadrao, setWmPadrao] = useState('9.6')
+  const [wmPadrao, setWmPadrao] = useState('10')
   const [voltPadrao, setVoltPadrao] = useState(12)
   const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number; corManual?: boolean; nomeAntes: string }>(null)
   const ultimoPerfil = useRef<Partial<Spec>>({ perfilModelo: '25x14', mounting: 'Embutir', acabamento: 'Branco', fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
@@ -3761,7 +3761,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (it.t !== 'spot') return
       const q = pontoEm(x.pts, it.f), aim = aimDoItem(it, q)!, l = luzDoSpot(x.specs?.spot?.luz, x.specs?.spot?.name)
       const sala = salaEm(shapes, q.x, q.y)
-      const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.7) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim, abertasDe(ed.shapes, sala)) * u : Infinity)
+      const a = alvo(aim, Math.max(0.1, (l?.pd ?? 2.5) - (l?.plano ?? 0)), sala ? distParede(sala, q.x, q.y, aim.azim, abertasDe(ed.shapes, sala)) * u : Infinity)
       const d = Math.max(0.3, a.dist) / u, r = (aim.azim * Math.PI) / 180
       out.push({ id: x.id, k, x: q.x + Math.cos(r) * d, y: q.y + Math.sin(r) * d, sx: q.x, sy: q.y })
     })
@@ -3941,7 +3941,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => (x.id !== g.dim ? x : { ...x, itens: (x.itens ?? []).map((it, i) => {
         if (i !== g.grip) return it
         const u = modelRef.current!.unitToMeters, q = pontoEm(x.pts, it.f), l = luzDoSpot(x.specs?.[it.t]?.luz, x.specs?.[it.t]?.name)
-        const pd = l?.pd ?? 2.7, sala = salaEm(g.base!.shapes, q.x, q.y)
+        const pd = l?.pd ?? 2.5, sala = salaEm(g.base!.shapes, q.x, q.y)
         return { ...it, aim: mirarEm((wx - q.x) * u, (wy - q.y) * u, Math.max(0.1, pd - (l?.plano ?? 0)), pd, az => (sala ? distParede(sala, q.x, q.y, az, abertasDe(g.base!.shapes, sala)) * u : Infinity)) }
       }) })) })
       return
@@ -5361,30 +5361,34 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 const jaTem = ed.shapes.some(x => x.kind === 'fonte' && x.link === tape.id)
                 return (
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                    <form className="w-96 max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default" onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
-                      <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Zap className="w-4 h-4 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
-                      <CadPerfilFitaFields perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })} />
+                    <form className={cn('w-full max-h-full overflow-y-auto bg-white rounded-2xl shadow-2xl p-7 space-y-6 cursor-default', tape.kind === 'perfil' ? 'max-w-3xl' : 'max-w-lg')} onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
+                      <p className="text-lg font-bold text-navy flex items-center gap-2"><Zap className="w-5 h-5 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
+                      <CadPerfilFitaFields colunas perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })} />
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Perfil na planta <input type="color" list="cores-do-desenho" value={fonteModal.corManual || fonteModal.spec.name === fonteModal.nomeAntes ? fonteModal.spec.color || '#e5e7eb' : corDoPerfil(ed.shapes, fonteModal.id, fonteModal.spec.name)} onChange={e => setFonteModal({ ...fonteModal, corManual: true, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>}
                         <span className="flex items-center gap-1.5">Fita {CORES_FITA.map(c => <button type="button" key={c} onClick={() => setFonteModal(tape.kind === 'perfil' ? { ...fonteModal, tapeColor: c } : { ...fonteModal, spec: { ...fonteModal.spec, color: c } })} className={cn('w-5 h-5 rounded-full border-2', (tape.kind === 'perfil' ? fonteModal.tapeColor : fonteModal.spec.color) === c ? 'border-gray-900' : 'border-white shadow')} style={{ background: c }} />)}</span>
                         {nUnidos === 1 && <label className="ml-auto flex items-center gap-1"><input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} title={tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho' : 'Alterar vale pra legenda e pra fonte'} className="w-16 text-sm border border-gray-200 rounded-lg px-2 py-1 text-center text-gray-900" /> m</label>}
                       </div>
-                      <details className="text-[11px] text-gray-500"><summary className="cursor-pointer">Mais opções (foto do produto, ambientes, nome)</summary>
-                        <div className="pt-2"><CadSpecFields value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} showPower={false} /></div></details>
-                      {r ? (
-                        <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-2 space-y-0.5">
-                          <p className="flex justify-between"><span>Consumo</span><b>{r.consumoW.toLocaleString('pt-BR')} W</b></p>
-                          <p className="flex justify-between"><span>Mínimo com 20% de folga</span><b>{r.minimaW.toLocaleString('pt-BR')} W</b></p>
-                          <label className="flex items-center gap-2 text-sm text-navy pt-1 border-t border-gray-200"><span className="flex-1">Fonte</span>
-                            <select value={fonteModal.watts} onChange={e => setFonteModal({ ...fonteModal, watts: Number(e.target.value) })} className="text-sm font-semibold border border-gray-200 rounded px-2 py-1 bg-white">
+                      <details className="text-[11px] text-gray-500"><summary className="cursor-pointer text-xs">Foto do produto e ambientes</summary>
+                        <div className="pt-2"><CadSpecFields soExtras value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} /></div></details>
+                      {fonteModal.volt === 220 ? (
+                        <p className="flex items-center gap-2 text-sm text-gray-600 border border-gray-200 rounded-xl p-4"><Plug className="w-5 h-5 text-brand-600" /> 220 V liga direto na rede: não leva fonte.</p>
+                      ) : r ? (
+                        <div className="border border-gray-200 rounded-xl p-4 space-y-4">
+                          <p className="flex items-center gap-2 text-xs font-medium text-gray-500"><Plug className="w-4 h-4 text-brand-600" />Fonte</p>
+                          <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1.6fr] gap-4 items-center">
+                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><Zap className="w-3.5 h-3.5" />Consumo</p><p className="text-xl font-bold text-navy">{r.consumoW.toLocaleString('pt-BR')} W</p></div>
+                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><ShieldCheck className="w-3.5 h-3.5" />Mínimo (+20%)</p><p className="text-xl font-bold text-navy">{r.minimaW.toLocaleString('pt-BR')} W</p></div>
+                            <select value={fonteModal.watts} onChange={e => setFonteModal({ ...fonteModal, watts: Number(e.target.value) })} className="col-span-2 sm:col-span-1 text-sm font-semibold border border-gray-200 rounded-lg px-3 py-2.5 bg-white">
                               <option value={0}>{r.quantidadeSugerida > 1 ? `${r.quantidadeSugerida} × ` : ''}{r.sugerida} W {fonteModal.volt}V (sugerida)</option>
                               {CATALOGO_FONTES_12V.map(v => { const q = dimensionarFonte(comp, wm, v).quantidade; return <option key={v} value={v}>{q > 1 ? `${q} × ` : ''}{v} W {fonteModal.volt}V</option> })}
-                            </select></label>
-                          {r.quantidade > 1 && <p className="text-[11px] text-amber-600">Com esse modelo são {r.quantidade} fontes pra cobrir o mínimo.</p>}
+                            </select>
+                          </div>
+                          {r.quantidade > 1 && <p className="text-xs text-amber-600">Com esse modelo são {r.quantidade} fontes pra cobrir o mínimo.</p>}
                         </div>
                       ) : <p className="text-xs text-amber-600">Informe a potência.</p>}
                       <div className="flex gap-2">
-                        <button type="submit" disabled={!r} className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">{jaTem ? 'Atualizar fonte na planta' : 'Incluir fonte na planta'}</button>
+                        <button type="submit" disabled={!r} className="flex-1 text-sm font-semibold bg-brand-600 text-white rounded-lg py-3 disabled:opacity-40">{jaTem ? 'Atualizar fonte na planta' : 'Incluir fonte na planta'}</button>
                         <button type="button" onClick={() => confirmFonte(false)} className="text-xs text-gray-500 px-3">Salvar sem fonte</button>
                       </div>
                     </form>
@@ -5400,7 +5404,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                     <form className={cn(comLuz ? 'w-full max-w-5xl' : 'w-96', 'max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default')} onSubmit={e => { e.preventDefault(); confirmSpec() }}>
                       <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Tag className="w-4 h-4 text-brand-500" /> Especificações — {specModal.title}</p>
-                      <div className={comLuz ? 'grid gap-4 items-start md:grid-cols-[17rem_minmax(0,1fr)]' : ''}>
+                      <div className={comLuz ? 'grid gap-4 items-start md:grid-cols-[26rem_minmax(0,1fr)]' : ''}>
                       <div className="space-y-3 min-w-0">
                       {jaTem.length > 0 && (
                         <div>
@@ -5416,7 +5420,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         </div>
                       )}
                       {specModal.fita && <CadPerfilFitaFields perfil={specModal.keys!.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} value={{ spec: specModal.form, ...specModal.fita }} onChange={v => setSpecModal({ ...specModal, form: v.spec, fita: { wm: v.wm, volt: v.volt } })} />}
-                      <CadSpecFields value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
+                      <CadSpecFields soExtras={!!specModal.fita} value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
                         tapeField={!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} />
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">Cor no desenho <input type="color" list="cores-do-desenho" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
