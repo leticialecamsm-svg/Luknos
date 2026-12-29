@@ -2365,7 +2365,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!state) return state
     try {
       const r = await listCadLibrary()
-      const paineis = (r.rows ?? []).filter(x => x.family?.startsWith('Painel') || x.name === 'Luminária Genérica')
+      const paineis = (r.rows ?? []).filter(x => x.family?.startsWith('Painel') || x.family?.startsWith('Vigo') || x.name === 'Luminária Genérica')
       // móveis de medida fixa também: desenho consertado aparece consertado onde já foi colocado
       return atualizarBlocos(state, new Map([...paineis.map(x => [x.name, normalizeLibBlock(x.data)] as const), ...blocosMoveis().map(b => [b.name, b] as const)]))
     } catch { return state }

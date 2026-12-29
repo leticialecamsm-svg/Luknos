@@ -6,6 +6,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { LibBlock } from './cad'
+import { blocosVigo } from './cad-vigo'
 
 async function requireUserId(): Promise<string | null> {
   const { data: { user } } = await createClient().auth.getUser()
@@ -18,7 +19,14 @@ export async function listCadLibrary(): Promise<{ rows?: CadLibRow[]; error?: st
   if (!(await requireUserId())) return { error: 'Não autenticado' }
   const { data, error } = await createAdminClient().from('cad_block_library').select('id, name, data, family').order('name')
   if (error) return { error: error.message }
-  return { rows: (data ?? []) as any }
+  // a linha Vigo é desenhada no código: substitui o desenho das linhas de mesmo nome e acrescenta as que faltam
+  const rows = (data ?? []) as CadLibRow[]
+  for (const v of blocosVigo()) {
+    const salvo = rows.find(r => r.name === v.data.name)
+    if (salvo) salvo.data = v.data
+    else rows.push({ id: 'fixo:' + v.data.name, name: v.data.name, data: v.data, family: v.family })
+  }
+  return { rows: rows.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR', { numeric: true })) }
 }
 
 // Salva (ou substitui, pelo nome) um bloco da biblioteca.
