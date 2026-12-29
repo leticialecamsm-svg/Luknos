@@ -20,6 +20,7 @@ import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
+import { CadItensPorAmbiente } from './CadItensPorAmbiente'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
@@ -359,6 +360,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // trilho
   const [trilhoQtd, setTrilhoQtd] = useState('3')
   const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
+  const [porSala, setPorSala] = useState(false) // itens do projeto abertos por ambiente
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const [libModal, setLibModal] = useState(false)
   const [trocar, setTrocar] = useState<{ keys: string[]; titulo: string } | null>(null)
@@ -750,6 +752,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       shapes: e.shapes.filter(s => !set.has('s' + s.id) && !(s.kind === 'fonte' && s.link !== undefined && set.has('s' + s.link))),
       dims: e.dims.filter(d => !set.has('d' + d.id)),
     }
+  }
+
+  /** Seleciona e enquadra os itens. */
+  function verItens(keys: string[]) {
+    setTool('select'); setSel(keys)
+    const b = unionBox(edRef.current, keys); if (!b) return
+    const folga = 1.2 / (modelRef.current?.unitToMeters ?? 1)
+    fitBox(b[0] - folga, b[1] - folga, b[2] + folga, b[3] + folga)
+  }
+  /** Tira de um ambiente o que a legenda conta nele. Null = não se tira pela lista (luz de estante). */
+  function tirarDoAmbiente(i: Item, sala: string, keys: string[]) {
+    if (keys.some(k => k[0] === 'c' && estanteDe(k) !== null)) return null
+    return () => {
+      const e0 = edRef.current
+      if (i.kind !== 'peca') { commit(deleteKeys(e0, keys)); setSel([]); return }
+      // spot/módulo: sai só ele, o perfil ou trilho fica
+      const alvo = new Set(keys)
+      commit({ ...e0, shapes: e0.shapes.map(s => (alvo.has('s' + s.id) ? { ...s, itens: (s.itens ?? []).filter(it => { const q = pontoEm(s.pts, it.f); return it.t !== i.block || (!s.specs?.[it.t]?.rooms && !s.spec?.rooms && roomAt(e0.shapes, q.x, q.y).trim() !== sala) }) } : s)) })
+    }
+  }
+  function editarItens(i: Item, keys: string[]) {
+    const est = keys[0][0] === 'c' ? estanteDe(keys[0]) : null
+    if (est !== null) setEstanteModal(est)
+    else if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) }
+    else openSpecs(keys)
   }
 
   // ── Ações da barra ───────────────────────────────────────────────────────
@@ -2713,6 +2740,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
       const [a, b] = toScreen(mx - sw / 2, mid, w, h), [c] = toScreen(mx + sw / 2, mid, w, h)
       const th = Math.max(4 * ui, sh2 * 0.6 * view.current.scale)
+      if (it.kind === 'perfil' || it.kind === 'fita') { // igual à planta: faixa fina e a fita tracejada grossa no meio
+        const f = Math.max(3, sh2 * 0.2 * view.current.scale)
+        if (it.kind === 'perfil') { ctx.globalAlpha = 0.5; ctx.fillStyle = it.color; ctx.fillRect(a, b - f / 2, c - a, f); ctx.globalAlpha = 1; ctx.strokeStyle = it.color; ctx.lineWidth = f * 0.22; ctx.strokeRect(a, b - f / 2, c - a, f) }
+        ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color; ctx.lineWidth = f * 0.36; ctx.setLineDash([f * 1.1, f * 0.75]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke(); ctx.setLineDash([])
+        return
+      }
       if (it.kind === 'trilho') { ctx.strokeStyle = it.color || '#1f2937'; ctx.lineWidth = Math.max(3 * ui, th * 0.5); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, b); ctx.stroke(); return }
       if (it.kind === 'peca') {
         const xm = (a + c) / 2
@@ -2723,7 +2756,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         return
       }
       ctx.strokeStyle = it.color; ctx.lineWidth = 1.5
-      if (it.kind === 'perfil') { ctx.globalAlpha = 0.5; ctx.fillStyle = it.color; ctx.fillRect(a, b - th / 2, c - a, th); ctx.globalAlpha = 1 }
       if (it.kind === 'fonte') { // o mesmo bloco da planta, em miniatura
         const lw = Math.min(c - a, th * 1.5), lh = Math.max(th, lw * 0.68), x0 = (a + c - lw) / 2, y0 = b - lh / 2
         ctx.lineWidth = 1.6; ctx.strokeRect(x0, y0, lw, lh); ctx.lineWidth = 0.6; ctx.strokeRect(x0 + lw * 0.14, y0 + lh * 0.2, lw * 0.72, lh * 0.6)
@@ -2731,8 +2763,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.fillStyle = ctx.strokeStyle; ctx.font = `${lw * 0.23}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', x0 + lw / 2, y0 + lh / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
         return
       }
-      if (it.kind === 'perfil') ctx.strokeRect(a, b - th / 2, c - a, th)
-      { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color; ctx.lineWidth = 2; ctx.setLineDash([5 * ui, 3 * ui]); ctx.beginPath(); ctx.moveTo(a + 2 * ui, b); ctx.lineTo(c - 2 * ui, b); ctx.stroke(); ctx.setLineDash([]) }
     }
     if (print?.symbol) {
       // coordenadas da folha: com vista neutra, o "mundo" (x, −y) cai no ponto (x, y)
@@ -5915,7 +5945,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             <section className="border border-gray-200 rounded-xl bg-white p-3">
               <p className="text-xs font-bold text-gray-500 uppercase mb-1 flex items-center gap-1"><Tag className="w-3.5 h-3.5" /> Itens do projeto ({items.reduce((a, i) => a + i.qty, 0)})</p>
               {items.length === 0 && <p className="text-xs text-gray-400">Blocos da biblioteca, perfis, fitas e fontes que você colocar aparecem aqui, somados por especificação.</p>}
-              <div className="max-h-60 overflow-y-auto divide-y divide-gray-100">
+              {items.length > 0 && (
+                <div className="flex gap-1 mb-1.5">
+                  {([[false, 'Somados'], [true, 'Por ambiente']] as const).map(([v, t]) => <button key={t} type="button" onClick={() => setPorSala(v)} className={cn('text-[11px] rounded-full border px-2.5 py-0.5', porSala === v ? 'bg-brand-600 border-brand-600 text-white' : 'border-gray-200 text-gray-500')}>{t}</button>)}
+                </div>
+              )}
+              {porSala && <CadItensPorAmbiente items={items} miniatura={i => <ItemThumb it={i} lib={i.kind === 'bloco' ? libDefs.current.get(i.block ?? '') : undefined} />} onVer={verItens} onEditar={editarItens} onTirar={tirarDoAmbiente} />}
+              <div className={cn('max-h-60 overflow-y-auto divide-y divide-gray-100', porSala && 'hidden')}>
                 {items.map(i => (
                   <div key={i.key} className="flex items-center gap-2 py-1">
                     <ItemThumb it={i} lib={i.kind === 'bloco' ? libDefs.current.get(i.block ?? '') : undefined} />
@@ -6334,8 +6370,8 @@ function ItemThumb({ it, lib }: { it: Item; lib?: LibBlock }) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     ctx.fillStyle = BG; ctx.fillRect(0, 0, S, S)
     const m = S / 2
-    if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(4, m - 5, S - 8, 10); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.strokeRect(4, m - 5, S - 8, 10) }
-    if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([4, 2]); ctx.beginPath(); ctx.moveTo(5, m); ctx.lineTo(S - 5, m); ctx.stroke(); ctx.setLineDash([]) }
+    if (it.kind === 'perfil') { ctx.globalAlpha = 0.6; ctx.fillStyle = it.color || '#e5e7eb'; ctx.fillRect(3, m - 3, S - 6, 6); ctx.globalAlpha = 1; ctx.strokeStyle = it.color || '#e5e7eb'; ctx.lineWidth = 1.2; ctx.strokeRect(3, m - 3, S - 6, 6) }
+    if (it.kind === 'perfil' || it.kind === 'fita') { ctx.strokeStyle = it.kind === 'perfil' ? it.tapeColor ?? '#f43f5e' : it.color || '#f43f5e'; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.beginPath(); ctx.moveTo(3, m); ctx.lineTo(S - 3, m); ctx.stroke(); ctx.setLineDash([]) }
     if (it.kind === 'fonte') { ctx.strokeStyle = it.color || '#22d3ee'; ctx.lineWidth = 1.5; ctx.lineWidth = 3; ctx.strokeRect(5, m - 8, S - 10, 16); ctx.lineWidth = 0.8; ctx.strokeRect(9, m - 4.5, S - 18, 9); ctx.fillStyle = it.color || '#22d3ee'; ctx.font = `${Math.min(8, (S - 18) * 0.32)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', S / 2, m) }
     if (it.kind === 'trilho' || it.kind === 'peca') { const ty = it.kind === 'peca' && it.block === 'spot' ? 4 : m; ctx.strokeStyle = '#9ca3af'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(3, ty); ctx.lineTo(S - 3, ty); ctx.stroke(); ctx.lineWidth = 1 }
     if (it.kind === 'peca') {

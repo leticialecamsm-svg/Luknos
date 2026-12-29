@@ -31,7 +31,7 @@ export interface Item {
   produto?: ProdutoLigado // produto do catálogo ligado (foto na apresentação)
   acabamento?: string // Branco ou Preto
   semMetros?: boolean // saída sem a metragem dos perfis, fitas e trilhos
-  porAmbiente: Record<string, { qty: number; meters: number }> // chave '' = fora de ambiente
+  porAmbiente: Record<string, { qty: number; meters: number; keys?: string[] }> // chave '' = fora de ambiente
 }
 
 const br = (n: number, d = 2) => n.toFixed(d).replace('.', ',')
@@ -66,6 +66,7 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
     // vários ambientes digitados no mesmo item não dá pra repartir: ficam como um grupo só
     const grupo = names.map(n => n.trim()).filter(Boolean).join(', ')
     const parte = (cur.porAmbiente[grupo] ??= { qty: 0, meters: 0 })
+    ;(parte.keys ??= []).push(selKey)
     parte.qty++; parte.meters += meters
   }
   const cores = coresDasFontes(ed.shapes)
