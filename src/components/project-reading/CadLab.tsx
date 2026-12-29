@@ -18,6 +18,7 @@ import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/
 import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
+import { COR_SOBREPOR } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
@@ -3362,9 +3363,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         [P(x0 - folga, y0 - folga), P(x1 + folga, y0 - folga), P(x1 + folga, y1 + folga), P(x0 - folga, y1 + folga)].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)))
         ctx.closePath()
       }
-      ctx.setLineDash([2.5, 3]); ctx.lineWidth = 1.2
-      ctx.strokeStyle = selSet.has('c' + c.id) ? SEL : c.spec?.color || colorOf(model!.segCol[o.s0], model!.segLayer[o.s0])
+      ctx.setLineDash([5, 4]); ctx.lineWidth = 2.4
+      ctx.strokeStyle = selSet.has('c' + c.id) ? SEL : corDoBloco(c) || colorOf(model!.segCol[o.s0], model!.segLayer[o.s0])
       ctx.stroke(); ctx.restore()
+    }
+    /** Cor escolhida; sem escolha, o que é de sobrepor sai na cor de sobrepor (painéis já têm cor própria por potência). */
+    function corDoBloco(c: Cp): string | undefined {
+      if (c.spec?.color) return c.spec.color
+      const nome = model!.objs[c.src]?.name ?? ''
+      return !ehMovel(nome) && !/painel/i.test(nome) && /sobrepor/i.test(`${c.spec?.mounting ?? ''} ${nome}`) ? COR_SOBREPOR : undefined
     }
     function pintarMovel(c: Cp) {
       const o = model!.objs[c.src], cor = c.attrs?._fill
@@ -3381,7 +3388,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), c.spec?.color || undefined)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c))
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -4692,6 +4699,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const b = bboxOf(ed, k); if (b) roomOfKey.set(k, roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
   }
   const selShapes = ed.shapes.filter(s => sel.includes('s' + s.id))
+  const selLuminaria = ed.cp.find(c => sel.includes('c' + c.id) && model?.objs[c.src]?.kind === 'LIB' && !ehMovel(model.objs[c.src].name))
   const selMovel = ed.cp.find(c => sel.includes('c' + c.id) && ehMovel(model?.objs[c.src]?.name ?? ''))
   const sobreNome = tool === 'select' && !!cursor && !!model && !!nomeDeAmbienteEm(cursor.x, cursor.y)
   const cursorCss = tool === 'pan' ? 'grab' : tool === 'select' ? (sobreNome ? 'move' : 'default') : 'crosshair'
@@ -5043,7 +5051,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 )
               })()}
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1">Contorno
-                <input type="color" list="cores-do-desenho" value={selShapes[0]?.stroke ?? stroke} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
+                <input type="color" list="cores-do-desenho" value={selShapes[0]?.stroke ?? (selLuminaria ? selLuminaria.spec?.color || '#000000' : stroke)} onChange={e => { setStroke(e.target.value); setShapeStyle({ stroke: e.target.value }) }} className="w-6 h-6 p-0 border border-gray-200 rounded cursor-pointer" /></label>
               <label className="flex items-center gap-1 text-[11px] text-navy-muted ml-1" title="Traço das linhas: contínuo, tracejado ou pontilhado (projeção)">Traço
                 <select value={(selShapes.length ? selShapes[0].estilo : estiloLinha) ?? ''} onChange={e => { const v = (e.target.value || undefined) as Shape['estilo']; setEstiloLinha(v); setShapeStyle({ estilo: v }) }} className="text-xs border border-gray-200 rounded px-1 py-0.5 bg-white">
                   <option value="">Contínuo</option><option value="tracejada">Tracejado</option><option value="pontilhada">Pontilhado</option>
