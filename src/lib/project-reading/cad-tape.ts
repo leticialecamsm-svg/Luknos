@@ -46,11 +46,17 @@ export function setLength(s: Shape, len: number): Shape {
   return { ...s, pts: [s.pts[0], s.pts[1], s.pts[0] + ux * len, s.pts[1] + uy * len] }
 }
 
+const fechado = (p: number[]) => p.length > 6 && Math.hypot(p[0] - p[p.length - 2], p[1] - p[p.length - 1]) < 1e-9
+
 /** Alças de redimensionar: perfil = início, fim e lateral (espessura); fita = cada vértice. */
 export function gripsOf(s: Shape): [number, number][] {
   if (s.vertical) return []
   if (s.kind === 'perfil') {
-    if (s.pts.length > 4) return [] // curvo: não estica por alça
+    if (s.pts.length > 4) { // em L ou retângulo: uma alça por canto (curvas com muitos pontos não têm)
+      if (s.pts.length > 24) return []
+      const fim = fechado(s.pts) ? s.pts.length - 2 : s.pts.length
+      return Array.from({ length: fim / 2 }, (_, i): [number, number] => [s.pts[i * 2], s.pts[i * 2 + 1]])
+    }
     const { nx, ny } = axis(s), h = (s.w ?? 0) / 2
     return [[s.pts[0], s.pts[1]], [s.pts[2], s.pts[3]], [(s.pts[0] + s.pts[2]) / 2 + nx * h, (s.pts[1] + s.pts[3]) / 2 + ny * h]]
   }
@@ -65,8 +71,9 @@ export function gripsOf(s: Shape): [number, number][] {
  * eixo (com `livre`, a ponta vai pra qualquer lugar, girando o perfil).
  */
 export function dragGrip(s: Shape, grip: number, x: number, y: number, min: number, livre = false): Shape {
-  if (s.kind === 'fita' || s.kind === 'ambiente' || s.kind === 'trilho') {
+  if (s.kind === 'fita' || s.kind === 'ambiente' || s.kind === 'trilho' || s.pts.length > 4) {
     const pts = [...s.pts]; pts[grip * 2] = x; pts[grip * 2 + 1] = y
+    if (s.kind === 'perfil' && grip === 0 && fechado(s.pts)) { pts[pts.length - 2] = x; pts[pts.length - 1] = y }
     return { ...s, pts }
   }
   const { ux, uy, nx, ny, len } = axis(s)

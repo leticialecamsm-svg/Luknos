@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine } from 'lucide-react'
+import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -18,6 +18,9 @@ import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/
 import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
+import { CadPerfilFitaFields } from './CadPerfilFitaFields'
+import { corLivre, CORES_FITA, LARGURA_PERFIL, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
+import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
@@ -394,10 +397,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [seguir, setSeguir] = useState(false) // fita/perfil: clicar numa curva do desenho em vez de marcar pontos
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
   const [perfilCor, setPerfilCor] = useState('#e5e7eb')
-  const [fitaCor, setFitaCor] = useState('#f43f5e')
+  const [fitaCor, setFitaCor] = useState(CORES_FITA[0])
   const [wmPadrao, setWmPadrao] = useState('9.6')
   const [voltPadrao, setVoltPadrao] = useState(12)
-  const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number }>(null)
+  const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number; corManual?: boolean; nomeAntes: string }>(null)
+  const ultimoPerfil = useRef<Partial<Spec>>({ perfilModelo: '25x14', mounting: 'Embutir', acabamento: 'Branco', fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
+  const [perfilModo, setPerfilModo] = useState<'reta' | 'continuo' | 'retangulo'>('reta')
+  const [verCotas, setVerCotas] = useState(true)
+  const [verDrivers, setVerDrivers] = useState(true)
   const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean; fita?: { wm: string; volt: number } }>(null)
   const lastSpec = useRef(new Map<string, Spec>())
   const [placeScale, setPlaceScale] = useState('1') // multiplicador do tamanho ao colocar bloco
@@ -758,8 +765,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const total = metrosDoGrupo(from.shapes, s0, u2m)
     const fontes = from.shapes.filter(x => x.kind === 'fonte' && x.link === id)
     const sug = s.wm && fontes[0]?.watts ? dimensionarFonte(total, s.wm).sugerida : 0
-    setFonteModal({ id, wm: s.wm ? String(s.wm) : wmPadrao, volt: s.volt ?? voltPadrao, spec: { ...specOfShape(s), color: s.stroke }, tapeColor: s.tapeColor ?? fitaCor,
+    const wm = s.wm ? String(s.wm) : wmPadrao, volt = s.volt ?? voltPadrao, perfil = s.kind === 'perfil'
+    let spec: Spec = { ...specOfShape(s), color: s.stroke }
+    if (!s.spec) { // trecho novo
+      spec = { ...spec, ...ultimoPerfil.current }
+      spec = { ...spec, name: perfil ? nomeDoPerfil(spec) : nomeDaFita(spec, wm, volt), tapeModel: perfil ? nomeDaFita(spec, wm, volt) : undefined }
+      spec.color = perfil ? corDoPerfil(from.shapes, id, spec.name) : s.stroke
+    }
+    setFonteModal({ id, wm, volt, spec, tapeColor: s.tapeColor ?? fitaCor, nomeAntes: s.spec ? spec.name : '',
       len: total.toFixed(2).replace('.', ','), watts: fontes[0]?.watts && fontes[0].watts !== sug ? fontes[0].watts : 0 })
+  }
+  /** O mesmo modelo repete a cor; modelo novo ganha uma que ainda não está no desenho. */
+  function corDoPerfil(shapes: Shape[], id: number, nome: string) {
+    const igual = shapes.find(x => x.id !== id && x.kind === 'perfil' && x.spec?.name === nome)
+    return igual ? igual.stroke : corLivre([...coresUsadas, ...shapes.filter(x => x.id !== id && x.kind === 'perfil').map(x => x.stroke)])
   }
   function addTape(shape: Omit<Shape, 'id'>) {
     const e0 = edRef.current
@@ -837,6 +856,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const e0 = edRef.current
     commit({ ...e0, shapes: e0.shapes.map(x => (x.id === id ? { ...x, itens: f(x.itens ?? []) } : x)) })
   }
+  function finishPerfil() {
+    const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
+    if (pts.length < 2) { setDraft([]); return }
+    addTape({ kind: 'perfil', pts: pts.flat(), w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
+  }
   function finishFita() {
     const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
     if (pts.length < 2) { setDraft([]); return }
@@ -852,6 +876,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!tape) return
     const wm = num(m.wm)
     const spec = { ...m.spec, name: m.spec.name.trim() || specOfShape(tape).name }
+    if (tape.kind === 'perfil' && !m.corManual && spec.name !== m.nomeAntes) spec.color = corDoPerfil(e0.shapes, m.id, spec.name)
+    const { perfilModelo, mounting, acabamento, fitaTipo, ip, light } = spec
+    ultimoPerfil.current = { perfilModelo, mounting, acabamento, fitaTipo, ip, light }
+    const larg = tape.kind === 'perfil' && perfilModelo && LARGURA_PERFIL[perfilModelo] ? LARGURA_PERFIL[perfilModelo] / u2m : undefined
+    if (larg) setPerfilCm(String(LARGURA_PERFIL[perfilModelo!] * 100))
     if (wm > 0) { setWmPadrao(m.wm); setVoltPadrao(m.volt) }
     // metragem digitada: trecho reto muda no desenho; fita com cantos guarda o valor informado
     const len = num(m.len)
@@ -859,7 +888,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const ids = new Set(grupo.map(x => x.id))
     let medida = tape
     if (!unidos && len > 0 && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 && !tape.vertical ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
-    let shapes = e0.shapes.map(x => (x.id === m.id || ids.has(x.id) ? { ...(x.id === m.id ? medida : x), wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor } : x))
+    let shapes = e0.shapes.map(x => (x.id === m.id || ids.has(x.id) ? { ...(x.id === m.id ? medida : x), wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor, w: x.kind === 'perfil' && !x.vertical && larg ? larg : x.w } : x))
     let next = e0.next
     if (m.volt === 220) shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id)) // 220 V liga direto: não leva fonte
     else if (incluir && wm > 0) {
@@ -1138,6 +1167,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const luminariasDe = (e0: Edits) => { const m = modelRef.current; return m ? e0.cp.filter(c => m.objs[c.src]?.kind === 'LIB' && !ehMovel(m.objs[c.src].name)) : [] }
   /** Cotas que aparecem na tela (sem as das luminárias, quando estão escondidas). */
   function dimsNaTela(e: Edits) {
+    if (!verCotas) return []
     if (verCotasLuz) return e.dims
     const tol = 0.05 / (modelRef.current?.unitToMeters ?? 1), centros = luminariasDe(e).map(c => centroDoBloco(c.src, c.xf))
     return e.dims.filter(d => !temCota([d.ax, d.ay], centros.map((c, id) => ({ id, ax: c[0], ay: c[1], bx: c[0], by: c[1], off: 0 })), tol))
@@ -2075,6 +2105,28 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return { p: r.p, snap: null, guias: r.guias }
   }
   const guiasDoMovimento = useRef<{ p: number[]; snap: Snap | null; guias: Guia[] } | null>(null)
+  /** Ímã do perfil: outros perfis e as paredes (traços do arquivo e linhas desenhadas) perto do ponto. */
+  function imaPerfil(x: number, y: number, fora?: number, largura?: number): [number, number] | null {
+    const m = modelRef.current; if (!m) return null
+    const e0 = edRef.current, meia = (largura ?? num(perfilCm, 3) / 100 / m.unitToMeters) / 2
+    const tol = 12 / view.current.scale, raio = tol + meia
+    const perfis = e0.shapes.filter(s => s.kind === 'perfil' && !s.vertical && s.id !== fora).map(s => s.pts)
+    const paredes: TracoIma[] = [], apagados = new Set(e0.cut)
+    const junta = (ax: number, ay: number, bx: number, by: number) => {
+      if (Math.max(ax, bx) < x - raio || Math.min(ax, bx) > x + raio || Math.max(ay, by) < y - raio || Math.min(ay, by) > y + raio) return
+      if (Math.hypot(bx - ax, by - ay) > meia * 4) paredes.push([ax, ay, bx, by])
+    }
+    for (let i = 0; i < m.segs.length / 4; i++) {
+      const o = m.segObj[i], v = e0.ov[o]
+      if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
+      if (v) { const t = tracoNoLugar(m, i, v); junta(t[0], t[1], t[2], t[3]) } else junta(m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3])
+    }
+    for (const s of e0.shapes) if ((s.kind === 'line' && !s.soCota && !s.dash) || s.kind === 'rect') {
+      const q = s.kind === 'rect' ? [...s.pts, s.pts[0], s.pts[1]] : s.pts
+      for (let i = 0; i + 3 < q.length; i += 2) junta(q[i], q[i + 1], q[i + 2], q[i + 3])
+    }
+    return imaDoPerfil(x, y, perfis, paredes, meia, tol)
+  }
   function findSnap(wx: number, wy: number, exclude?: Set<string>): Snap | null {
     if (!snapIndex || !model) return null
     const rWorld = 12 / view.current.scale
@@ -2147,6 +2199,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     for (const s of e.shapes) {
       let d = Infinity
       const box = polyOf(s)
+      if (s.kind === 'fonte' && !verDrivers) continue
       if (isRoom(s)) {
         // ambiente só é pego pela borda ou pelo nome, pra não atrapalhar o que está dentro
         if (!verAmbientes) continue
@@ -3530,7 +3583,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
     // 7) rascunho da ferramenta atual
     const mira = cursor ? mirar(cursor.x, cursor.y, shift) : null
-    const livre = hover ? [hover.x, hover.y] : mira ? mira.p : null
+    const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1]) : null
+    const livre = grudado ?? (hover ? [hover.x, hover.y] : mira ? mira.p : null)
+    if (grudado) { const [gx, gy] = toScreen(grudado[0], grudado[1], w, h); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.stroke() }
     const cur = livre ? comMedida(livre) : null
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
     else if (guiasDoMovimento.current) desenharGuias(guiasDoMovimento.current)
@@ -3547,7 +3602,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (tool === 'linha') guide(() => { const [x1, y1] = toScreen(draft[0][0], draft[0][1], w, h), [x2, y2] = toScreen(cur[0], cur[1], w, h); ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke() })
       if (tool === 'trilho') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
       if (tool === 'fita') guide(() => { ctx.beginPath(); [...draft, cur].forEach((p, i) => { const [x, y] = toScreen(p[0], p[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke() })
-      if (tool === 'perfil') guide(() => {
+      if (tool === 'perfil' && perfilModo !== 'reta') guide(() => {
+        const [a, b] = draft[0]
+        const pts = perfilModo === 'retangulo' ? [[a, b], [cur[0], b], cur, [a, cur[1]], [a, b]] : [...draft, cur]
+        ctx.beginPath(); pts.forEach((q, i) => { const [x, y] = toScreen(q[0], q[1], w, h); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y) }); ctx.stroke()
+      })
+      if (tool === 'perfil' && perfilModo === 'reta') guide(() => {
         const L = num(perfilM) / model.unitToMeters
         const d = Math.hypot(cur[0] - draft[0][0], cur[1] - draft[0][1]) || 1
         const end = L > 0 ? [draft[0][0] + ((cur[0] - draft[0][0]) / d) * L, draft[0][1] + ((cur[1] - draft[0][1]) / d) * L] : cur
@@ -3912,6 +3972,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
+        if (x.kind === 'perfil' && !e.altKey && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(wx, wy, x.id, x.w) ?? p
         if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
         // mexer no desenho volta a valer a medida desenhada
         return { ...dragGrip(x, g.grip!, p[0], p[1], 0.01 / u2m, e.altKey), metros: g.grip === 2 && x.kind === 'perfil' ? x.metros : undefined }
@@ -4097,7 +4158,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (textEditRef.current) return // o campo de texto está aberto (o blur confirma)
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
-    const { p } = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey)
+    const mirado = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey).p
+    const p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1])) || mirado
     const last = draft[draft.length - 1]
     limparReferencias() // cada ponto colocado começa sem referências, como no AutoCAD
     const e0 = edRef.current
@@ -4176,10 +4238,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       return
     }
     if ((tool === 'perfil' || tool === 'fita') && seguir && !draft.length) { seguirNoDesenho(raw[0], raw[1]); return }
+    if (tool === 'perfil' && perfilModo === 'continuo') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
     if (tool === 'perfil') {
       if (!draft.length) { setDraft([p]); return }
       const d = Math.hypot(p[0] - draft[0][0], p[1] - draft[0][1])
       if (d < 1e-9) return
+      if (perfilModo === 'retangulo') {
+        const [x0, y0] = draft[0], [x1, y1] = p
+        if (Math.abs(x1 - x0) < 1e-9 || Math.abs(y1 - y0) < 1e-9) return
+        addTape({ kind: 'perfil', pts: [x0, y0, x1, y0, x1, y1, x0, y1, x0, y0], w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
+        return
+      }
       const L = num(perfilM) / u2m
       const end = L > 0 ? [draft[0][0] + ((p[0] - draft[0][0]) / d) * L, draft[0][1] + ((p[1] - draft[0][1]) / d) * L] : p
       addTape({ kind: 'perfil', pts: [draft[0][0], draft[0][1], end[0], end[1]], w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
@@ -4261,6 +4330,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function onDbl(e: React.MouseEvent) {
     if (tool === 'seta') { finishSeta(); return }
     if (tool === 'fita') { finishFita(); return }
+    if (tool === 'perfil' && perfilModo === 'continuo') { finishPerfil(); return }
     if (tool === 'trilho') { finishTrilho(); return }
     if (tool === 'ambiente') { finishRoom(); return }
     if (tool === 'copiar') return
@@ -4532,7 +4602,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const toolRef = useRef(tool); toolRef.current = tool
   const setaDobrasRef = useRef(setaDobras); setaDobrasRef.current = setaDobras
-  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : finishFita
+  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : tool === 'perfil' ? finishPerfil : finishFita
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
@@ -4545,7 +4615,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
       if (mod && k === 'g') { ev.preventDefault(); ev.shiftKey ? actDesagrupar() : actAgrupar(); return }
       if (mod) return
-      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
+      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'perfil' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
       if (k === 'escape') { setRecorte(null); limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
@@ -5083,7 +5153,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </div>
             <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
-              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
+              onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'perfil' && perfilModo === 'continuo') finishPerfil(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
               {cotaEdit && (() => {
                 const d = ed.dims.find(x => x.id === cotaEdit.id); if (!d) return null
@@ -5269,11 +5339,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {(tool === 'perfil' || tool === 'fita') && (
                 <div className="absolute right-2 top-2 z-10 flex items-center gap-2 text-[11px] bg-white/95 border border-gray-200 rounded px-2 py-1 text-gray-600" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                   {tool === 'perfil' && (<>
+                    <span className="flex rounded border border-gray-200 overflow-hidden">{([['reta', 'Reta'], ['continuo', 'L / U'], ['retangulo', 'Retângulo']] as const).map(([m, n]) => <button type="button" key={m} onClick={() => { setPerfilModo(m); setDraft([]) }} className={cn('px-2 py-0.5', perfilModo === m ? 'bg-brand-600 text-white font-semibold' : 'text-gray-600')}>{n}</button>)}</span>
+                    {perfilModo === 'continuo' && <span className="text-brand-700">Enter termina</span>}
                     <label className="flex items-center gap-1">Espessura <input value={perfilCm} onChange={e => setPerfilCm(e.target.value)} className="w-11 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> cm</label>
                     <label className="flex items-center gap-1">Comprimento <input value={perfilM} onChange={e => setPerfilM(e.target.value)} placeholder="livre" className="w-14 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" /> m</label>
                     <label className="flex items-center gap-1">Perfil <input type="color" list="cores-do-desenho" value={perfilCor} onChange={e => setPerfilCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
                   </>)}
-                  <label className="flex items-center gap-1">Fita <input type="color" list="cores-do-desenho" value={fitaCor} onChange={e => setFitaCor(e.target.value)} className="w-5 h-5 p-0 border-0" /></label>
+                  <span className="flex items-center gap-1">Fita {CORES_FITA.map(c => <button type="button" key={c} onClick={() => setFitaCor(c)} className={cn('w-4 h-4 rounded-full border-2', fitaCor === c ? 'border-gray-900' : 'border-white shadow')} style={{ background: c }} />)}</span>
                   <label className="flex items-center gap-1 cursor-pointer" title="Perfil ou fita descendo na parede: um clique marca o ponto"><input type="checkbox" checked={descida} onChange={e => { setDescida(e.target.checked); setDraft([]) }} />Vertical</label>
                   {descida && <label className="flex items-center gap-1">Altura <input value={alturaDesc} onChange={e => setAlturaDesc(e.target.value)} onKeyDown={e => e.stopPropagation()} className="w-12 text-xs border border-brand-400 rounded px-1 py-0.5 text-center" /> m</label>}
                   <button type="button" onClick={() => { setSeguir(v => !v); setDescida(false); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', seguir ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Seguir curva</button>
@@ -5291,20 +5363,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                     <form className="w-96 max-h-full overflow-y-auto bg-white rounded-xl shadow-2xl p-4 space-y-3 cursor-default" onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
                       <p className="text-sm font-bold text-navy flex items-center gap-1.5"><Zap className="w-4 h-4 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
-                      <CadSpecFields value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} showPower={false} nameLabel={tape.kind === 'perfil' ? 'Nome do perfil' : 'Modelo da fita'} tapeField={tape.kind === 'perfil'} />
-                      {nUnidos === 1 && <label className="block text-[11px] text-gray-500">Metragem total (m)
-                        <input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" />
-                        <span className="text-[10px] text-gray-400">{tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho.' : 'Alterar vale pra legenda e pra fonte; o desenho não muda.'}</span></label>}
-                      <div className="flex gap-4 text-[11px] text-gray-500">
-                        <label className="flex items-center gap-1.5">{tape.kind === 'perfil' ? 'Cor do perfil' : 'Cor da fita'} <input type="color" list="cores-do-desenho" value={fonteModal.spec.color || '#e5e7eb'} onChange={e => setFonteModal({ ...fonteModal, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
-                        {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Cor da fita <input type="color" list="cores-do-desenho" value={fonteModal.tapeColor} onChange={e => setFonteModal({ ...fonteModal, tapeColor: e.target.value })} className="w-6 h-6 p-0 border-0" /></label>}
+                      <CadPerfilFitaFields perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })} />
+                      <div className="flex items-center gap-3 text-[11px] text-gray-500">
+                        {tape.kind === 'perfil' && <label className="flex items-center gap-1.5">Perfil na planta <input type="color" list="cores-do-desenho" value={fonteModal.corManual || fonteModal.spec.name === fonteModal.nomeAntes ? fonteModal.spec.color || '#e5e7eb' : corDoPerfil(ed.shapes, fonteModal.id, fonteModal.spec.name)} onChange={e => setFonteModal({ ...fonteModal, corManual: true, spec: { ...fonteModal.spec, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>}
+                        <span className="flex items-center gap-1.5">Fita {CORES_FITA.map(c => <button type="button" key={c} onClick={() => setFonteModal(tape.kind === 'perfil' ? { ...fonteModal, tapeColor: c } : { ...fonteModal, spec: { ...fonteModal.spec, color: c } })} className={cn('w-5 h-5 rounded-full border-2', (tape.kind === 'perfil' ? fonteModal.tapeColor : fonteModal.spec.color) === c ? 'border-gray-900' : 'border-white shadow')} style={{ background: c }} />)}</span>
+                        {nUnidos === 1 && <label className="ml-auto flex items-center gap-1"><input value={fonteModal.len} onChange={e => setFonteModal({ ...fonteModal, len: e.target.value })} onKeyDown={e => e.stopPropagation()} title={tape.pts.length === 4 ? 'Alterar muda também o comprimento no desenho' : 'Alterar vale pra legenda e pra fonte'} className="w-16 text-sm border border-gray-200 rounded-lg px-2 py-1 text-center text-gray-900" /> m</label>}
                       </div>
-                      <div className="flex gap-2">
-                        <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
-                          <input value={fonteModal.wm} onChange={e => setFonteModal({ ...fonteModal, wm: e.target.value })} onKeyDown={e => e.stopPropagation()} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800" /></label>
-                        <label className="w-24 text-[11px] text-gray-500">Tensão
-                          <select value={fonteModal.volt} onChange={e => setFonteModal({ ...fonteModal, volt: Number(e.target.value) })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800"><option value={12}>12 V</option><option value={24}>24 V</option><option value={220}>220 V (sem fonte)</option></select></label>
-                      </div>
+                      <details className="text-[11px] text-gray-500"><summary className="cursor-pointer">Mais opções (foto do produto, ambientes, nome)</summary>
+                        <div className="pt-2"><CadSpecFields value={fonteModal.spec} onChange={spec => setFonteModal({ ...fonteModal, spec })} showPower={false} /></div></details>
                       {r ? (
                         <div className="text-xs text-gray-600 bg-gray-50 rounded-lg p-2 space-y-0.5">
                           <p className="flex justify-between"><span>Consumo</span><b>{r.consumoW.toLocaleString('pt-BR')} W</b></p>
@@ -5316,7 +5382,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                             </select></label>
                           {r.quantidade > 1 && <p className="text-[11px] text-amber-600">Com esse modelo são {r.quantidade} fontes pra cobrir o mínimo.</p>}
                         </div>
-                      ) : <p className="text-xs text-amber-600">Informe a potência por metro.</p>}
+                      ) : <p className="text-xs text-amber-600">Informe a potência.</p>}
                       <div className="flex gap-2">
                         <button type="submit" disabled={!r} className="flex-1 text-xs font-medium bg-brand-600 text-white rounded-lg py-2 disabled:opacity-40">{jaTem ? 'Atualizar fonte na planta' : 'Incluir fonte na planta'}</button>
                         <button type="button" onClick={() => confirmFonte(false)} className="text-xs text-gray-500 px-3">Salvar sem fonte</button>
@@ -5349,16 +5415,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                           </div>
                         </div>
                       )}
+                      {specModal.fita && <CadPerfilFitaFields perfil={specModal.keys!.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} value={{ spec: specModal.form, ...specModal.fita }} onChange={v => setSpecModal({ ...specModal, form: v.spec, fita: { wm: v.wm, volt: v.volt } })} />}
                       <CadSpecFields value={specModal.form} onChange={form => setSpecModal({ ...specModal, form })} showPower={specModal.showPower}
                         tapeField={!!specModal.keys?.length && specModal.keys.every(k => ed.shapes.some(x => 's' + x.id === k && x.kind === 'perfil'))} />
-                      {specModal.fita && (
-                        <div className="flex gap-2">
-                          <label className="flex-1 text-[11px] text-gray-500">Potência da fita (W/m)
-                            <input value={specModal.fita.wm} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, wm: e.target.value } })} onKeyDown={e => e.stopPropagation()} placeholder="ex. 15" className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white" /></label>
-                          <label className="w-28 text-[11px] text-gray-500">Tensão
-                            <select value={specModal.fita.volt} onChange={e => setSpecModal({ ...specModal, fita: { ...specModal.fita!, volt: Number(e.target.value) } })} className="w-full text-sm border border-gray-200 rounded px-2 py-1 text-gray-800 bg-white"><option value={12}>12 V</option><option value={24}>24 V</option><option value={220}>220 V (sem fonte)</option></select></label>
-                        </div>
-                      )}
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
                         <label className="flex items-center gap-1.5">Cor no desenho <input type="color" list="cores-do-desenho" value={specModal.form.color || '#e5e7eb'} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.value } })} className="w-6 h-6 p-0 border-0" /></label>
                         {specModal.showPower && <label className="flex items-center gap-1"><input type="checkbox" checked={!specModal.form.color} onChange={e => setSpecModal({ ...specModal, form: { ...specModal.form, color: e.target.checked ? '' : '#ff69b4' } })} /> cores originais do bloco</label>}
@@ -5384,14 +5443,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               )}
               {tool === 'select' && sel.length > 0 && <div className="absolute left-2 top-2 text-[11px] bg-sky-50 border border-sky-200 rounded px-2 py-0.5 text-sky-700">{sel.length} selecionado(s) — arraste pra mover, Shift pra somar, Delete apaga</div>}
             </div>
+              <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                <span className="flex items-center gap-1 text-xs font-semibold text-gray-600"><Eye className="w-4 h-4" /> Mostrar</span>
+                {([['Nomes', <Tag key="n" className="w-3.5 h-3.5" />, verRotulos, setVerRotulos], ['Facho de luz', <Zap key="f" className="w-3.5 h-3.5" />, verLuz, setVerLuz], ['Ambientes', <Square key="a" className="w-3.5 h-3.5" />, verAmbientes, setVerAmbientes], ['Cotas', <Ruler key="c" className="w-3.5 h-3.5" />, verCotas, setVerCotas], ['Drivers', <Plug key="d" className="w-3.5 h-3.5" />, verDrivers, setVerDrivers]] as const).map(([nome, icone, on, set]) => (
+                  <button key={nome} type="button" aria-pressed={on} onClick={() => set(!on)} className={cn('flex items-center gap-1.5 text-xs font-medium rounded-full border px-3 py-1.5', on ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-gray-200 text-gray-400 line-through')}>{icone}{nome}</button>
+                ))}
+              </div>
               <div className="mt-1.5 mb-6 text-[11px] text-gray-400 text-right">
                 {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
                 <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
                   {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
                   {!UNIDADES.some(u => u[1] === model.unitToMeters) && <option value={model.unitToMeters}>{model.unitName}</option>}
                 </select>
-                {' · '}<label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={verLuz} onChange={e => setVerLuz(e.target.checked)} className="w-3 h-3" /> facho de luz</label>
-                {' · '}<label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={verRotulos} onChange={e => setVerRotulos(e.target.checked)} className="w-3 h-3" /> nomes</label>
                 {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
               </div>
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}

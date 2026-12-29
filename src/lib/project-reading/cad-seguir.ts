@@ -64,8 +64,10 @@ export function paralelaPoly(pts: number[], d: number): number[] {
     const dx = pts[i * 2 + 2] - pts[i * 2], dy = pts[i * 2 + 3] - pts[i * 2 + 1], l = Math.hypot(dx, dy) || 1
     return [-dy / l, dx / l]
   }
+  // contorno fechado (retângulo): a primeira e a última ponta também são um canto
+  const fechado = n > 3 && Math.hypot(pts[0] - pts[n * 2 - 2], pts[1] - pts[n * 2 - 1]) < 1e-9
   for (let i = 0; i < n; i++) {
-    const a = normal(Math.max(0, i - 1)), b = normal(Math.min(n - 2, i))
+    const a = normal(i === 0 && fechado ? n - 2 : Math.max(0, i - 1)), b = normal(i === n - 1 && fechado ? 0 : Math.min(n - 2, i))
     let x = a[0] + b[0], y = a[1] + b[1]
     const l = Math.hypot(x, y)
     if (l < 1e-9) { x = b[0]; y = b[1] } else { x /= l; y /= l }
