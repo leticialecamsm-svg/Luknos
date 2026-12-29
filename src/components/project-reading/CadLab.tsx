@@ -20,7 +20,7 @@ import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
-import { corLivre, CORES_FITA, LARGURA_PERFIL, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
+import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
 import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
@@ -409,7 +409,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [wmPadrao, setWmPadrao] = useState('10')
   const [voltPadrao, setVoltPadrao] = useState(12)
   const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number; corManual?: boolean; nomeAntes: string }>(null)
-  const ultimoPerfil = useRef<Partial<Spec>>({ perfilModelo: '25x14', mounting: 'Embutir', acabamento: 'Branco', fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
+  const ultimoPerfil = useRef<Partial<Spec>>({ fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
   const [perfilModo, setPerfilModo] = useState<'linha' | 'retangulo'>('linha')
   const [verCotas, setVerCotas] = useState(true)
   const [verDrivers, setVerDrivers] = useState(true)
@@ -885,10 +885,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const wm = num(m.wm)
     const spec = { ...m.spec, name: m.spec.name.trim() || specOfShape(tape).name }
     if (tape.kind === 'perfil' && !m.corManual && spec.name !== m.nomeAntes) spec.color = corDoPerfil(e0.shapes, m.id, spec.name)
-    const { perfilModelo, mounting, acabamento, fitaTipo, ip, light } = spec
-    ultimoPerfil.current = { perfilModelo, mounting, acabamento, fitaTipo, ip, light }
-    const larg = tape.kind === 'perfil' && perfilModelo && LARGURA_PERFIL[perfilModelo] ? LARGURA_PERFIL[perfilModelo] / u2m : undefined
-    if (larg) setPerfilCm(String(LARGURA_PERFIL[perfilModelo!] * 100))
+    const { perfilModelo, fitaTipo, ip, light } = spec
+    ultimoPerfil.current = { fitaTipo, ip, light } // o perfil começa só como "Perfil"
+    const lm = tape.kind === 'perfil' ? larguraDoPerfil(perfilModelo) : undefined, larg = lm ? lm / u2m : undefined
+    if (lm) setPerfilCm(String(Number((lm * 100).toFixed(2))))
     if (wm > 0) { setWmPadrao(m.wm); setVoltPadrao(m.volt) }
     // metragem digitada: trecho reto muda no desenho; fita com cantos guarda o valor informado
     const len = num(m.len)
@@ -5399,7 +5399,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 const jaTem = ed.shapes.some(x => x.kind === 'fonte' && x.link === tape.id)
                 return (
                   <div data-nozoom className="fixed inset-0 z-[70] p-3 flex items-center justify-center bg-black/40" onMouseDown={e => e.stopPropagation()} onMouseUp={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
-                    <form className={cn('w-full max-h-full overflow-y-auto bg-white rounded-2xl shadow-2xl p-7 space-y-6 cursor-default', tape.kind === 'perfil' ? 'max-w-3xl' : 'max-w-lg')} onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
+                    <form className={cn('w-full max-h-full overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 space-y-4 cursor-default', tape.kind === 'perfil' ? 'max-w-2xl' : 'max-w-md')} onSubmit={e => { e.preventDefault(); confirmFonte(true) }}>
                       <p className="text-lg font-bold text-navy flex items-center gap-2"><Zap className="w-5 h-5 text-amber-500" /> {tape.kind === 'perfil' ? 'Perfil + fita' : 'Fita'}{nUnidos > 1 ? ` (${nUnidos} unidos, 1 fita)` : ''} — {fmtM(comp)}</p>
                       <CadPerfilFitaFields colunas perfil={tape.kind === 'perfil'} value={{ spec: fonteModal.spec, wm: fonteModal.wm, volt: fonteModal.volt }} onChange={v => setFonteModal({ ...fonteModal, ...v })} />
                       <div className="flex items-center gap-3 text-[11px] text-gray-500">
@@ -5412,11 +5412,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       {fonteModal.volt === 220 ? (
                         <p className="flex items-center gap-2 text-sm text-gray-600 border border-gray-200 rounded-xl p-4"><Plug className="w-5 h-5 text-brand-600" /> 220 V liga direto na rede: não leva fonte.</p>
                       ) : r ? (
-                        <div className="border border-gray-200 rounded-xl p-4 space-y-4">
+                        <div className="border border-gray-200 rounded-xl p-3 space-y-2">
                           <p className="flex items-center gap-2 text-xs font-medium text-gray-500"><Plug className="w-4 h-4 text-brand-600" />Fonte</p>
                           <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_1.6fr] gap-4 items-center">
-                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><Zap className="w-3.5 h-3.5" />Consumo</p><p className="text-xl font-bold text-navy">{r.consumoW.toLocaleString('pt-BR')} W</p></div>
-                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><ShieldCheck className="w-3.5 h-3.5" />Mínimo (+20%)</p><p className="text-xl font-bold text-navy">{r.minimaW.toLocaleString('pt-BR')} W</p></div>
+                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><Zap className="w-3.5 h-3.5" />Consumo</p><p className="text-base font-bold text-navy">{r.consumoW.toLocaleString('pt-BR')} W</p></div>
+                            <div><p className="flex items-center gap-1 text-[11px] text-gray-400"><ShieldCheck className="w-3.5 h-3.5" />Mínimo (+20%)</p><p className="text-base font-bold text-navy">{r.minimaW.toLocaleString('pt-BR')} W</p></div>
                             <select value={fonteModal.watts} onChange={e => setFonteModal({ ...fonteModal, watts: Number(e.target.value) })} className="col-span-2 sm:col-span-1 text-sm font-semibold border border-gray-200 rounded-lg px-3 py-2.5 bg-white">
                               <option value={0}>{r.quantidadeSugerida > 1 ? `${r.quantidadeSugerida} × ` : ''}{r.sugerida} W {fonteModal.volt}V (sugerida)</option>
                               {CATALOGO_FONTES_12V.map(v => { const q = dimensionarFonte(comp, wm, v).quantidade; return <option key={v} value={v}>{q > 1 ? `${q} × ` : ''}{v} W {fonteModal.volt}V</option> })}
@@ -5426,7 +5426,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                         </div>
                       ) : <p className="text-xs text-amber-600">Informe a potência.</p>}
                       <div className="flex gap-2">
-                        <button type="submit" disabled={!r} className="flex-1 text-sm font-semibold bg-brand-600 text-white rounded-lg py-3 disabled:opacity-40">{jaTem ? 'Atualizar fonte na planta' : 'Incluir fonte na planta'}</button>
+                        <button type="submit" disabled={!r} className="flex-1 text-sm font-semibold bg-brand-600 text-white rounded-lg py-2.5 disabled:opacity-40">{jaTem ? 'Atualizar fonte na planta' : 'Incluir fonte na planta'}</button>
                         <button type="button" onClick={() => confirmFonte(false)} className="text-xs text-gray-500 px-3">Salvar sem fonte</button>
                       </div>
                     </form>

@@ -1,9 +1,11 @@
 // Perfil e fita como a Luknos referencia: o nome é montado pelas escolhas.
 import type { Spec } from './cad-state'
 
-export const PERFIS = ['25x14', '17x16', 'Baby'] as const
-/** Largura em metros, quando o modelo diz. */
-export const LARGURA_PERFIL: Record<string, number> = { '25x14': 0.025, '17x16': 0.017 }
+/** Largura em metros tirada da medida digitada ("25x14" = 25 mm); sem isso, fica a espessura desenhada. */
+export function larguraDoPerfil(medida?: string): number | undefined {
+  const mm = Number(/^\s*(\d+(?:[.,]\d+)?)\s*x/i.exec(medida ?? '')?.[1].replace(',', '.'))
+  return mm >= 5 && mm <= 200 ? mm / 1000 : undefined
+}
 export const TIPOS_FITA = ['60 leds/m', '120 leds/m', '180 leds/m', '240 leds/m', 'COB'] as const
 export const IPS = ['IP20', 'IP65', 'IP68'] as const
 export const KELVINS = ['2700K', '3000K', '4000K', '6500K'] as const
