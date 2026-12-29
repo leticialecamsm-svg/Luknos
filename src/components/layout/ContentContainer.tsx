@@ -17,7 +17,7 @@ export function ContentContainer({ children }: { children: React.ReactNode }) {
   const isFullWidth = FULL_WIDTH_PREFIXES.some(p => pathname === p || pathname.startsWith(p + '/'))
 
   if (isFullWidth) {
-    return <div className="h-full min-w-0 p-6">{children}</div>
+    return <div className={pathname.startsWith('/dashboard/kotta') ? 'h-full min-w-0 px-4 py-2' : 'h-full min-w-0 p-6'}>{children}</div>
   }
   if (pathname === '/dashboard') {
     return <div className="max-w-7xl mx-auto p-6"><ValuesMask>{children}</ValuesMask></div>

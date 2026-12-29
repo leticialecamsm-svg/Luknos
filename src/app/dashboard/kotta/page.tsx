@@ -13,7 +13,7 @@ export default async function KottaPage() {
   if (!a.userId) redirect('/auth/login')
   if (!a.allowed) redirect('/dashboard/project-reading')
   return <CadLab acesso={
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex items-center gap-3 whitespace-nowrap">
       {a.owner && <CadAccessCard />}
       <Link href="/dashboard/project-reading?antigo=1" className="text-xs text-navy-muted underline hover:text-navy">Plantas antigas em PDF</Link>
     </div>

@@ -44,6 +44,8 @@ export function AppHeader({ user, roleLabel }: { user: User | null; roleLabel?: 
       >
         <Menu className="w-5 h-5" />
       </button>
+      {/* telas de trabalho (Kotta) põem o título e as ações aqui, pra não gastar outra faixa */}
+      <div id="header-slot" className="hidden md:flex flex-1 min-w-0 items-center mr-2" />
       <button
         type="button"
         className="w-9 h-9 rounded-full flex items-center justify-center text-navy-muted hover:text-navy hover:bg-[rgba(10,31,59,0.04)] transition-colors"

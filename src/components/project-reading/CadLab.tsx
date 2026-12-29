@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug, ShieldCheck } from 'lucide-react'
@@ -377,6 +378,13 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [comparaModal, setComparaModal] = useState(false)
   const altSeq = useRef(1)
   const [menuLinear, setMenuLinear] = useState(false)
+  const [menuGerar, setMenuGerar] = useState(false)
+  const [slot, setSlot] = useState<HTMLElement | null>(null) // faixa do topo do sistema
+  const [alturaTela, setAlturaTela] = useState<number | null>(null)
+  useEffect(() => {
+    const ver = () => setSlot(window.innerWidth >= 768 ? document.getElementById('header-slot') : null)
+    ver(); window.addEventListener('resize', ver); return () => window.removeEventListener('resize', ver)
+  }, [])
   const [menuPorta, setMenuPorta] = useState(false)
   const [menuCotaLuz, setMenuCotaLuz] = useState(false)
   const [verCotasLuz, setVerCotasLuz] = useState(true) // esconde as cotas das luminárias só na tela
@@ -3669,6 +3677,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
   }
   useEffect(() => { paint() })
+  useEffect(() => {
+    const medir = () => {
+      const el = wrapRef.current; if (!el) return
+      const rolagem = el.closest('main')?.scrollTop ?? 0
+      const h = Math.max(360, Math.floor(window.innerHeight - el.getBoundingClientRect().top - rolagem - 52))
+      setAlturaTela(a => (a !== null && Math.abs(a - h) < 2 ? a : h))
+    }
+    medir(); window.addEventListener('resize', medir)
+    return () => window.removeEventListener('resize', medir)
+  })
 
   // segurar ou soltar o Shift atualiza a prévia mesmo com o mouse parado
   useEffect(() => {
@@ -4801,8 +4819,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       </label>}
       {error && <p className="text-sm text-red-600 bg-red-50 px-3 py-2 rounded-lg">{error}</p>}
 
-      {drawing && (
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+      {drawing && (() => {
+        const barra = (
+        <div className={cn('flex items-center gap-2 text-sm', slot ? 'w-full min-w-0 [&>*]:shrink-0 [&>span.truncate]:shrink' : 'flex-wrap')}>
           <button onClick={closeDrawing} className="text-brand-600 font-medium hover:underline">← Meus desenhos</button>
           <span className="font-semibold text-navy truncate max-w-[40ch]">{drawing.name}</span>
           {drawing.id && !alheio && <button onClick={() => renameDrawing(drawing.id!, drawing.name)} className="text-xs text-gray-400 hover:text-gray-700 underline">renomear</button>}
@@ -4815,10 +4834,27 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           {vendo && drawing.id && <><span className="text-xs text-amber-700 bg-amber-50 rounded-full px-2 py-0.5">de outra pessoa · só visualização, nada é salvo</span>
             <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} className="text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1">Copiar pra mim e editar</button></>}
           {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
+          {model && (
+            <div className="relative">
+              <button onClick={() => setMenuGerar(v => !v)} className="flex items-center gap-1.5 text-xs font-semibold bg-brand-600 text-white rounded-lg px-3 py-1.5"><FileDown className="w-3.5 h-3.5" /> Gerar<ChevronDown className="w-3 h-3" /></button>
+              {menuGerar && (
+                <div className="absolute left-0 top-full mt-1 z-50 w-72 bg-white border border-surface-border rounded-xl shadow-xl py-1" onMouseLeave={() => setMenuGerar(false)}>
+                  {([
+                    [<FileDown key="p" className="w-4 h-4" />, 'PDF da planta', 'Plotagem com legenda e carimbo', () => { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) }],
+                    [<Shapes key="a" className="w-4 h-4" />, 'Apresentação', 'Pro cliente: uma página por ambiente, com fotos', () => { void abrirApresentacao() }],
+                    [<PanelTop key="v" className="w-4 h-4" />, 'Vista', 'Selecione os móveis e monte a vista de uma parede', abrirVista],
+                  ] as const).map(([icone, nome, sobre, acao]) => (
+                    <button key={nome} onClick={() => { setMenuGerar(false); acao() }} className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-surface-secondary">
+                      <span className="text-brand-600 mt-0.5">{icone}</span><span><span className="block text-xs font-semibold text-navy">{nome}</span><span className="block text-[11px] text-gray-500">{sobre}</span></span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {drawing.id && <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} title="Criar uma cópia deste desenho (outra versão ou outra planta do mesmo arquivo)" className="text-xs font-medium border border-brand-600 text-brand-600 rounded-lg px-2.5 py-1 hover:bg-brand-50">Duplicar</button>}
           {drawing.id && !alheio && <CadShareButton id={drawing.id} onChange={refreshDrawings} />}
           {drawing?.id && !vendo && <button onClick={() => { void flushSave(); setHistorico(true) }} title="Ver quem mudou o quê e voltar a uma versão" className="text-xs font-medium border border-surface-border rounded-lg px-2.5 py-1 text-navy-muted hover:text-navy">Histórico</button>}
-          {historico && drawing?.id && <CadHistorico drawingId={drawing.id} onVoltar={voltarVersao} onClose={() => setHistorico(false)} />}
           {saveStatus && (
             <span className={cn('ml-auto text-xs rounded-full px-2.5 py-1', saveStatus.kind === 'erro' ? 'bg-red-50 text-red-600' : saveStatus.kind === 'salvo' ? 'bg-green-50 text-green-700' : 'bg-amber-50 text-amber-700')}>
               {saveStatus.kind === 'salvo' && `✓ Salvo${saveStatus.msg ? ` às ${saveStatus.msg}` : ''}`}
@@ -4835,7 +4871,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           </label>
           {acesso}
         </div>
-      )}
+        )
+        return slot ? createPortal(barra, slot) : barra
+      })()}
+      {historico && drawing?.id && <CadHistorico drawingId={drawing.id} onVoltar={voltarVersao} onClose={() => setHistorico(false)} />}
 
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
@@ -4970,9 +5009,6 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <TB id="texto" icon={<TypeIcon className="w-3.5 h-3.5" />} label="Texto" k="T" />
               <TB id="seta" icon={<ArrowUpRight className="w-3.5 h-3.5" />} label="Seta" k="A" />
               <span className="w-px h-5 bg-gray-200 mx-1" />
-              <button onClick={abrirVista} title="Selecione os móveis na planta e clique aqui pra montar a vista de uma parede" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-600 text-brand-600"><PanelTop className="w-3.5 h-3.5" />Gerar vista</button>
-              <button onClick={() => { void abrirApresentacao() }} title="PDF pro cliente: uma página por ambiente, com fotos dos produtos" className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-gray-300 text-gray-600 hover:bg-gray-50"><Shapes className="w-3.5 h-3.5" /> Apresentação</button>
-              <button onClick={() => { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) }} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-brand-400 text-brand-600 hover:bg-brand-50"><FileDown className="w-3.5 h-3.5" /> Gerar PDF</button>
               {(() => {
                 const temPerfil = ed.shapes.some(x => x.kind === 'perfil')
                 const ligado = !!model && todosCotados(ed, model.unitToMeters)
@@ -5151,7 +5187,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <input key={atual + sel.join()} defaultValue={`${m[1]}x${m[2]}`} onFocus={e => e.target.select()} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={e => mudar(e.target.value)} className="w-16 text-xs border border-gray-200 rounded px-1.5 py-1 text-center" />cm</label>
               })()}
             </div>
-            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: 'max(420px, calc(100vh - 270px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
+            <div ref={wrapRef} className="relative w-full border border-surface-border rounded-xl overflow-hidden" style={{ background: BG, height: alturaTela ?? 'max(360px, calc(100vh - 260px))', cursor: gesture.current?.type === 'pan' ? 'grabbing' : cursorCss }}
               onMouseDown={onDown} onMouseMove={onMove} onMouseUp={onUp} onMouseLeave={() => { onUp(); setHover(null); aoVivo.enviarCursor(null, null) }} onClick={onClick}
               onDoubleClick={onDbl} onContextMenu={e => { e.preventDefault(); if (tool === 'fita') finishFita(); else if (tool === 'perfil' && perfilModo === 'continuo') finishPerfil(); else if (tool === 'trilho') finishTrilho(); else if (tool === 'ambiente') finishRoom(); else if (tool === 'seta' && setaDobras) finishSeta(); else setDraft([]) }}>
               <canvas ref={canvasRef} className="absolute inset-0 w-full h-full" style={{ width: '100%', height: '100%' }} />
@@ -5452,8 +5488,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 {([['Nomes', <Tag key="n" className="w-3.5 h-3.5" />, verRotulos, setVerRotulos], ['Facho de luz', <Zap key="f" className="w-3.5 h-3.5" />, verLuz, setVerLuz], ['Ambientes', <Square key="a" className="w-3.5 h-3.5" />, verAmbientes, setVerAmbientes], ['Cotas', <Ruler key="c" className="w-3.5 h-3.5" />, verCotas, setVerCotas], ['Drivers', <Plug key="d" className="w-3.5 h-3.5" />, verDrivers, setVerDrivers]] as const).map(([nome, icone, on, set]) => (
                   <button key={nome} type="button" aria-pressed={on} onClick={() => set(!on)} className={cn('flex items-center gap-1.5 text-xs font-medium rounded-full border px-3 py-1.5', on ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-gray-200 text-gray-400 line-through')}>{icone}{nome}</button>
                 ))}
-              </div>
-              <div className="mt-1.5 mb-6 text-[11px] text-gray-400 text-right">
+              <div className="ml-auto text-[11px] text-gray-400 text-right">
                 {tempo != null && `lido em ${(tempo / 1000).toFixed(1)}s · `}{(model.segLayer.length).toLocaleString('pt-BR')} traços · unidade:{' '}
                 <select value={model.unitToMeters} onChange={e => trocarUnidade(Number(e.target.value))} title="Em que unidade o desenho foi feito" className="text-[11px] border border-gray-200 rounded px-1 py-0.5 text-gray-700 bg-white">
                   {UNIDADES.map(([n, v]) => <option key={n} value={v}>{n}</option>)}
@@ -5461,10 +5496,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 </select>
                 {cursor && ` · x ${cursor.x.toFixed(2)} y ${cursor.y.toFixed(2)}`}
               </div>
+              </div>
             {!model.unitKnown && <p className="text-[11px] text-amber-600 mt-1">O arquivo não informa a unidade — as medidas estão assumindo metros.</p>}
           </div>
 
-          <div className="w-80 2xl:w-96 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 190px))' }}>
+          <div className="w-80 2xl:w-96 shrink-0 space-y-3 overflow-y-auto" style={{ maxHeight: 'max(420px, calc(100vh - 76px))' }}>
             {attrCp && (
               <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3">
                 <p className="text-xs font-bold text-sky-800 uppercase mb-1">Atributos — {model.objs[attrCp.src].name}</p>
