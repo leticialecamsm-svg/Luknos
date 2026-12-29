@@ -208,10 +208,11 @@ const VISIT_STATUS_COLOR: Record<string, { bg: string; text: string; accent: str
   done: { bg: 'bg-green-50', text: 'text-green-700', accent: '#22c55e' },
   not_needed: { bg: 'bg-gray-100', text: 'text-gray-500', accent: '#9ca3af' },
 }
-const PROJECT_STATUS_LABEL: Record<string, string> = { fila: 'Na fila', em_andamento: 'Em andamento', concluido: 'Concluído' }
+const PROJECT_STATUS_LABEL: Record<string, string> = { fila: 'Na fila', em_andamento: 'Em andamento', pausado: 'Pausado', concluido: 'Concluído' }
 const PROJECT_STATUS_COLOR: Record<string, { bg: string; text: string; accent: string }> = {
   fila: { bg: 'bg-gray-100', text: 'text-gray-600', accent: '#9ca3af' },
   em_andamento: { bg: 'bg-amber-50', text: 'text-amber-700', accent: '#f59e0b' },
+  pausado: { bg: 'bg-gray-100', text: 'text-gray-500', accent: '#6b7280' },
   concluido: { bg: 'bg-green-50', text: 'text-green-700', accent: '#22c55e' },
 }
 const PURCHASE_STATUS_LABEL: Record<string, string> = { a_pedir: 'A pedir', pedido: 'Pedido', recebido: 'Recebido' }

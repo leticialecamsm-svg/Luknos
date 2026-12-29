@@ -622,7 +622,7 @@ export async function createDesignProjectForSolicitation(input: {
   architectId?: string | null
   kind?: ProjectKind
   deliveryDate?: string | null
-  status?: 'fila' | 'em_andamento' | 'concluido'
+  status?: 'fila' | 'em_andamento' | 'pausado' | 'concluido'
 }): Promise<R> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
@@ -747,7 +747,7 @@ export async function updateDesignProjectDescriptionForSolicitation(
 export async function updateDesignProjectStatusForSolicitation(
   id: string,
   solicitationId: string,
-  status: 'fila' | 'em_andamento' | 'concluido'
+  status: 'fila' | 'em_andamento' | 'pausado' | 'concluido'
 ): Promise<R> {
   const user = await requireUser()
   if (!user) return { error: 'Não autenticado' }
@@ -1826,7 +1826,7 @@ export async function createStageRecordForSolicitation(input: {
   scheduledAt?: string | null
   deliveryType?: 'delivery' | 'pickup' | null
   deliveryDate?: string | null
-  projectStatus?: 'fila' | 'em_andamento' | 'concluido' | null
+  projectStatus?: 'fila' | 'em_andamento' | 'pausado' | 'concluido' | null
   finalValue?: number | null
 }): Promise<R> {
   const user = await requireUser()

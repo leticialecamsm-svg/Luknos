@@ -34,7 +34,7 @@ type Project = {
   number: number
   title: string
   description: string | null
-  status: 'fila' | 'em_andamento' | 'concluido'
+  status: 'fila' | 'em_andamento' | 'pausado' | 'concluido'
   quote_id: string | null
   visit_id: string | null
   client: Contact
@@ -49,10 +49,10 @@ const VISIT_STATUS_CLASS: Record<Visit['status'], string> = {
   done: 'bg-emerald-50 text-emerald-700', not_needed: 'bg-gray-100 text-gray-500',
 }
 const PROJECT_STATUS_LABEL: Record<Project['status'], string> = {
-  fila: 'Na fila', em_andamento: 'Em andamento', concluido: 'Concluído',
+  fila: 'Na fila', em_andamento: 'Em andamento', pausado: 'Pausado', concluido: 'Concluído',
 }
 const PROJECT_STATUS_CLASS: Record<Project['status'], string> = {
-  fila: 'bg-gray-100 text-gray-600', em_andamento: 'bg-amber-50 text-amber-700', concluido: 'bg-emerald-50 text-emerald-700',
+  fila: 'bg-gray-100 text-gray-600', em_andamento: 'bg-amber-50 text-amber-700', pausado: 'bg-gray-100 text-gray-500', concluido: 'bg-emerald-50 text-emerald-700',
 }
 
 export function DesignProjectsWorkspace({ initialVisits, initialProjects }: { initialVisits: Visit[]; initialProjects: Project[] }) {

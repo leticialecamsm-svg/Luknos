@@ -159,7 +159,7 @@ export async function createDesignProject(input: {
   return { data }
 }
 
-export async function updateDesignProjectStatus(id: string, status: 'fila' | 'em_andamento' | 'concluido') {
+export async function updateDesignProjectStatus(id: string, status: 'fila' | 'em_andamento' | 'pausado' | 'concluido') {
   const supabase = createClient()
   const { error } = await supabase.from('design_projects').update({ status }).eq('id', id)
   if (error) return { error: error.message }
