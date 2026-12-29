@@ -1,6 +1,7 @@
 // Vista (elevação) a partir de um trecho da planta: cada objeto entra na posição e largura
 // que tem na planta, com altura padrão que dá pra mudar antes e depois.
 import type { Shape } from './cad-state'
+import { desenharEstante, lerEstante, type CfgEstante } from './cad-estante'
 import { TIPOS_MOVEL, blocoMovel, valoresPadrao } from './cad-moveis'
 
 /** Objetos que têm bloco próprio "em vista": a elevação usa o mesmo desenho. */
@@ -16,12 +17,14 @@ export interface ItemPlanta {
   frente?: [number, number]
   /** chaves na planta, pra mostrar qual é */
   chaves?: string[]
+  estante?: { id: number; cfg: CfgEstante; uni: number /* unidades do desenho por metro */ }
 }
 export interface Medida { altura: number; piso: number } // metros
 
 /** Altura e distância do piso de cada objeto, pelo nome. */
 export function alturaPadrao(nome: string, larguraM: number): Medida {
   const regras: [RegExp, number, number?][] = [
+    [/^estante/i, (lerEstante(nome)?.a || 250) / 100],
     [/^frutas/i, 0.24, 0.9], [/jiboia/i, 0.7, 1.1], [/^planta/i, 0.8], [/gel[aá]gua/i, 0.4, 0.9], [/gal[aã]o/i, 0.48], [/potes/i, 0.25, 0.9], [/bandeja/i, 0.06, 0.9],
     [/tapete/i, 0.02], [/pia de cozinha|bancada/i, 0.9], [/cooktop/i, 0.04, 0.9], [/geladeira/i, 1.8], [/tanque/i, 0.9],
     [/lava e seca/i, 0.85], [/lavar/i, 1.0], [/fruteira/i, 0.9], [/mesa lateral/i, 0.55], [/mesa de centro|centro/i, 0.4],
@@ -43,7 +46,7 @@ function projetar(c: ItemPlanta['caixa'], olhando: Olhando, area: ItemPlanta['ca
 }
 const OLHAR: Record<Olhando, [number, number]> = { cima: [0, 1], baixo: [0, -1], direita: [1, 0], esquerda: [-1, 0] }
 
-export type Traco = Pick<Shape, 'kind' | 'pts' | 'stroke' | 'fill'> & { item: number }
+export type Traco = Pick<Shape, 'kind' | 'pts' | 'stroke' | 'fill'> & { item: number; estante?: number }
 
 /** Desenho de frente (ou de lado, liso) de um objeto, na caixa u0..u0+w × z..z+h (metros). */
 function frenteDe(nome: string, u: number, z: number, w: number, h: number, deFrente: boolean, stroke: string, item: number): Traco[] {
@@ -117,6 +120,11 @@ export function montarVista(itens: ItemPlanta[], medidas: Medida[], olhando: Olh
     const m = medidas[i]
     if (!m || !(m.altura > 0) || !(w > 0.005)) continue
     const o = OLHAR[olhando], deFrente = !it.frente || it.frente[0] * o[0] + it.frente[1] * o[1] < -0.7
+    const est = it.estante && lerEstante(it.nome)
+    if (it.estante && est && deFrente) { // altura 0 na peça = até o teto
+      out.push(...desenharEstante(u0, 0, w, est.a ? m.altura : peDireito, it.estante.uni, est, it.estante.cfg, stroke).map(t => ({ ...t, item: i, estante: it.estante!.id })))
+      continue
+    }
     out.push(...frenteDe(it.tipo === 'desenho' ? '' : it.nome, u0, m.piso, w, m.altura, deFrente, stroke, i))
   }
   return out

@@ -19,6 +19,8 @@ import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/
 import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
+import { CadEstanteModal } from './CadEstanteModal'
+import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
 import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
@@ -393,6 +395,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const posNomes = useRef(new Map<number, [number, number]>()) // onde cada nome de ambiente saiu na tela (ele desvia de cotas e spots)
   const vistaSel = useRef<string[]>([]) // a seleção de quando abriu (a janela muda a seleção pra mostrar cada item)
   const [vistaDe, setVistaDe] = useState<ItemPlanta[] | null>(null) // objetos escolhidos pra virar vista
+  const [estanteModal, setEstanteModal] = useState<number | null>(null) // id da estante na planta
   const [medirMovel, setMedirMovel] = useState<null | { tipo: TipoMovel; v?: ValoresMovel; trocar?: number[] }>(null) // quadrinho de medidas (novo ou já colocado)
   const [grupoBloco, setGrupoBloco] = useState<string | null>(null) // grupo do menu Blocos com a lista aberta ao lado
   const [janelaCfg, setJanelaCfg] = useState({ larg: 1.2, esp: 0.15 }) // comprimento do vão e espessura da parede, em metros
@@ -1869,7 +1872,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (o.kind !== 'LIB') { itens.push({ nome: '', tipo: 'parede', caixa: b }); continue }
         const nome = o.name.startsWith(PREFIXO_MOVEL) ? o.name.slice(PREFIXO_MOVEL.length) : o.name
         const f = Math.hypot(c.xf[2], c.xf[3]) || 1
-        itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f], chaves: [k] })
+        itens.push({ nome, tipo: ehMovel(o.name) ? 'movel' : 'luminaria', caixa: b, frente: [-c.xf[2] / f, -c.xf[3] / f], chaves: [k], estante: lerEstante(o.name) ? { id: c.id, cfg: lerCfg(c.attrs), uni: 1 / m.unitToMeters } : undefined })
       } else if (k[0] === 's') {
         const s = e0.shapes.find(x => x.id === id)
         if (s && (s.kind === 'porta' || s.kind === 'janela')) { const b = bboxOf(e0, k); if (b) itens.push({ nome: '', tipo: 'parede', caixa: b }) }
@@ -1891,6 +1894,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     vistaSel.current = selRef.current
     setVistaDe(itens)
   }
+  /** Estante que este item é (a peça na planta ou o desenho dela na vista). */
+  function estanteDe(k: string): number | null {
+    const e0 = edRef.current, m = modelRef.current, id = Number(k.slice(1))
+    if (k[0] === 's') return e0.shapes.find(x => x.id === id)?.estante ?? null
+    const c = k[0] === 'c' ? e0.cp.find(x => x.id === id) : undefined
+    return c && m && lerEstante(m.objs[c.src]?.name ?? '') ? c.id : null
+  }
+  /** Grava portas e luz na peça e redesenha as vistas dela no mesmo lugar. */
+  function salvarEstante(id: number, cfg: CfgEstante) {
+    const e0 = edRef.current, m = modelRef.current; setEstanteModal(null)
+    const c = e0.cp.find(x => x.id === id), est = c && m && lerEstante(m.objs[c.src]?.name ?? '')
+    if (!c || !m || !est) return
+    let next = e0.next, shapes = e0.shapes
+    const vistas = new Map<number, Shape[]>()
+    for (const x of e0.shapes) if (x.estante === id) vistas.set(x.grupo ?? x.id, [...(vistas.get(x.grupo ?? x.id) ?? []), x])
+    for (const velhas of Array.from(vistas.values())) {
+      const q = velhas[0].pts, x0 = Math.min(q[0], q[4]), y0 = Math.min(q[1], q[5]), sai = new Set(velhas.map(x => x.id))
+      const novas = desenharEstante(x0, y0, Math.abs(q[4] - q[0]), Math.abs(q[5] - q[1]), 1 / m.unitToMeters, est, cfg, velhas[0].stroke)
+        .map(t => ({ id: next++, kind: t.kind, pts: t.pts, fill: t.fill, stroke: t.stroke, vista: true, grupo: velhas[0].grupo, estante: id }) as Shape)
+      const onde = shapes.findIndex(x => sai.has(x.id)), resto = shapes.filter(x => !sai.has(x.id))
+      shapes = [...resto.slice(0, onde), ...novas, ...resto.slice(onde)]
+    }
+    commit({ ...e0, next, shapes, cp: e0.cp.map(x => (x.id === id ? { ...x, attrs: gravarCfg(x.attrs, cfg) } : x)) })
+    setSel([])
+  }
   /** Desenha a vista à direita de tudo, com cada objeto agrupado. */
   function criarVista(olhando: Olhando, peDireito: number, medidas: Medida[]) {
     const e0 = edRef.current, m = modelRef.current; if (!m || !vistaDe) return
@@ -1903,7 +1931,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const grupos = new Map<number, number>()
     for (const t of tracos) if (t.item >= 0 && !grupos.has(t.item)) grupos.set(t.item, prox++)
     const novas: Shape[] = tracos.map(t => ({
-      id: prox++, kind: t.kind, stroke: t.stroke, fill: t.fill, vista: true, grupo: grupos.get(t.item),
+      id: prox++, kind: t.kind, stroke: t.stroke, fill: t.fill, vista: true, grupo: grupos.get(t.item), estante: t.estante,
       pts: t.kind === 'circle' ? [t.pts[0] + x0, t.pts[1] + base, t.pts[2]] : t.pts.map((v, i) => v + (i % 2 ? base : x0)),
     }) as Shape)
     commit({ ...e0, shapes: [...e0.shapes, ...novas], next: prox })
@@ -3414,6 +3442,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (nomes.length) { const texto = Array.from(new Set(nomes)).join(' + '); ctx.font = '11px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(texto, mx + 10, my + 18); ctx.fillStyle = '#4ade80'; ctx.fillText(texto, mx + 10, my + 18) }
     }
     /** Tudo que é de sobrepor (pela instalação escolhida ou pelo nome do bloco) ganha um contorno pontilhado em volta. */
+    /** Setinhas saindo da estante que tem luz: o detalhe (e a contagem) está na própria peça, vista na elevação. */
+    function marcaDaEstante(c: Cp) {
+      const o = model!.objs[c.src], est = o && lerEstante(o.name)
+      if (!est || !layerVis[o.layer]) return
+      const r = resumoLuz(est, lerCfg(c.attrs)); if (!r.fitas && !r.spots) return
+      const [x0, y0, x1, y1] = o.bbox, passo = 0.22 / model!.unitToMeters
+      const P = (x: number, y: number) => { const [a, b] = ap6(c.xf, x, y); return toScreen(a, b, w, h) }
+      ctx.save(); ctx.strokeStyle = '#d97706'; ctx.fillStyle = '#d97706'; ctx.lineWidth = 1.5 * Math.max(0.6, ui)
+      for (const k of [0.2, 0.5, 0.8]) {
+        const x = x0 + (x1 - x0) * k, [a, b] = P(x, y0), [cc, d] = P(x, y0 - passo), ang = Math.atan2(d - b, cc - a), t = 6 * ui
+        ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(cc, d); ctx.stroke()
+        ctx.beginPath(); ctx.moveTo(cc, d); ctx.lineTo(cc - t * Math.cos(ang - 0.5), d - t * Math.sin(ang - 0.5)); ctx.lineTo(cc - t * Math.cos(ang + 0.5), d - t * Math.sin(ang + 0.5)); ctx.closePath(); ctx.fill()
+      }
+      const [tx, ty] = P((x0 + x1) / 2, y0 - passo * 1.6)
+      ctx.font = `bold ${Math.max(7, 11 * ui)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      ctx.fillText(`LED estante · ${r.fitas + r.spots} nichos`, tx, ty); ctx.restore()
+    }
     function contornoDeSobrepor(c: Cp) {
       const o = model!.objs[c.src]
       if (!o || o.kind !== 'LIB' || ehMovel(o.name) || !layerVis[o.layer] || !/sobrepor/i.test(`${c.spec?.mounting ?? ''} ${o.name}`)) return
@@ -3456,7 +3501,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c))
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, c.xf, selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -4355,6 +4400,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setTextEdit({ kind: 'arrow', x: ult[0], y: ult[1], tip: draft[0], via: meio, value: '' }); setDraft([])
   }
   function onDbl(e: React.MouseEvent) {
+    if (tool === 'select') {
+      const { px, py, w, h } = pos(e), k = hitTest(...toWorld(px, py, w, h)), est = k ? estanteDe(k) : null
+      if (est !== null) { setEstanteModal(est); return }
+    }
     if (tool === 'seta') { finishSeta(); return }
     if (tool === 'fita') { finishFita(); return }
     if (tool === 'perfil' && perfilModo === 'linha') { finishPerfil(); return }
@@ -4933,6 +4982,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         </div>
       )}
 
+      {estanteModal !== null && model && (() => {
+        const c = ed.cp.find(x => x.id === estanteModal), est = c && lerEstante(model.objs[c.src]?.name ?? '')
+        return c && est ? <CadEstanteModal estante={est} inicial={lerCfg(c.attrs)} onOk={cfg => salvarEstante(c.id, cfg)} onCancel={() => setEstanteModal(null)} /> : null
+      })()}
       {vistaDe && model && <CadElevacaoModal itens={vistaDe} unitToMeters={model.unitToMeters} onVer={setSel} onOk={criarVista} onCancel={() => { setSel(vistaSel.current); setVistaDe(null) }} />}
       {medirMovel && <CadMovelModal tipo={medirMovel.tipo} inicial={medirMovel.v} confirmar={medirMovel.trocar ? 'Aplicar' : 'Colocar na planta'} onCancel={() => setMedirMovel(null)}
         onOk={v => { const b = blocoMovel(medirMovel.tipo, v); if (medirMovel.trocar) trocarMovel(medirMovel.trocar, b); else colocarMovel(b); setMedirMovel(null) }} />}
@@ -5502,6 +5555,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <input value={placeScale} onChange={e => setPlaceScale(e.target.value)} className="w-12 text-xs border border-gray-200 rounded px-1 py-0.5 text-center" title="1 = tamanho do arquivo da biblioteca; 5 = cinco vezes maior" />
                 </div>
               )}
+              {tool === 'select' && (() => {
+                const id = sel.length ? estanteDe(sel[0]) : null
+                return id === null ? null : <button type="button" onMouseDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); setEstanteModal(id) }} className="absolute left-1/2 -translate-x-1/2 bottom-3 z-10 flex items-center gap-1.5 text-xs font-semibold bg-brand-600 text-white rounded-full px-4 py-2 shadow-lg"><DoorOpen className="w-4 h-4" /> Portas e luz da estante</button>
+              })()}
               {tool === 'select' && sel.length > 0 && <div className="absolute left-2 top-2 text-[11px] bg-sky-50 border border-sky-200 rounded px-2 py-0.5 text-sky-700">{sel.length} selecionado(s) — arraste pra mover, Shift pra somar, Delete apaga</div>}
             </div>
               <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
@@ -5840,9 +5897,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                       <span className="block text-[10px] text-gray-400 truncate">{[i.mounting, i.power, i.light].filter(Boolean).join(' · ') || 'sem especificações'}</span>
                     </button>
                     <b className="text-xs text-gray-800 whitespace-nowrap">{qtyLabel(i)}</b>
-                    {i.kind !== 'fonte' && <button onClick={() => repetirItem(i)} title="Colocar mais um, com as mesmas especificações" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md bg-brand-600 text-white hover:bg-brand-700"><Plus className="w-3.5 h-3.5" /></button>}
+                    {i.kind !== 'fonte' && !(i.keys[0][0] === 'c' && estanteDe(i.keys[0]) !== null) && <button onClick={() => repetirItem(i)} title="Colocar mais um, com as mesmas especificações" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md bg-brand-600 text-white hover:bg-brand-700"><Plus className="w-3.5 h-3.5" /></button>}
                     {i.kind === 'bloco' && <button onClick={() => { setTrocarBusca(''); setTrocar({ keys: i.keys, titulo: describe(i) }) }} title="Trocar todos por outro bloco da biblioteca" className="shrink-0 w-6 h-6 flex items-center justify-center rounded-md border border-brand-300 text-brand-700 text-xs hover:bg-brand-50">⇄</button>}
-                    <button onClick={() => { if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([i.keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) } else openSpecs(i.keys) }} className="text-[10px] text-brand-600 underline">editar</button>
+                    <button onClick={() => { const est = i.keys[0][0] === 'c' ? estanteDe(i.keys[0]) : null; if (est !== null) setEstanteModal(est); else if (i.kind === 'trilho' || i.kind === 'peca') { setTool('select'); setSel([i.keys[0]]); setTrilhoEsp(i.kind === 'peca' ? (i.block as TrilhoTipo) : 'trilho'); setTimeout(() => document.getElementById('painel-trilho')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60) } else openSpecs(i.keys) }} className="text-[10px] text-brand-600 underline">editar</button>
                   </div>
                 ))}
               </div>

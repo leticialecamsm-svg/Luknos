@@ -1,6 +1,8 @@
 import type { LibBlock } from './cad'
 
 /** Blocos de móveis (em planta, em metros, centrados na origem). O prefixo deixa o programa tratá-los à parte das luminárias. */
+import { lerEstante } from './cad-estante'
+
 export const PREFIXO_MOVEL = 'Móvel · '
 export const ehMovel = (nome: string) => nome.startsWith(PREFIXO_MOVEL)
 
@@ -29,7 +31,7 @@ const ret = (add: (a: Pt, b: Pt) => void, x0: number, y0: number, x1: number, y1
 const circ = (add: (a: Pt, b: Pt) => void, cx: number, cy: number, r: number) => linha(add, arco(cx, cy, r, 0, 360, 40))
 
 /* ── Móveis de medida livre (valores em centímetros) ───────────────────────── */
-export interface CampoMovel { key: 'w' | 'd' | 'n' | 'p'; rotulo: string; padrao: number }
+export interface CampoMovel { key: 'w' | 'd' | 'n' | 'p' | 'a' | 'k'; rotulo: string; padrao: number }
 export interface TipoMovel {
   id: string; rotulo: string; cat: 'Mesas' | 'Assentos' | 'Dormitório' | 'Banheiro' | 'Estar' | 'Cozinha' | 'Lavanderia' | 'Decoração' | 'Vistas'
   campos: CampoMovel[]
@@ -176,6 +178,9 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     }
   } },
   // tapete: a borda interna e as franjas nas pontas
+  { id: 'estante', rotulo: 'Estante', cat: 'Estar', campos: [...medidas(180, 35), { key: 'a', rotulo: 'Altura (cm, 0 = até o teto)', padrao: 0 }, { key: 'n', rotulo: 'Prateleiras', padrao: 4 }, { key: 'k', rotulo: 'Nichos lado a lado', padrao: 3 }], desenho: (add, w, d) => {
+    ret(add, -w / 2, -d / 2, w / 2, d / 2); linha(add, [[-w / 2, -d / 2], [w / 2, d / 2]])
+  } },
   { id: 'tapete', rotulo: 'Tapete', cat: 'Estar', campos: medidas(200, 150), desenho: (add, w, d) => {
     const f = Math.min(0.05, w / 20), m = Math.min(0.1, Math.min(w, d) / 10)
     ret(add, -w / 2 + f, -d / 2, w / 2 - f, d / 2); ret(add, -w / 2 + f + m, -d / 2 + m, w / 2 - f - m, d / 2 - m)
@@ -281,13 +286,14 @@ export const TIPOS_MOVEL: TipoMovel[] = [
   } },
 ]
 
-export type ValoresMovel = { w: number; d?: number; n?: number; p?: number; c?: number[] /* raio de cada canto, cm */ }
-const limite = (c: CampoMovel, v: number | undefined) => c.key === 'p' ? Math.max(-400, Math.min(400, Math.round(v || 0))) : c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
+export type ValoresMovel = { w: number; d?: number; n?: number; p?: number; a?: number; k?: number; c?: number[] /* raio de cada canto, cm */ }
+const limite = (c: CampoMovel, v: number | undefined) => c.key === 'a' ? (v && v > 0 ? Math.max(40, Math.min(600, Math.round(v))) : 0) : c.key === 'k' ? Math.max(1, Math.min(10, Math.round(v || c.padrao))) : c.key === 'p' ? Math.max(-400, Math.min(400, Math.round(v || 0))) : c.key === 'n' ? Math.max(1, Math.min(8, Math.round(v || c.padrao))) : Math.max(c.rotulo.startsWith('Espessura') ? 3 : 20, Math.min(800, Math.round(v || c.padrao)))
 export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(t.campos.map(c => [c.key, c.padrao])) as unknown as ValoresMovel
 
 /** O nome do bloco leva as medidas: é por ele que se sabe o que mudar depois. */
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
   if (t.campos.length === 1) return `${t.rotulo} Ø ${v.w}`
+  if (t.id === 'estante') return `${t.rotulo} ${v.w} × ${v.d} · altura ${v.a ?? 0} · ${v.n} prat · ${v.k} nichos`
   const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : t.id.startsWith('potes') ? ` · ${v.n} ${v.n === 1 ? 'pote' : 'potes'}` : ''
   return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}${v.c?.some(r => r > 0) ? ` · cantos ${v.c.join('-')}` : ''}`
 }
@@ -303,6 +309,8 @@ export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | n
   if (!ehMovel(nome)) return null
   // tanque colocado quando a medida era fixa
   if (nome === PREFIXO_MOVEL + 'Tanque') return { tipo: TIPOS_MOVEL.find(t => t.id === 'tanque')!, v: { w: 60, d: 50 } }
+  const e = lerEstante(nome)
+  if (e) return { tipo: TIPOS_MOVEL.find(t => t.id === 'estante')!, v: { ...e } }
   const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?(?: · cuba (-?\d+))?(?: · cantos ([\d-]+))?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
   const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
   if (!m || !tipo) return null

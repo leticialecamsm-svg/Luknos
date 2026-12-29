@@ -7,7 +7,7 @@ import { valoresPadrao, folgaDireita, type TipoMovel, type ValoresMovel } from '
 export function CadMovelModal({ tipo, inicial, confirmar, onOk, onCancel }: { tipo: TipoMovel; inicial?: ValoresMovel; confirmar: string; onOk: (v: ValoresMovel) => void; onCancel: () => void }) {
   const [v, setV] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries({ ...valoresPadrao(tipo), ...inicial }).map(([k, x]) => [k, String(x)])))
   const [folga, setFolga] = useState<string | null>(null) // null = não mexeu na posição da cuba
-  const num = (k: string) => Number((v[k] ?? '').replace(',', '.')) || tipo.campos.find(c => c.key === k)?.padrao || 0
+  const num = (k: string) => Number((v[k] ?? '').replace(',', '.')) || (k === 'a' ? 0 : tipo.campos.find(c => c.key === k)?.padrao) || 0
   const atuais = () => Object.fromEntries(tipo.campos.map(c => [c.key, num(c.key)])) as unknown as ValoresMovel
   const ok = () => {
     const x = atuais(), f = folga === null ? NaN : Number(folga.replace(',', '.'))

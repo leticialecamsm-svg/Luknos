@@ -1,5 +1,7 @@
 // Itens do projeto (blocos da biblioteca, perfis, fitas e fontes colocados no
 // desenho), agrupados por variação, e o desenho da tabela de legenda.
+import { lerCfg, lerEstante, larguraDoVao, resumoLuz } from './cad-estante'
+import { dimensionarFonte } from './cad-tape'
 import type { CadModel } from './cad'
 import type { Edits, Shape, Spec, ProdutoLigado } from './cad-state'
 import { coresDasFontes } from './cad-fontes'
@@ -69,7 +71,19 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
   const cores = coresDasFontes(ed.shapes)
   for (const c of ed.cp) {
     const o = model.objs[c.src]
-    if (!o || o.kind !== 'LIB' || ehMovel(o.name)) continue // móveis ficam fora da legenda e da contagem
+    if (!o || o.kind !== 'LIB') continue
+    const est = lerEstante(o.name)
+    if (est) { // a luz definida na estante conta daqui, e só daqui (a vista é só desenho)
+      const cfg = lerCfg(c.attrs), r = resumoLuz(est, cfg), [ex0, ey0, ex1, ey1] = o.bbox, ex = (ex0 + ex1) / 2, ey = (ey0 + ey1) / 2
+      const onde: [number, number] = [c.xf[0] * ex + c.xf[2] * ey + c.xf[4], c.xf[1] * ex + c.xf[3] * ey + c.xf[5]]
+      for (let i = 0; i < r.spots; i++) add({ kind: 'peca', block: 'spot', name: cfg.spot, mounting: 'Marcenaria', power: cfg.spotW, light: '', color: '' }, 'c' + c.id, onde, undefined)
+      for (let i = 0; i < r.fitas; i++) add({ kind: 'fita', name: cfg.fita, mounting: 'Marcenaria', power: cfg.wm ? `${String(cfg.wm).replace('.', ',')} W/m` : '', light: '', color: '#f59e0b' }, 'c' + c.id, onde, undefined, larguraDoVao(est))
+      if (r.fitas && cfg.wm > 0 && cfg.volt !== 220) {
+        const f = dimensionarFonte(r.metros, cfg.wm)
+        for (let i = 0; i < f.quantidade; i++) add({ kind: 'fonte', name: 'Driver', mounting: 'Marcenaria', power: `${f.potencia}W ${cfg.volt}V`, light: '', color: '#22d3ee' }, 'c' + c.id, onde, undefined)
+      }
+    }
+    if (ehMovel(o.name)) continue // móveis ficam fora da legenda e da contagem
     const s = c.spec ?? guessSpec(o.name)
     const [x0, y0, x1, y1] = o.bbox, mx = (x0 + x1) / 2, my = (y0 + y1) / 2, m = c.xf
     add({ kind: 'bloco', block: o.name, name: s.name || o.name, mounting: s.mounting, power: s.power, light: s.light, color: s.color, produto: s.produto, acabamento: s.acabamento }, 'c' + c.id,
