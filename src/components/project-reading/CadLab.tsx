@@ -19,6 +19,7 @@ import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/
 import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
+import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
@@ -3038,16 +3039,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     // ambientes por baixo de tudo que foi desenhado
     // o que os nomes dos ambientes não devem cobrir: números das cotas, luminárias, spots e fontes (caixas na tela)
     let tapar: [number, number, number, number][] | null = null
+    const fonteCota = 8.5 * ui
+    const textoDaCota = (d: Dim) => fmtM(dimGeom(d).len * model.unitToMeters).replace(/\s*m$/, '') // na planta a cota sai sem o "m"
+    const viraCota = (a: number) => (print?.giro ? deCabecaPraBaixo(a, print.giro) : a > Math.PI / 2 + 0.01 || a < -Math.PI / 2 + 0.01)
+    let layout: { dims: Dim[]; rotulos: ReturnType<typeof posicionarRotulos> } | null = null
+    /** Que cotas aparecem e onde vai o número de cada uma. */
+    const cotasNaFolha = () => {
+      if (layout) return layout
+      if (printing && plotOverride.current?.semCotas) return (layout = { dims: [], rotulos: new Map() })
+      const u = model.unitToMeters, todas = printing ? ed.dims : dimsNaTela(ed), salas = ed.shapes.filter(isRoom)
+      const fora = cotasRepetidas(todas.map(d => ({ id: d.id, a: [d.ax, d.ay], b: [d.bx, d.by], grupo: String(salas.find(r => pointInPoly(r.pts, (d.ax + d.bx) / 2, (d.ay + d.by) / 2))?.id ?? '') })), 0.025 / u, 4 / u)
+      const dims = todas.filter(d => !fora.has(d.id) || selSet.has('d' + d.id))
+      const luzes: Caixa[] = ed.cp.flatMap(c => {
+        const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) return []
+        const [x0, y0, x1, y1] = o.bbox, xf = escalaReal ? emEscalaReal(o.name, c.xf) : c.xf
+        const q = [ap6(xf, x0, y0), ap6(xf, x1, y1), ap6(xf, x0, y1), ap6(xf, x1, y0)].map(p => toScreen(p[0], p[1], w, h))
+        return [[Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))] as Caixa]
+      })
+      const linhas = dims.map(d => { const g = dimGeom(d); return { id: d.id, p1: toScreen(g.p1[0], g.p1[1], w, h) as [number, number], p2: toScreen(g.p2[0], g.p2[1], w, h) as [number, number], texto: textoDaCota(d) } })
+      return (layout = { dims, rotulos: posicionarRotulos(linhas, fonteCota, luzes, viraCota) })
+    }
     const obstaculosDosNomes = () => {
       if (tapar) return tapar
       const t: [number, number, number, number][] = [], u = model.unitToMeters
       const em = (x: number, y: number, r: number) => { const [a, b] = toScreen(x, y, w, h); t.push([a - r, b - r, a + r, b + r]) }
-      if (!(printing && plotOverride.current?.semCotas)) for (const d of ed.dims) {
-        const g = dimGeom(d), [ax, ay] = toScreen(g.p1[0], g.p1[1], w, h), [bx, by] = toScreen(g.p2[0], g.p2[1], w, h)
-        const meia = fmtM(g.len * u).length * 3.4 * ui, alt = 8 * ui, emPe = Math.abs(by - ay) > Math.abs(bx - ax)
-        const mx = (ax + bx) / 2 - (emPe ? 8 * ui : 0), my = (ay + by) / 2 - (emPe ? 0 : 8 * ui)
-        t.push(emPe ? [mx - alt, my - meia, mx + alt, my + meia] : [mx - meia, my - alt, mx + meia, my + alt])
-      }
+      for (const r of Array.from(cotasNaFolha().rotulos.values())) t.push(r.caixa)
       for (const c of ed.cp) {
         const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) continue
         const [x0, y0, x1, y1] = o.bbox, q = [ap6(c.xf, x0, y0), ap6(c.xf, x1, y1), ap6(c.xf, x0, y1), ap6(c.xf, x1, y0)].map(p => toScreen(p[0], p[1], w, h))
@@ -3583,20 +3599,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.moveTo(P[0] + (dx / l) * 3 * ui, P[1] + (dy / l) * 3 * ui); ctx.lineTo(Q[0] + (dx / l) * 5 * ui * Math.sign(d.off || 1), Q[1] + (dy / l) * 5 * ui * Math.sign(d.off || 1))
       }
       ctx.moveTo(P1[0] - ux * 5 * ui, P1[1] - uy * 5 * ui); ctx.lineTo(P2[0] + ux * 5 * ui, P2[1] + uy * 5 * ui)
-      for (const P of [P1, P2]) { ctx.moveTo(P[0] - 4 * ui, P[1] + 4 * ui); ctx.lineTo(P[0] + 4 * ui, P[1] - 4 * ui) } // tique oblíquo
+      for (const P of [P1, P2]) { ctx.moveTo(P[0] - 2.5 * ui, P[1] + 2.5 * ui); ctx.lineTo(P[0] + 2.5 * ui, P[1] - 2.5 * ui) } // tique oblíquo
       ctx.stroke()
       void side; void nxs; void nys
-      let ta = ang
-      if (print?.giro ? deCabecaPraBaixo(ta, print.giro) : ta > Math.PI / 2 || ta < -Math.PI / 2) ta += Math.PI
+      const r = cotasNaFolha().rotulos.get(d.id)
       ctx.save()
-      ctx.translate((P1[0] + P2[0]) / 2, (P1[1] + P2[1]) / 2); ctx.rotate(ta)
-      ctx.font = `bold ${12 * ui}px sans-serif`; ctx.textAlign = 'center'
-      const label = fmtM(g.len * model.unitToMeters).replace(/\s*m$/, '') // na planta a cota sai sem o "m"
-      ctx.lineWidth = 4; ctx.strokeStyle = bg; ctx.strokeText(label, 0, -4 * ui)
-      ctx.fillStyle = color; ctx.fillText(label, 0, -4 * ui)
+      if (r) ctx.translate(r.x, r.y); else ctx.translate((P1[0] + P2[0]) / 2 + Math.sin(ang) * 6 * ui, (P1[1] + P2[1]) / 2 - Math.cos(ang) * 6 * ui)
+      ctx.rotate(r ? r.ang : viraCota(ang) ? ang + Math.PI : ang)
+      ctx.font = `500 ${fonteCota}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
+      const label = textoDaCota(d)
+      ctx.lineWidth = 3 * ui; ctx.lineJoin = 'round'; ctx.strokeStyle = bg; ctx.strokeText(label, 0, 0)
+      ctx.fillStyle = color; ctx.fillText(label, 0, 0)
       ctx.restore()
     }
-    if (!(printing && plotOverride.current?.semCotas)) for (const d of printing ? ed.dims : dimsNaTela(ed)) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#1f2937' : '#f87171', selSet.has('d' + d.id) ? 2 : 1.25)
+    for (const d of cotasNaFolha().dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#4b5563' : '#f87171', selSet.has('d' + d.id) ? 2 : 0.8)
     if (!(printing && plotOverride.current?.semCotas)) for (const s of ed.shapes) { // comprimento de fita/perfil curvo
       if (!s.cotaC || !(isTape(s) || s.soCota)) continue
       const cor = s.soCota && selSet.has('s' + s.id) ? SEL : printing ? '#1f2937' : '#f87171', total = polyLength(s.pts)
