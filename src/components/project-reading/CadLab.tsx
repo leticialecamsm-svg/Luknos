@@ -25,7 +25,7 @@ import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEsta
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
 import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
-import { COR_SOBREPOR, emEscalaReal } from '@/lib/project-reading/cad-vigo'
+import { COR_SOBREPOR, ehVigo, xfNaPlanta } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
 import { rotuloNoAmbiente } from '@/lib/project-reading/cad-rotulo'
@@ -3052,7 +3052,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const dims = todas.filter(d => !fora.has(d.id) || selSet.has('d' + d.id))
       const luzes: Caixa[] = ed.cp.flatMap(c => {
         const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) return []
-        const [x0, y0, x1, y1] = o.bbox, xf = escalaReal ? emEscalaReal(o.name, c.xf) : c.xf
+        const [x0, y0, x1, y1] = o.bbox, xf = xfNaPlanta(o.name, c.xf, scale, 17 * ui, escalaReal)
         const q = [ap6(xf, x0, y0), ap6(xf, x1, y1), ap6(xf, x0, y1), ap6(xf, x1, y0)].map(p => toScreen(p[0], p[1], w, h))
         return [[Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))] as Caixa]
       })
@@ -3476,7 +3476,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.font = `bold ${Math.max(7, 11 * ui)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       ctx.fillText(`LED estante · ${r.fitas + r.spots} nichos`, tx, ty); ctx.restore()
     }
-    const naPlanta = (c: Cp): M6 => (escalaReal ? emEscalaReal(model!.objs[c.src]?.name ?? '', c.xf) : c.xf)
+    const naPlanta = (c: Cp): M6 => xfNaPlanta(model!.objs[c.src]?.name ?? '', c.xf, scale, 17 * ui, escalaReal)
     function contornoDeSobrepor(c: Cp) {
       const o = model!.objs[c.src]
       if (!o || o.kind !== 'LIB' || ehMovel(o.name) || !layerVis[o.layer] || !/sobrepor/i.test(`${c.spec?.mounting ?? ''} ${o.name}`)) return
@@ -3519,7 +3519,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (printing || verDrivers || !ehDriver(c)) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, naPlanta(c), selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (!ehVigo(model.objs[c.src]?.name ?? '') && (printing || verDrivers || !ehDriver(c))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, naPlanta(c), selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -3613,6 +3613,14 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.restore()
     }
     for (const d of cotasNaFolha().dims) drawDim(d, selSet.has('d' + d.id) ? SEL : printing ? '#4b5563' : '#f87171', selSet.has('d' + d.id) ? 2 : 0.8)
+    for (const c of ed.cp) { // Vigo por cima das cotas, com fundo, pra linha não atravessar o símbolo
+      const o = model.objs[c.src]; if (o?.kind !== 'LIB' || !ehVigo(o.name) || !layerVis[o.layer]) continue
+      const xf = naPlanta(c), [x0, y0, x1, y1] = o.bbox
+      ctx.save(); ctx.beginPath()
+      ; [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], i) => { const q = ap6(xf, x, y), [a2, b2] = toScreen(q[0], q[1], w, h); if (i) ctx.lineTo(a2, b2); else ctx.moveTo(a2, b2) })
+      ctx.closePath(); ctx.fillStyle = bg; ctx.fill(); ctx.restore()
+      contornoDeSobrepor(c); drawInst(c.src, xf, selSet.has('c' + c.id), corDoBloco(c))
+    }
     if (!(printing && plotOverride.current?.semCotas)) for (const s of ed.shapes) { // comprimento de fita/perfil curvo
       if (!s.cotaC || !(isTape(s) || s.soCota)) continue
       const cor = s.soCota && selSet.has('s' + s.id) ? SEL : printing ? '#1f2937' : '#f87171', total = polyLength(s.pts)
