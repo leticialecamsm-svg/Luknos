@@ -3,7 +3,7 @@
 // Prévia da plotagem: mostra a folha exatamente como vai sair, com os dados do
 // carimbo e os ajustes de tamanho e posição da planta.
 import { useEffect, useRef, useState } from 'react'
-import { Building2, Calculator, CalendarDays, Crop, FileDown, FilePlus2, Frame, Lightbulb, List, Loader2, Maximize2, MapPin, Minus, Plug, Plus, RefreshCw, RotateCcw, RotateCw, Ruler, Sun, Tag, Trash2, Type, User, X, type LucideIcon } from 'lucide-react'
+import { Building2, Calculator, CalendarDays, Crop, FileDown, FilePlus2, Frame, Lightbulb, List, Loader2, Maximize2, MapPin, Minus, Plug, Plus, RefreshCw, RotateCcw, RotateCw, Ruler, Sun, Tag, Trash2, Type, User, X, type LucideIcon, Zap } from 'lucide-react'
 import { CadNomeArquivo } from './CadNomeArquivo'
 import { cn } from '@/lib/utils'
 import { CadAttach, AvisoAnexo, anexarPdf, nomeDaEtapa, type Anexo } from './CadAttach'
@@ -214,6 +214,7 @@ export function CadPlotPreview({ plot, setPlot, unitToMeters, nItens, nItensFolh
                 HERDADOS.forEach(k => { if (dela?.[k] === undefined) delete copia[k] })
                 return { ...v, extras: [...(v.extras ?? []), { ...copia, semFontes: true, semCotas: true }] }
               }); setPagina(nF + 1) })}
+              {fo && temFontes && botao(Zap, 'Nova página só com as fontes e os pontos de alimentação (pro instalador)', () => { setPlot(v => ({ ...v, extras: [...(v.extras ?? []), { ...fo, soFontes: true, semFontes: false, semCotas: true, luz: false, rotulos: false }] })); setPagina(nF + 1) })}
               {naPlanta && ativa > 0 && <span className="ml-auto">{botao(Trash2, 'Tirar esta página do PDF', () => { setPlot(v => ({ ...v, extras: (v.extras ?? []).filter((_, i) => i !== ativa - 1) })); setPagina(ativa) })}</span>}
             </div>
           )}

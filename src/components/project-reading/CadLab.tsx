@@ -22,6 +22,7 @@ import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
 import { comQuinas, eixoComQuinas } from '@/lib/project-reading/cad-quina'
+import { sugerirAlimentacao, percurso, metrosDoPercurso, pontoDoPercurso, fracaoNoPercurso } from '@/lib/project-reading/cad-alimentacao'
 import { CadSemAmbiente, type Orfao } from './CadSemAmbiente'
 import { CadBusca } from './CadBusca'
 import { CadPedidos } from './CadPedidos'
@@ -115,7 +116,7 @@ import { mesclar, pacoteEntre, igual } from '@/lib/project-reading/cad-colab'
 import { listCadDrawings, createCadUpload, finalizeCadDrawing, openCadDrawing, saveCadDrawingState, getCadState, restoreCadVersion, renameCadDrawing, deleteCadDrawing, duplicateCadDrawing, type CadDrawingRow } from '@/lib/project-reading/cad-drawing-actions'
 
 type TracoFillet = { q: [number, number, number, number]; alvo: { t: 's'; id: number } | { t: 'o'; obj: number } | { t: 'c'; id: number; obj: number }; k: number; clique: [number, number] }
-type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta' | 'janela'
+type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'texto' | 'seta' | 'inserir' | 'perfil' | 'fita' | 'fillet' | 'copiar' | 'alojar' | 'alimentar' | 'facho' | 'centro' | 'distribuir' | 'plotar' | 'ambiente' | 'escalar' | 'identificar' | 'guia' | 'aparar' | 'trilho' | 'areacalc' | 'abrir' | 'offset' | 'porta' | 'janela'
 // ferramentas que usam guias de alinhamento; nas de RETAS o traço já sai reto (Shift solta)
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho', 'porta', 'janela']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
@@ -614,7 +615,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const items = useMemo(() => (model ? collectItems(model, ed, model.unitToMeters) : []), [model, ed])
   // itens trazidos de outro desenho que ainda não foram colocados neste
   // quantos itens tem a legenda de cada folha do PDF (o recorte e "sem fontes" mudam isso)
-  const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.legendaCorte, plot.semMetragem]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nItensFolhas = useMemo(() => (model && plotUi ? folhasDe(plot).map(fo => itensDaFolha(fo).length) : []), [model, plotUi, ed, items, plot.area, plot.extras, plot.semFontes, plot.soFontes, plot.legendaCorte, plot.semMetragem]) // eslint-disable-line react-hooks/exhaustive-deps
   // cores já usadas neste desenho (as mais usadas primeiro): aparecem em todo seletor de cor
   const coresUsadas = useMemo(() => {
     const n = new Map<string, number>()
@@ -1429,7 +1430,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function itensDaFolha(fo: Folha): Item[] {
     const m = modelRef.current; if (!m) return []
     const lista = fo.legendaCorte ? collectItems(m, recortarEdits(edRef.current, m, fo.area), m.unitToMeters) : items
-    const l2 = fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
+    const l2 = fo.soFontes ? lista.filter(i => i.kind === 'fonte' || i.kind === 'perfil' || i.kind === 'fita') : fo.semFontes ? lista.filter(i => i.kind !== 'fonte') : lista
     return plotRef.current.semMetragem ? semMetragem(l2) : l2
   }
   async function montarPdf(opt: { areaReserva?: [number, number, number, number]; semResumo?: boolean } = {}): Promise<Uint8Array | null> {
@@ -1443,8 +1444,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       info: opt.semResumo ? { ...plotRef.current, resumo: false } : plotRef.current, area, unitToMeters: m.unitToMeters, items: plotRef.current.semMetragem ? semMetragem(items) : items, logo, fontes, itensDaFolha, temCotas: edRef.current.dims.length > 0,
       // cada folha diz se leva fontes e cotas; a tela volta ao normal depois
       drawPlan: (ctx, v, w, h, giro, folha) => {
-        const { semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
-        plotOverride.current = { semFontes: !!semFontes, semCotas: !!semCotas, legenda, ambientes, luz: comLuz, rotulos, cores }
+        const { soFontes, semFontes, semCotas, legenda = true, ambientes = true, luz: comLuz = false, rotulos = false, cores = 'ajustadas' } = folha
+        plotOverride.current = { soFontes: !!soFontes, semFontes: !!semFontes, semCotas: !!semCotas, legenda, ambientes, luz: comLuz, rotulos, cores }
         try { comVista(v, () => paint({ ctx, w, h, giro })) } finally { plotOverride.current = null }
       },
       drawSymbol: (ctx, item, x, y, w, h) => comVista({ cx: 0, cy: 0, scale: 1 }, () => paint({ ctx, w: 0, h: 0, symbol: { item, x, y, w, h } })),
@@ -2082,6 +2083,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }, [ed, model]) // eslint-disable-line react-hooks/exhaustive-deps
   // vista: bolinha no fim do facho do perfil selecionado, pra puxar o alcance
   const pontaFacho = useRef<null | { id: number; x: number; y: number; ox: number; oy: number; nx: number; ny: number }>(null)
+  const alimentando = useRef<number | null>(null) // fonte esperando o clique na fita
+  function novaAlimentacao(x: number, y: number) {
+    const fonte = edRef.current.shapes.find(s => s.id === alimentando.current), al = fonte && alimentacaoDe(edRef.current.shapes, fonte)
+    if (fonte && al) {
+      const f = fracaoNoPercurso(al.caminho, x, y), p = pontoDoPercurso(al.caminho, f)
+      if (Math.hypot(p[0] - x, p[1] - y) > 20 / view.current.scale) { setAviso('Clique em cima da fita deste driver.'); return }
+      porAlimentacao(fonte.id, [...al.fracoes, f].sort((a, b) => a - b)); setSel(['s' + fonte.id])
+    }
+    alimentando.current = null; setAviso(null); setTool('select')
+  }
   const alojando = useRef<number | null>(null) // fonte esperando o clique na luminária
   function alojarNaLuminaria(wx: number, wy: number) {
     const id = alojando.current, e0 = edRef.current, m = modelRef.current
@@ -2291,6 +2302,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return imaDoPerfil(x, y, perfis, paredes, meia, tol, lado)
   }
   /** Esticar um perfil ou fita: livre, com um ímã leve nas linhas e nas pontas (ver esticarPonta). */
+  /** Pontos de alimentação de um driver: os escolhidos à mão ou a parte dele na sugestão. */
+  function alimentacaoDe(shapes: Shape[], fonte: Shape) {
+    const fita = shapes.find(x => x.id === fonte.link), u = modelRef.current?.unitToMeters
+    if (!fita || !u) return null
+    const irmas = shapes.filter(x => x.kind === 'fonte' && x.link === fonte.link).sort((a, b) => a.id - b.id)
+    const primeiro: [number, number] = [irmas[0].pts[0], irmas[0].pts[1]]
+    const caminho = percurso(grupoDe(shapes, fita).map(t => ({ pts: t.pts, metros: tapeMeters(t, u) })), primeiro)
+    const metros = metrosDoPercurso(caminho), todos = sugerirAlimentacao(metros, fonte.volt ?? 12)
+    const vez = irmas.findIndex(x => x.id === fonte.id)
+    return { caminho, metros, fracoes: fonte.alimenta ?? todos.filter((_, i) => Math.floor((i * irmas.length) / todos.length) === vez) }
+  }
+  const porAlimentacao = (id: number, alimenta: number[] | undefined) => commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (x.id === id ? { ...x, alimenta } : x)) })
   function medidaDosOutros(fixo: [number, number], cursorW: [number, number], fora?: number): [number, number] {
     const m = modelRef.current, e0 = edRef.current, tol = 9 / view.current.scale
     if (!m) return cursorW
@@ -3438,11 +3461,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (printing && plotOverride.current?.semFontes) continue // folha do PDF sem fontes (nem o fio até a fita)
         const tape = ed.shapes.find(x => x.id === s.link)
         const color = on ? SEL : naFolha(coresDasFontes(ed.shapes).get(s.id)!)
-        if (tape) { // linha de conexão fonte → fita (acompanha quando qualquer uma se move)
-          const [tx, ty] = nearestNoGrupo(ed.shapes, tape, s.pts[0], s.pts[1])
-          const [a, b] = toScreen(s.pts[0], s.pts[1], w, h), [c, d] = toScreen(tx, ty, w, h)
-          ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 4 * ui]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
-          ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
+        if (tape) { // um fio do driver até cada ponto de alimentação (acompanha quando qualquer um se move)
+          const al = alimentacaoDe(ed.shapes, s)
+          const pontos = al?.fracoes.map(f => ({ f, p: pontoDoPercurso(al.caminho, f) })) ?? []
+          if (!pontos.length) pontos.push({ f: 0, p: nearestNoGrupo(ed.shapes, tape, s.pts[0], s.pts[1]) })
+          const [a, b] = toScreen(s.pts[0], s.pts[1], w, h), medidas = on || (printing && !!plotOverride.current?.soFontes)
+          for (const { f, p } of pontos) {
+            const [c, d] = toScreen(p[0], p[1], w, h)
+            ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 4 * ui]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
+            ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
+            if (medidas && al) {
+              const txt = `${(f * al.metros).toFixed(1).replace('.', ',')} m`
+              ctx.font = `bold ${9 * ui}px sans-serif`; ctx.lineWidth = 3 * ui; ctx.strokeStyle = bg; ctx.strokeText(txt, c + 5 * ui, d - 5 * ui); ctx.fillText(txt, c + 5 * ui, d - 5 * ui)
+            }
+          }
         }
         if (s.dentro !== undefined) { // dentro de uma luminária: anel em volta dela + etiqueta "Driver"
           const cor = naFolha(coresDasFontes(ed.shapes).get(s.id)!), bb = caixaDaPeca(ed, s.dentro)
@@ -3683,7 +3715,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     function andar(c: Cp) { const n = model!.objs[c.src]?.name ?? ''; return !ehMovel(n) ? 2 : lerMovel(n)?.tipo.id === 'tapete' ? 0 : 1 }
     // blocos por cima das formas desenhadas (mesa, parede, madeira...); móveis primeiro, luminárias por último
-    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (!ehVigo(model.objs[c.src]?.name ?? '') && (printing || verDrivers || !ehDriver(c))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, naPlanta(c), selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
+    for (const c of [...ed.cp].sort((a, b) => andar(a) - andar(b))) if (!ehVigo(model.objs[c.src]?.name ?? '') && (printing || verDrivers || !ehDriver(c)) && !(printing && plotOverride.current?.soFontes && !ehDriver(c) && !ehMovel(model.objs[c.src]?.name ?? ''))) pintarMovel(c), contornoDeSobrepor(c), drawInst(c.src, naPlanta(c), selSet.has('c' + c.id), corDoBloco(c)), marcaDaEstante(c)
     // nome e potência ao lado de cada luminária (pra ler a planta sem ir na legenda)
     if (printing ? plot.rotulos : verRotulos) {
       // na tela o texto é pequeno e de tamanho fixo (não cresce com o zoom); só aparece quando o símbolo já está grande o bastante. No papel segue a escala.
@@ -4485,6 +4517,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts: [...last, ...p], stroke: '#f97316', fill: null, facho45: true }], next: e0.next + 1 })
       setDraft([]); return
     }
+    if (tool === 'alimentar') { novaAlimentacao(...toWorld(cx, cy, cw, ch)); return }
     if (tool === 'alojar') { alojarNaLuminaria(...toWorld(cx, cy, cw, ch)); return }
     if (tool === 'copiar') {
       if (!selRef.current.length) { const hit = hitTest(...toWorld(cx, cy, cw, ch)); if (hit) setSel([hit]); return }
@@ -5588,6 +5621,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   {tool === 'identificar' && !ident && 'Identificar luminárias: faça uma caixa justa em volta de UM símbolo (na legenda ou na planta)'}
                   {tool === 'facho' && (draft.length ? 'Agora clique pra onde a luz aponta, ex.: o canto oposto do nicho' : 'Perfil 45° em corte: clique no canto onde ele fica (Esc termina)')}
                   {tool === 'alojar' && 'Clique na luminária onde o driver vai ficar (Esc cancela)'}
+                  {tool === 'alimentar' && 'Clique no ponto da fita onde o fio do driver deve chegar (Esc cancela)'}
                   {tool === 'copiar' && (<span className="flex items-center gap-1.5">Repetir cópia:
                     {!sel.length ? 'clique no item que vai copiar' : draft.length ? 'clique onde a cópia vai (Esc termina)' : 'clique no ponto base'} · quantas por clique
                     <input value={copias} onChange={e => setCopias(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} className="w-10 text-[11px] border border-amber-300 rounded px-1 bg-white text-gray-800" /></span>)}
@@ -5880,6 +5914,23 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 <section className="border border-sky-200 rounded-xl bg-sky-50/40 p-3 space-y-1.5">
                   <p className="text-xs font-bold text-sky-800 uppercase">Driver {d.watts ?? 0}W {d.volt ?? 12}V</p>
                   {d.dentro !== undefined && <p className="text-[11px] text-gray-600">Está dentro de uma luminária (anel em volta dela).</p>}
+                  {(() => {
+                    const al = alimentacaoDe(ed.shapes, d)
+                    if (!al) return null
+                    return (
+                      <div className="space-y-1 border-t border-sky-100 pt-1.5">
+                        <p className="text-xs font-semibold text-navy">Alimentação · fita de {al.metros.toFixed(2).replace('.', ',')} m</p>
+                        {al.fracoes.map((f, k) => (
+                          <div key={k} className="flex items-center gap-2 text-xs text-gray-700">
+                            <span className="flex-1">{f < 0.01 ? 'No começo' : f > 0.99 ? 'No final' : `Em ${(f * al.metros).toFixed(1).replace('.', ',')} m`}</span>
+                            {al.fracoes.length > 1 && <button title="Apagar esta alimentação" onClick={() => porAlimentacao(d.id, al.fracoes.filter((_, j) => j !== k))} className="text-gray-300 hover:text-red-500"><Trash2 className="w-3.5 h-3.5" /></button>}
+                          </div>
+                        ))}
+                        <button onClick={() => { alimentando.current = d.id; setTool('alimentar'); setAviso('Clique na fita onde o fio deve chegar.') }} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">+ Nova alimentação</button>
+                        {d.alimenta && <button onClick={() => porAlimentacao(d.id, undefined)} className="w-full text-[11px] text-brand-600 underline">voltar à sugestão</button>}
+                      </div>
+                    )
+                  })()}
                   <button onClick={() => { alojando.current = d.id; setTool('alojar') }} className="w-full text-xs font-medium border border-brand-500 bg-white text-brand-700 rounded-lg py-1.5 hover:bg-brand-50">{d.dentro === undefined ? 'Colocar dentro de uma luminária' : 'Passar pra outra luminária'}</button>
                   {d.dentro !== undefined && <button onClick={() => commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (x.id === d.id ? { ...x, dentro: undefined, w: DRIVER_LARGURA / u2m, pts: [x.pts[0] + 0.3 / u2m, x.pts[1] + 0.3 / u2m] } : x)) })} className="w-full text-xs border border-gray-300 bg-white text-gray-600 rounded-lg py-1.5 hover:bg-gray-50">Tirar de dentro da luminária</button>}
                 </section>

@@ -21,7 +21,7 @@ export interface PlotInfo {
   papel: Papel; escala: number; legenda: boolean
   ambientes: boolean // escreve nome e área dos ambientes marcados
   area?: [number, number, number, number] // x0, y0, x1, y1 no desenho
-  semFontes?: boolean; semCotas?: boolean; legendaCorte?: boolean // opções da primeira folha (ver Folha)
+  semFontes?: boolean; semCotas?: boolean; legendaCorte?: boolean; soFontes?: boolean // opções da primeira folha (ver Folha)
   extras?: Folha[] // outras folhas do mesmo PDF, cada uma com seu recorte
   cores: Cores
   zoom?: number // tamanho da planta em relação ao ajuste (só com escala livre)
@@ -36,7 +36,7 @@ export interface PlotInfo {
   anexo?: { id: string; label: string; cliente?: string; etapa: string } // solicitação onde o PDF é anexado
 }
 /** Opções que cada página do PDF decide por conta própria. */
-const POR_PAGINA = ['semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento', 'observacao', 'subtitulo'] as const
+const POR_PAGINA = ['soFontes', 'semFontes', 'semCotas', 'legendaCorte', 'legenda', 'legendaPos', 'ambientes', 'luz', 'rotulos', 'cores', 'notaFontes', 'pavimento', 'observacao', 'subtitulo'] as const
 type OpcoesPagina = Partial<Pick<PlotInfo, (typeof POR_PAGINA)[number]>>
 /** Uma página da planta no PDF: um recorte com suas próprias opções. */
 export interface Folha extends OpcoesPagina {
@@ -54,11 +54,11 @@ export function folhasDe(info: PlotInfo): Folha[] {
   return [
     { ...base, area: info.area, zoom: info.zoom, desloc: info.desloc, giro: info.giro },
     // semFontes/semCotas/legendaCorte nunca são herdados: são a "cara" de cada página
-    ...(info.extras ?? []).map(x => ({ ...base, semFontes: false, semCotas: false, legendaCorte: false, ...x })),
+    ...(info.extras ?? []).map(x => ({ ...base, soFontes: false, semFontes: false, semCotas: false, legendaCorte: false, ...x })),
   ]
 }
 /** O PlotInfo "enxergando" só esta página (área, posição e opções dela). */
-export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, ...opcoes(f), area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
+export const infoDaFolha = (info: PlotInfo, f: Folha): PlotInfo => ({ ...info, ...opcoes(f), area: f.area, zoom: f.zoom, desloc: f.desloc, giro: f.giro, soFontes: f.soFontes, semFontes: f.semFontes, semCotas: f.semCotas, legendaCorte: f.legendaCorte })
 export type Cores = 'ajustadas' | 'originais' | 'pb'
 export type Giro = 0 | 90 | 180 | 270
 export const SUBTITULO = 'Alocação de pontos luminotécnicos'
@@ -421,7 +421,7 @@ async function desenharFolha(doc: PDFDocument, fonts: { normal: PDFFont; bold: P
   // título da planta (à direita, abaixo do desenho)
   const baseTit = L.lateral ? FRAME.banda - 22 : L.regiao.y + L.regiao.h + 8
   text('PLANTA DE LUMINÁRIAS', FRAME.x1 - 6, baseTit, 6.5, { align: 'right' })
-  const variante = [folha.semFontes && 'SEM FONTES', folha.semCotas && 'SEM COTAS'].filter(Boolean).join(' · ')
+  const variante = [folha.soFontes && 'FONTES E ALIMENTAÇÃO', folha.semFontes && 'SEM FONTES', folha.semCotas && !folha.soFontes && 'SEM COTAS'].filter(Boolean).join(' · ')
   text(`PLANTA BAIXA - ${info.pavimento.toUpperCase()}${variante ? ` (${variante})` : ''}`, FRAME.x1 - 6, baseTit + 8, 6.5, { align: 'right' })
   // "ajustada" não aparece; as cotas saem sem o "m", então a unidade vai escrita aqui
   const rodape = [info.escala ? `ESCALA ${L.rotuloEscala}` : '', p.temCotas && !folha.semCotas ? 'COTAS EM METROS' : ''].filter(Boolean).join(' · ')
