@@ -80,3 +80,28 @@ export function redimensionarCota(e: Edits, id: number, metros: number, unitToMe
     },
   }
 }
+
+type Trecho = [number, number, number, number]
+/**
+ * Uma parede costuma vir em vários traços: junta ao traço apontado os que continuam na mesma reta
+ * (encostados ou sobrepostos). Vão de porta separa.
+ */
+export function trechoInteiro(base: Trecho, outros: Trecho[], tol: number): Trecho {
+  const [ax, ay, bx, by] = base, L = Math.hypot(bx - ax, by - ay)
+  if (!(L > 0)) return base
+  const ux = (bx - ax) / L, uy = (by - ay) / L
+  const fora = (x: number, y: number) => Math.abs((x - ax) * uy - (y - ay) * ux)
+  const t = (x: number, y: number) => (x - ax) * ux + (y - ay) * uy
+  let resta = outros.filter(s => fora(s[0], s[1]) <= tol && fora(s[2], s[3]) <= tol)
+    .map(s => { const p = t(s[0], s[1]), q = t(s[2], s[3]); return [Math.min(p, q), Math.max(p, q)] as [number, number] })
+  let de = 0, ate = L, cresceu = true
+  while (cresceu) {
+    cresceu = false
+    resta = resta.filter(([p, q]) => {
+      if (p > ate + tol || q < de - tol) return true
+      if (p < de - 1e-9 || q > ate + 1e-9) { de = Math.min(de, p); ate = Math.max(ate, q); cresceu = true }
+      return false
+    })
+  }
+  return [ax + ux * de, ay + uy * de, ax + ux * ate, ay + uy * ate]
+}

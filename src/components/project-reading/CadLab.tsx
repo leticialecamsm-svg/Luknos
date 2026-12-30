@@ -52,7 +52,7 @@ import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, 
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
 import { cotasNoAmbiente, cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
 import { seguirCurva, paralelaPoly, type Traco } from '@/lib/project-reading/cad-seguir'
-import { cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
+import { trechoInteiro, cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
 import { pdfParaDxf } from '@/lib/project-reading/cad-pdf'
@@ -1005,6 +1005,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (s.kind === 'line' || s.kind === 'fita') for (let i = 0; i + 3 < s.pts.length; i += 2) test(s.pts[i], s.pts[i + 1], s.pts[i + 2], s.pts[i + 3])
     }
     return best
+  }
+  /** Cota: o que está embaixo do mouse por inteiro (barra de perfil, trecho de trilho ou a linha/parede). */
+  function alvoDaCota(wx: number, wy: number): [number, number, number, number] | null {
+    const m = modelRef.current; if (!m) return null
+    const e0 = edRef.current, tol = 8 / view.current.scale
+    for (const s of e0.shapes) {
+      if ((s.kind !== 'perfil' && s.kind !== 'trilho') || s.vertical) continue
+      const p = s.kind === 'perfil' ? eixoComQuinas(s) : s.pts, meia = s.kind === 'perfil' ? (s.w ?? 0) / 2 : 0
+      for (let i = 0; i + 3 < p.length; i += 2) {
+        if (distSeg(wx, wy, p[i], p[i + 1], p[i + 2], p[i + 3]) > meia + tol) continue
+        // em L numa linha só, o trecho vai até a face de fora de cada canto
+        const l = Math.hypot(p[i + 2] - p[i], p[i + 3] - p[i + 1]) || 1, ux = (p[i + 2] - p[i]) / l, uy = (p[i + 3] - p[i + 1]) / l
+        const a = i > 0 ? meia : 0, b = i + 4 < p.length ? meia : 0
+        return [p[i] - ux * a, p[i + 1] - uy * a, p[i + 2] + ux * b, p[i + 3] + uy * b]
+      }
+    }
+    const hit = pickSegment(wx, wy); if (!hit) return null
+    const tracos: [number, number, number, number][] = []
+    cadaTraco(q => tracos.push(q))
+    return trechoInteiro(hit, tracos, 0.005 / m.unitToMeters)
   }
   // cálculo atual da distribuição (usado na pré-visualização e ao aplicar)
   function planoDistribuir() {
@@ -3722,6 +3742,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1], undefined, undefined, cursor ? [cursor.x, cursor.y] : undefined) : null
     const livre = grudado ?? (hover ? [hover.x, hover.y] : mira ? mira.p : null)
     if (grudado) { const [gx, gy] = toScreen(grudado[0], grudado[1], w, h); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.stroke() }
+    if (tool === 'medir' && !draft.length && !cotaCurva && cursor) {
+      const a = alvoDaCota(cursor.x, cursor.y)
+      if (a) {
+        const [x0, y0] = toScreen(a[0], a[1], w, h), [x1, y1] = toScreen(a[2], a[3], w, h)
+        ctx.save(); ctx.strokeStyle = ctx.fillStyle = '#22c55e'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
+        for (const [x, y] of [[x0, y0], [x1, y1]]) { ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill() }
+        const txt = `${(Math.hypot(a[2] - a[0], a[3] - a[1]) * model.unitToMeters).toFixed(2).replace('.', ',')} m · Enter`
+        ctx.font = 'bold 12px sans-serif'; const [mx, my] = toScreen(cursor.x, cursor.y, w, h)
+        ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(txt, mx + 14, my - 10); ctx.fillText(txt, mx + 14, my - 10); ctx.restore()
+      }
+    }
     const medido = livre && cursor && (tool === 'perfil' || tool === 'fita') && draft.length === 1 ? medidaDosOutros(draft[0] as [number, number], livre as [number, number], [cursor.x, cursor.y]) : livre
     const cur = medido ? comMedida(medido) : null
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
@@ -4765,6 +4796,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const setaDobrasRef = useRef(setaDobras); setaDobrasRef.current = setaDobras
   /** Enter no último passo da cota: fica onde o mouse está. */
   function fecharCota() {
+    if (!draft.length) { // Enter com uma linha acesa: cota ela inteira, falta só posicionar
+      const a = cursor && !cotaCurva ? alvoDaCota(cursor.x, cursor.y) : null
+      if (a) { setMedidas({ a: '', b: '' }); setDraft([[a[0], a[1]], [a[2], a[3]]]) }
+      return
+    }
     if (draft.length !== 2) return
     const e0 = edRef.current, d: Dim = { id: e0.next, ax: draft[0][0], ay: draft[0][1], bx: draft[1][0], by: draft[1][1], off: 0 }
     const g = dimGeom(d)
@@ -5446,7 +5482,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                     {offsetAlvo ? 'agora clique no LADO da cópia' : 'clique na linha'}</span>)}
                   {tool === 'guia' && (draft.length ? 'Clique outro ponto pra dar a direção (Shift solta o reto) — a linha atravessa o desenho todo' : 'Linha guia: clique num ponto por onde ela passa')}
                   {tool === 'escalar' && (draft.length === 0 ? 'Escalar: clique na 1ª ponta de uma medida conhecida (ex.: uma cota ou parede)' : 'Clique na 2ª ponta — depois digite a medida real')}
-                  {tool === 'medir' && (draft.length === 0 ? 'Cota: clique no 1º ponto' : draft.length === 1 ? 'Digite a medida + Enter (o mouse dá a direção) ou clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
+                  {tool === 'medir' && (draft.length === 0 ? 'Cota: passe o mouse numa linha e aperte Enter, ou clique no 1º ponto' : draft.length === 1 ? 'Digite a medida + Enter (o mouse dá a direção) ou clique no 2º ponto' : 'Clique onde a cota deve ficar (distância da linha)')}
                 </div>
               )}
               {roomModal && (
