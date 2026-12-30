@@ -7,7 +7,7 @@ import type { Edits, Shape, Spec, ProdutoLigado } from './cad-state'
 import { coresDasFontes } from './cad-fontes'
 import { ehMovel } from './cad-moveis'
 import { tapeMeters } from './cad-tape'
-import { roomAt, midOfPath } from './cad-rooms'
+import { roomAt, roomOfPath } from './cad-rooms'
 import { pontoEm, comprimento, TRILHO_NOME } from './cad-trilho'
 
 export const MONTAGENS = ['', 'Embutir', 'Sobrepor', 'Pendente', 'Arandela', 'Trilho']
@@ -70,6 +70,8 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
     parte.qty++; parte.meters += meters
   }
   const cores = coresDasFontes(ed.shapes)
+  /** Ambiente de uma peça linear: folga de meia largura + 8 cm da parede. */
+  const salaDe = (s: Shape) => roomOfPath(ed.shapes, s.pts, (s.w ?? 0) / 2 + 0.08 / unitToMeters)
   for (const c of ed.cp) {
     const o = model.objs[c.src]
     if (!o || o.kind !== 'LIB') continue
@@ -92,20 +94,20 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
   }
   for (const s of ed.shapes) {
     if (s.kind === 'perfil' || s.kind === 'fita') {
-      const sp = s.spec
+      const sp = s.spec, sala = salaDe(s)
       add({
         kind: s.kind, name: sp?.name || nomePadrao(s.kind),
         mounting: sp?.mounting ?? '', power: s.wm ? `${String(s.wm).replace('.', ',')} W/m` : '', light: sp?.light ?? '',
         color: s.stroke, tapeColor: s.kind === 'perfil' ? s.tapeColor : undefined,
         tapeModel: s.kind === 'perfil' ? sp?.tapeModel?.trim() || undefined : undefined, produto: sp?.produto, acabamento: sp?.acabamento,
-      }, 's' + s.id, midOfPath(s.pts), sp?.rooms, tapeMeters(s, unitToMeters))
+      }, 's' + s.id, sala.ponto, sp?.rooms || sala.nome, tapeMeters(s, unitToMeters))
       for (const it of s.itens ?? []) { // spots encaixados no perfil
         const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
         add({ kind: 'peca', block: it.t, name: pp?.name || 'Spot de perfil', mounting: pp?.mounting || 'Perfil', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto, acabamento: pp?.acabamento }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
       }
     } else if (s.kind === 'trilho') {
-      const sp = s.spec
-      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto, acabamento: sp?.acabamento }, 's' + s.id, midOfPath(s.pts), sp?.rooms, comprimento(s.pts) * unitToMeters)
+      const sp = s.spec, sala = salaDe(s)
+      add({ kind: 'trilho', name: sp?.name || 'Trilho eletrificado', mounting: sp?.mounting ?? '', power: '', light: '', color: s.stroke, produto: sp?.produto, acabamento: sp?.acabamento }, 's' + s.id, sala.ponto, sp?.rooms || sala.nome, comprimento(s.pts) * unitToMeters)
       for (const it of s.itens ?? []) {
         const pp = s.specs?.[it.t], q = pontoEm(s.pts, it.f)
         add({ kind: 'peca', block: it.t, name: pp?.name || TRILHO_NOME[it.t], mounting: pp?.mounting || 'Trilho', power: pp?.power ?? '', light: pp?.light ?? '', color: '', produto: pp?.produto, acabamento: pp?.acabamento }, 's' + s.id, [q.x, q.y], pp?.rooms ?? sp?.rooms)
@@ -114,8 +116,9 @@ export function collectItems(model: CadModel, ed: Edits, unitToMeters: number, o
       const sp = s.spec
       // fonte guardada fora dos ambientes conta no ambiente da fita que ela alimenta
       const fita = ed.shapes.find(x => x.id === s.link)
-      const onde: [number, number] = fita && !roomAt(ed.shapes, s.pts[0], s.pts[1]) ? midOfPath(fita.pts) : [s.pts[0], s.pts[1]]
-      add({ kind: 'fonte', name: sp?.name || 'Driver', mounting: s.dentro !== undefined ? 'Dentro da luminária' : sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: cores.get(s.id)!, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms)
+      const daFita = fita && !roomAt(ed.shapes, s.pts[0], s.pts[1]) ? salaDe(fita) : null
+      const onde: [number, number] = daFita ? daFita.ponto : [s.pts[0], s.pts[1]]
+      add({ kind: 'fonte', name: sp?.name || 'Driver', mounting: s.dentro !== undefined ? 'Dentro da luminária' : sp?.mounting ?? '', power: `${s.watts ?? 0}W ${s.volt ?? 12}V`, light: '', color: cores.get(s.id)!, produto: sp?.produto }, 's' + s.id, onde, sp?.rooms || daFita?.nome)
     }
   }
   rooms.forEach((set, key) => { map.get(key)!.rooms = Array.from(set).sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true })).join(', ') })

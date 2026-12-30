@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { polyArea, labelPoint, roomAt, midOfPath } from './cad-rooms'
+import { pointInPoly, roomOfPath, polyArea, labelPoint, roomAt, midOfPath } from './cad-rooms'
 import { collectItems, legendCells, LEGEND_HEADERS } from './cad-legend'
 import { EMPTY_EDITS, type Edits, type Shape } from './cad-state'
 import { buildCadModel, appendLibBlock, type LibBlock } from './cad'
@@ -26,5 +26,17 @@ describe('ambientes', () => {
     expect(items.map(i => i.rooms)).toEqual(['Lavabo, Sala', 'Sanca'])
     expect(LEGEND_HEADERS).toContain('Ambientes')
     expect(legendCells(items[0]).at(-1)).toBe('Lavabo, Sala')
+  })
+})
+
+describe('ambiente de um perfil na parede', () => {
+  const sala = { id: 1, kind: 'ambiente', pts: [0, 0, 3, 0, 3, 2, 0, 2], text: 'Lavabo', stroke: '', fill: null, room: true } as any
+  it('conta mesmo com o eixo um pouco pra fora', () => {
+    const r = roomOfPath([sala], [0, 2.02, 3, 2.02], 0.1)
+    expect(r.nome).toBe('Lavabo')
+    expect(pointInPoly(sala.pts, r.ponto[0], r.ponto[1])).toBe(true)
+  })
+  it('longe da sala continua sem ambiente', () => {
+    expect(roomOfPath([sala], [0, 3, 3, 3], 0.1).nome).toBe('')
   })
 })

@@ -6,7 +6,7 @@ import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normal
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
 import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug, ShieldCheck } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { isRoom, polyArea, roomLabel, roomAt, pointInPoly } from '@/lib/project-reading/cad-rooms'
+import { isRoom, polyArea, roomLabel, roomAt, roomOfPath, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
 import { centerline, distribuirLuz, type Seg } from '@/lib/project-reading/cad-commands'
 import { alinhar, comMedidas, retasDaCota, type Guia } from '@/lib/project-reading/cad-align'
@@ -22,6 +22,7 @@ import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
 import { comQuinas, eixoComQuinas } from '@/lib/project-reading/cad-quina'
+import { CadSemAmbiente, type Orfao } from './CadSemAmbiente'
 import { CadBusca } from './CadBusca'
 import { CadPedidos } from './CadPedidos'
 import { CadEstanteModal } from './CadEstanteModal'
@@ -367,6 +368,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
   const [porSala, setPorSala] = useState(false) // itens do projeto abertos por ambiente
   const [busca, setBusca] = useState('') // procura em todos os projetos
+  const [conferencia, setConferencia] = useState<{ responder: (gerar: boolean) => void } | null>(null) // itens sem ambiente antes de gerar
   const [curvaSel, setCurvaSel] = useState<{ pts: number[]; s: number } | null>(null) // cota de curva: a linha acesa e o 1º ponto
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const [libModal, setLibModal] = useState(false)
@@ -774,6 +776,32 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const b = unionBox(edRef.current, keys); if (!b) return
     const folga = 1.2 / (modelRef.current?.unitToMeters ?? 1)
     fitBox(b[0] - folga, b[1] - folga, b[2] + folga, b[3] + folga)
+  }
+  /** O que a legenda não consegue colocar em ambiente nenhum. */
+  function orfaos(): Orfao[] {
+    const m = modelRef.current, e0 = edRef.current
+    if (!m || !e0.shapes.some(isRoom)) return []
+    const out = new Map<string, Orfao>()
+    for (const i of collectItems(m, e0, m.unitToMeters)) {
+      const fora = i.porAmbiente['']
+      if (!fora) continue
+      const linear = i.kind === 'perfil' || i.kind === 'fita' || i.kind === 'trilho'
+      for (const k of fora.keys ?? []) if (!out.has(k)) out.set(k, { key: k, nome: describe(i), podeMover: !(k[0] === 'c' && estanteDe(k) !== null),
+        medida: linear ? `${fora.meters.toFixed(2).replace('.', ',')} m` : '' })
+    }
+    return Array.from(out.values())
+  }
+  /** Antes de gerar: se algo ficou sem ambiente, abre o aviso e espera a resposta. */
+  function conferirSemAmbiente(): Promise<boolean> {
+    if (!orfaos().length) return Promise.resolve(true)
+    setProjetoBusy(null)
+    return new Promise(res => setConferencia({ responder: v => { setConferencia(null); res(v) } }))
+  }
+  function porNoAmbiente(key: string, sala: string) {
+    const e0 = edRef.current, id = Number(key.slice(1)), m = modelRef.current
+    const vazio = { name: '', mounting: '', power: '', light: '', color: '' }
+    if (key[0] === 's') commit({ ...e0, shapes: e0.shapes.map(s => (s.id === id ? { ...s, spec: { ...(s.spec ?? vazio), rooms: sala } } : s)) })
+    else commit({ ...e0, cp: e0.cp.map(c => (c.id === id ? { ...c, spec: { ...(c.spec ?? guessSpec(m?.objs[c.src]?.name ?? '')), rooms: sala } } : c)) })
   }
   /** Tira de um ambiente o que a legenda conta nele. Null = não se tira pela lista (luz de estante). */
   function tirarDoAmbiente(i: Item, sala: string, keys: string[]) {
@@ -1657,6 +1685,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (!b) throw new Error('cancelado')
     return b
   }
+  const conferirRef = useRef(conferirSemAmbiente); conferirRef.current = conferirSemAmbiente
   async function gerarProjeto(tipo: 'pdf' | 'apresentacao', pasta: string, lista: { id: string; nome: string; soma: boolean }[], resumo: boolean) {
     let erro: string | null = null
     try {
@@ -1669,6 +1698,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         for (let i = 0; i < lista.length; i++) {
           passo(i)
           const m = await abrirPraGerar(lista[i]), r = computeRegions(m)[0]
+          await espera(100)
+          if (!(await conferirRef.current())) throw new Error('cancelado')
           if (r) setPlot(p => (p.area ? p : { ...p, area: [r.x0, r.y0, r.x1, r.y1] }))
           await espera(100)
           marcarFolha.current = null; setPlotPag(1); setPlotUi(true); conferir(i)
@@ -1685,6 +1716,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const d = lista[i]
           inteiroRef.current = d.nome
           await abrirPraGerar(d)
+          await espera(100)
+          if (!(await conferirRef.current())) throw new Error('cancelado')
           if (!i) { cliente = plotRef.current.proprietario; endereco = plotRef.current.endereco }
           const salvo = await atuais.current.carregarApresentacao(d.id, { titulo: pasta, cliente, endereco })
           setApres({ ...salvo, titulo: pasta, cliente: salvo.cliente || cliente, endereco: salvo.endereco || endereco })
@@ -5031,7 +5064,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // em qual ambiente está cada item (pra listar o conteúdo de cada um)
   const roomOfKey = new Map<string, string>()
   if (model && rooms.length) for (const it of items) for (const k of it.keys) {
-    const b = bboxOf(ed, k); if (b) roomOfKey.set(k, roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+    const linha = k[0] === 's' ? ed.shapes.find(s => 's' + s.id === k && (s.kind === 'perfil' || s.kind === 'fita' || s.kind === 'trilho')) : undefined
+    const b = bboxOf(ed, k); if (b) roomOfKey.set(k, linha ? roomOfPath(ed.shapes, linha.pts, (linha.w ?? 0) / 2 + 0.08 / model.unitToMeters).nome : roomAt(ed.shapes, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
   }
   const selShapes = ed.shapes.filter(s => sel.includes('s' + s.id))
   const selLuminaria = ed.cp.find(c => sel.includes('c' + c.id) && model?.objs[c.src]?.kind === 'LIB' && !ehMovel(model.objs[c.src].name))
@@ -5087,8 +5121,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {menuGerar && (
                 <div className="absolute left-0 top-full mt-1 z-50 w-72 bg-white border border-surface-border rounded-xl shadow-xl py-1" onMouseLeave={() => setMenuGerar(false)}>
                   {([
-                    [<FileDown key="p" className="w-4 h-4" />, 'PDF da planta', 'Plotagem com legenda e carimbo', () => { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) }],
-                    [<Shapes key="a" className="w-4 h-4" />, 'Apresentação', 'Pro cliente: uma página por ambiente, com fotos', () => { void abrirApresentacao() }],
+                    [<FileDown key="p" className="w-4 h-4" />, 'PDF da planta', 'Plotagem com legenda e carimbo', () => { void conferirSemAmbiente().then(ok => { if (ok) { marcarFolha.current = null; setPlotPag(1); setTool('select'); setPlotUi(true) } }) }],
+                    [<Shapes key="a" className="w-4 h-4" />, 'Apresentação', 'Pro cliente: uma página por ambiente, com fotos', () => { void conferirSemAmbiente().then(ok => { if (ok) void abrirApresentacao() }) }],
                     [<PanelTop key="v" className="w-4 h-4" />, 'Vista', 'Selecione os móveis e monte a vista de uma parede', abrirVista],
                   ] as const).map(([icone, nome, sobre, acao]) => (
                     <button key={nome} onClick={() => { setMenuGerar(false); acao() }} className="w-full flex items-start gap-2.5 px-3 py-2 text-left hover:bg-surface-secondary">
@@ -5136,6 +5170,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       })()}
       {historico && drawing?.id && <CadHistorico drawingId={drawing.id} onVoltar={voltarVersao} onClose={() => setHistorico(false)} />}
 
+      {conferencia && <CadSemAmbiente itens={orfaos()} salas={Array.from(new Set(ed.shapes.filter(isRoom).map(r => r.text ?? '').filter(Boolean)))}
+        onVer={k => verItens([k])} onPor={porNoAmbiente} onGerar={() => conferencia.responder(true)} onFechar={() => conferencia.responder(false)} />}
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
           <CadPedidos pedidos={pedidos} onFeito={refreshDrawings} onError={setError} />
