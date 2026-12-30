@@ -416,7 +416,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [fitaCor, setFitaCor] = useState(CORES_FITA[0])
   const [wmPadrao, setWmPadrao] = useState('10')
   const [voltPadrao, setVoltPadrao] = useState(12)
-  const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; watts: number; corManual?: boolean; nomeAntes: string }>(null)
+  const [fonteModal, setFonteModal] = useState<null | { id: number; wm: string; volt: number; spec: Spec; tapeColor: string; len: string; lenAntes: string /* como abriu: só muda o desenho se for redigitado */; watts: number; corManual?: boolean; nomeAntes: string }>(null)
   const ultimoPerfil = useRef<Partial<Spec>>({ fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
   const [perfilModo, setPerfilModo] = useState<'linha' | 'retangulo'>('linha')
   const [verCotas, setVerCotas] = useState(true)
@@ -800,6 +800,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // ── Perfil, fita e fonte ─────────────────────────────────────────────────
   const num = (v: string, d = 0) => { const n = parseFloat(v.replace(',', '.')); return isNaN(n) ? d : n }
   function openFonte(id: number, from: Edits = edRef.current) {
+    from = { ...from, shapes: comQuinas(from.shapes) } // a metragem mostrada já vem com as quinas
     const s0 = from.shapes.find(x => x.id === id)
     if (!s0) return
     id = cabecaDe(s0)
@@ -815,7 +816,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       spec.color = perfil ? corDoPerfil(from.shapes, id, spec.name) : s.stroke
     }
     setFonteModal({ id, wm, volt, spec, tapeColor: s.tapeColor ?? fitaCor, nomeAntes: s.spec ? spec.name : '',
-      len: total.toFixed(2).replace('.', ','), watts: fontes[0]?.watts && fontes[0].watts !== sug ? fontes[0].watts : 0 })
+      len: total.toFixed(2).replace('.', ','), lenAntes: total.toFixed(2).replace('.', ','), watts: fontes[0]?.watts && fontes[0].watts !== sug ? fontes[0].watts : 0 })
   }
   /** O mesmo modelo repete a cor; modelo novo ganha uma que ainda não está no desenho. */
   function corDoPerfil(shapes: Shape[], id: number, nome: string) {
@@ -929,7 +930,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const grupo = grupoDe(e0.shapes, tape), unidos = grupo.length > 1
     const ids = new Set(grupo.map(x => x.id))
     let medida = tape
-    if (!unidos && len > 0 && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 && !tape.vertical ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
+    if (!unidos && len > 0 && m.len !== m.lenAntes && Math.abs(len - tapeMeters(tape, u2m)) > 0.005) medida = tape.pts.length === 4 && !tape.vertical ? { ...setLength(tape, len / u2m), metros: undefined } : { ...tape, metros: len }
     let shapes = e0.shapes.map(x => (x.id === m.id || ids.has(x.id) ? { ...(x.id === m.id ? medida : x), wm: wm > 0 ? wm : x.wm, volt: m.volt, spec, stroke: spec.color || x.stroke, tapeColor: x.kind === 'perfil' ? m.tapeColor : x.tapeColor, w: x.kind === 'perfil' && !x.vertical && larg ? larg : x.w } : x))
     let next = e0.next
     if (m.volt === 220) shapes = shapes.filter(x => !(x.kind === 'fonte' && x.link === m.id)) // 220 V liga direto: não leva fonte
