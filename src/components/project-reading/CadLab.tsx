@@ -3487,7 +3487,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           ctx.fillStyle = bg; ctx.fillRect(x0, y0, x1 - x0, y1 - y0)
           ctx.strokeStyle = on ? SEL : cor; ctx.lineWidth = on ? 2.5 : 1.5; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0)
           const px = (x1 - x0) * 0.24
-          if (px >= minLegivel) { ctx.fillStyle = cor; ctx.font = `bold ${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+          if (px >= minLegivel) { // nome e, miúdo embaixo, a referência (potência e tensão)
+            const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2
+            ctx.fillStyle = cor; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `bold ${px}px sans-serif`; ctx.fillText('Driver', xm, ym - px * 0.36)
+            ctx.font = `${px * 0.66}px sans-serif`; ctx.fillText(`${s.watts ?? 0}W ${s.volt ?? 12}V`, xm, ym + px * 0.55, (x1 - x0) * 0.9); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
+          }
           continue
         }
         const q = fontePoly(s)
@@ -3501,7 +3505,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.strokeStyle = naFolha(cor); ctx.lineWidth = 1; ctx.strokeRect(x0 + i, y0 + i, lw - 2 * i, lh - 2 * i)
         if (on) { ctx.strokeStyle = SEL; ctx.lineWidth = 2; ctx.strokeRect(x0 - 2, y0 - 2, lw + 4, lh + 4) }
         const px = lw * 0.2
-        if (px >= minLegivel) { ctx.fillStyle = naFolha(cor); ctx.font = `${px}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Driver', (x0 + x1) / 2, (y0 + y1) / 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic' }
+        if (px >= minLegivel) {
+          const xm = (x0 + x1) / 2, ym = (y0 + y1) / 2
+          ctx.fillStyle = naFolha(cor); ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `${px}px sans-serif`; ctx.fillText('Driver', xm, ym - px * 0.36)
+          ctx.font = `${px * 0.68}px sans-serif`; ctx.fillText(`${s.watts ?? 0}W ${s.volt ?? 12}V`, xm, ym + px * 0.6, lw - 2 * i - 2); ctx.textAlign = 'start'; ctx.textBaseline = 'alphabetic'
+        }
         continue
       }
       if (s.kind === 'text' || s.kind === 'arrow') {
