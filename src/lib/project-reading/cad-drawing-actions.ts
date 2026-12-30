@@ -23,11 +23,13 @@ export interface CadDrawingRow { id: string; name: string; file_name: string; si
 
 const meuOuComigo = (userId: string) => `owner.eq.${userId},shared_with.cs.{${userId}}`
 
-// admin vê (sem alterar) os desenhos e pastas de toda a equipe
+// admin vê e edita os desenhos de toda a equipe (renomear, mover e apagar continuam só da dona)
 async function ehAdmin(userId: string): Promise<boolean> {
   const { data } = await createAdminClient().from('users').select('role').eq('id', userId).single()
   return data?.role === 'admin'
 }
+/** Filtro de "posso editar": os meus, os compartilhados comigo e, pra admin, todos. */
+const possoEditar = async (userId: string) => ((await ehAdmin(userId)) ? 'id.not.is.null' : meuOuComigo(userId))
 
 export interface CadEquipePessoa { id: string; nome: string; rows: CadDrawingRow[]; folders: CadFolderRow[] }
 
@@ -92,17 +94,18 @@ export async function finalizeCadDrawing(input: { path: string; fileName: string
   return error ? { error: error.message } : { id: data.id }
 }
 
-export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; updatedAt?: string; somenteVer?: boolean; error?: string }> {
+export async function openCadDrawing(id: string): Promise<{ name?: string; fileName?: string; url?: string; state?: SavedState | null; updatedAt?: string; somenteVer?: boolean; donoNome?: string /* só quando o desenho é de outra pessoa */; error?: string }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
   const { data, error } = await admin.from('cad_drawings').select('*').eq('id', id).single()
   if (error || !data) return { error: 'Desenho não encontrado' }
-  const posso = data.owner === userId || (data.shared_with ?? []).includes(userId)
-  if (!posso && !(await ehAdmin(userId))) return { error: 'Desenho não encontrado' }
+  const posso = data.owner === userId || (data.shared_with ?? []).includes(userId) || (await ehAdmin(userId))
+  if (!posso) return { error: 'Desenho não encontrado' }
+  const dono = data.owner === userId ? null : (await admin.from('users').select('name, email').eq('id', data.owner).single()).data
   const signed = await admin.storage.from(BUCKET).createSignedUrl(data.storage_path, 600)
   if (signed.error || !signed.data) return { error: signed.error?.message ?? 'Arquivo não encontrado' }
-  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state, updatedAt: data.updated_at, somenteVer: !posso }
+  return { name: data.name, fileName: data.file_name, url: signed.data.signedUrl, state: data.state, updatedAt: data.updated_at, donoNome: data.owner === userId ? undefined : dono?.name ?? dono?.email ?? 'outra pessoa' }
 }
 
 type Admin = ReturnType<typeof createAdminClient>
@@ -139,11 +142,11 @@ export async function saveCadDrawingState(id: string, state: SavedState, esperad
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const atual = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).or(meuOuComigo(userId)).single()
+  const atual = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).or(await possoEditar(userId)).single()
   if (atual.error || !atual.data) return { error: 'Desenho não encontrado' }
   const conflito = (d: { state: SavedState | null; updated_at: string }) => ({ conflito: { state: d.state!, updatedAt: d.updated_at } })
   if (esperado && atual.data.state && atual.data.updated_at !== esperado) return conflito(atual.data)
-  let q = admin.from('cad_drawings').update({ state, updated_at: new Date().toISOString() }).eq('id', id).or(meuOuComigo(userId))
+  let q = admin.from('cad_drawings').update({ state, updated_at: new Date().toISOString() }).eq('id', id).or(await possoEditar(userId))
   if (esperado) q = q.eq('updated_at', atual.data.updated_at)
   const { data, error } = await q.select('updated_at')
   if (error) return { error: error.message }
@@ -160,7 +163,7 @@ export async function getCadState(id: string, desde?: string): Promise<{ state?:
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const m = await admin.from('cad_drawings').select('updated_at').eq('id', id).or(meuOuComigo(userId)).single()
+  const m = await admin.from('cad_drawings').select('updated_at').eq('id', id).or(await possoEditar(userId)).single()
   if (!m.data) return { error: 'Desenho não encontrado' }
   if (m.data.updated_at === desde) return {}
   const d = await admin.from('cad_drawings').select('state, updated_at').eq('id', id).single()
@@ -173,7 +176,7 @@ export async function listCadVersions(id: string): Promise<{ rows?: CadVersao[];
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const d = await admin.from('cad_drawings').select('id').eq('id', id).or(meuOuComigo(userId)).single()
+  const d = await admin.from('cad_drawings').select('id').eq('id', id).or(await possoEditar(userId)).single()
   if (!d.data) return { error: 'Só quem pode editar o desenho vê o histórico' }
   const { data, error } = await admin.from('cad_drawing_versions').select('id, user_id, summary, updated_at, created_at').eq('drawing_id', id).order('created_at', { ascending: false }).limit(GUARDAR)
   if (error) return { error: /cad_drawing_versions/.test(error.message) ? 'O histórico ainda não foi ativado no banco de dados.' : error.message }
@@ -188,7 +191,7 @@ export async function restoreCadVersion(id: string, versao: string): Promise<{ e
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const atual = await admin.from('cad_drawings').select('state').eq('id', id).or(meuOuComigo(userId)).single()
+  const atual = await admin.from('cad_drawings').select('state').eq('id', id).or(await possoEditar(userId)).single()
   if (!atual.data) return { error: 'Desenho não encontrado' }
   const v = await admin.from('cad_drawing_versions').select('state, updated_at').eq('id', versao).eq('drawing_id', id).single()
   if (!v.data) return { error: 'Versão não encontrada' }
@@ -205,8 +208,7 @@ export async function duplicateCadDrawing(id: string, name: string): Promise<{ i
   if (!userId) return { error: 'Não autenticado' }
   if (!name.trim()) return { error: 'Nome vazio' }
   const admin = createAdminClient()
-  const busca = admin.from('cad_drawings').select('file_name, storage_path, size_bytes, state').eq('id', id)
-  const { data } = await ((await ehAdmin(userId)) ? busca : busca.or(meuOuComigo(userId))).single()
+  const { data } = await admin.from('cad_drawings').select('file_name, storage_path, size_bytes, state').eq('id', id).or(await possoEditar(userId)).single()
   if (!data) return { error: 'Desenho não encontrado' }
   const path = `${userId}/${Date.now()}_${data.file_name.replace(/[^\w.\-]/g, '_')}`
   const copia = await admin.storage.from(BUCKET).copy(data.storage_path, path)
@@ -336,7 +338,7 @@ export async function saveCadThumb(id: string, dataUrl: string): Promise<{ error
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   if (!/^data:image\/jpeg;base64,/.test(dataUrl) || dataUrl.length > 120_000) return { error: 'Miniatura inválida' }
-  const { error } = await createAdminClient().from('cad_drawings').update({ thumb: dataUrl }).eq('id', id).or(meuOuComigo(userId))
+  const { error } = await createAdminClient().from('cad_drawings').update({ thumb: dataUrl }).eq('id', id).or(await possoEditar(userId))
   return error ? { error: error.message } : {}
 }
 
@@ -358,8 +360,7 @@ export async function getCadApresentacao(id: string): Promise<{ config?: ApresCo
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
   const admin = createAdminClient()
-  const busca = admin.from('cad_drawings').select('apresentacao').eq('id', id)
-  const { data, error } = await ((await ehAdmin(userId)) ? busca : busca.or(meuOuComigo(userId))).single()
+  const { data, error } = await admin.from('cad_drawings').select('apresentacao').eq('id', id).or(await possoEditar(userId)).single()
   if (error || !data) return { error: error?.message ?? 'Desenho não encontrado' }
   const config = (data.apresentacao ?? null) as ApresConfig | null
   if (!config) return { config: null, urls: {} }
@@ -375,7 +376,7 @@ export async function getCadApresentacao(id: string): Promise<{ config?: ApresCo
 export async function saveCadApresentacao(id: string, config: ApresConfig): Promise<{ error?: string }> {
   const userId = await requireUserId()
   if (!userId) return { error: 'Não autenticado' }
-  const { data, error } = await createAdminClient().from('cad_drawings').update({ apresentacao: config }).eq('id', id).or(meuOuComigo(userId)).select('id')
+  const { data, error } = await createAdminClient().from('cad_drawings').update({ apresentacao: config }).eq('id', id).or(await possoEditar(userId)).select('id')
   if (error) return { error: error.message }
   return data?.length ? {} : { error: 'Desenho não encontrado' }
 }
@@ -386,7 +387,7 @@ export async function uploadCadApresImagem(id: string, dataUrl: string): Promise
   const m = /^data:image\/jpeg;base64,(.+)$/.exec(dataUrl)
   if (!m) return { error: 'Imagem inválida' }
   const admin = createAdminClient()
-  const { data } = await admin.from('cad_drawings').select('id').eq('id', id).or(meuOuComigo(userId)).single()
+  const { data } = await admin.from('cad_drawings').select('id').eq('id', id).or(await possoEditar(userId)).single()
   if (!data) return { error: 'Desenho não encontrado' }
   const path = `${userId}/apres/${id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`
   const { error } = await admin.storage.from(BUCKET).upload(path, Buffer.from(m[1], 'base64'), { contentType: 'image/jpeg' })

@@ -550,7 +550,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setAviso('Desenho voltou pra versão escolhida. O que estava antes continua no histórico.')
     return null
   }
-  const alheio = (() => { const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined; return r && !r.mine ? r : null })()
+  const [donoAberto, setDonoAberto] = useState<{ id: string; nome: string } | null>(null) // desenho de outra pessoa
+  const alheio = (() => {
+    const r = drawing?.id ? drawings?.find(d => d.id === drawing.id) : undefined
+    if (r && !r.mine) return r
+    return donoAberto && donoAberto.id === drawing?.id ? { ownerName: donoAberto.nome } : null
+  })()
   const [saveStatus, setSaveStatus] = useState<{ kind: 'salvo' | 'salvando' | 'pendente' | 'erro'; msg?: string } | null>(null)
   const libDefs = useRef(new Map<string, LibBlock>())
   const lastSaved = useRef('')
@@ -2542,6 +2547,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const state = await comBlocosAtuais(r.state)
       if (seq !== loadSeq.current) return
       somenteVer.current = !!r.somenteVer; setVendo(!!r.somenteVer)
+      setDonoAberto(r.donoNome ? { id, nome: r.donoNome } : null)
       await loadDrawing(buf, state)
       salvoEm.current = r.updatedAt
       setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' })
@@ -5019,7 +5025,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           )}
           {vendo && drawing.id && <><span className="text-xs text-amber-700 bg-amber-50 rounded-full px-2 py-0.5">de outra pessoa · só visualização, nada é salvo</span>
             <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} className="text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1">Copiar pra mim e editar</button></>}
-          {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">compartilhado por {alheio.ownerName}</span>}
+          {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">de {alheio.ownerName}</span>}
           {model && (
             <div className="relative">
               <button onClick={() => setMenuGerar(v => !v)} className="flex items-center gap-1.5 text-xs font-semibold bg-brand-600 text-white rounded-lg px-3 py-1.5"><FileDown className="w-3.5 h-3.5" /> Gerar<ChevronDown className="w-3 h-3" /></button>

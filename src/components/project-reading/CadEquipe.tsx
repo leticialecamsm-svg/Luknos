@@ -1,6 +1,6 @@
 'use client'
 
-// Aba "Equipe" (só admin): desenhos e pastas de cada pessoa, pra ver. Não move, renomeia nem apaga nada.
+// Aba "Equipe" (só admin): desenhos e pastas de cada pessoa, pra abrir e editar. Não move, renomeia nem apaga nada.
 import { useState } from 'react'
 import { ChevronRight, Copy, FileImage, Folder, User } from 'lucide-react'
 import type { CadEquipePessoa } from '@/lib/project-reading/cad-drawing-actions'
