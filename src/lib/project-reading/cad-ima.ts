@@ -72,3 +72,38 @@ export function alinharPonta(fixo: [number, number], ponta: [number, number], cu
   }
   return melhor === tp ? ponta : em(melhor)
 }
+
+/**
+ * Ponta sendo esticada (ou o 2º ponto de um perfil): segue o cursor livremente na direção do
+ * perfil e só gruda, de leve, onde cruza uma linha ou alinha com a ponta de outro perfil.
+ * A ponta vai até a linha (sem recuar meia largura) e pode passar de qualquer encontro.
+ */
+export function esticarPonta(fixo: [number, number], cursor: [number, number], perfis: number[][], linhas: Traco[], tol: number): [number, number] {
+  for (const p of perfis) for (let i = 0; i < p.length; i += 2) if (Math.hypot(p[i] - cursor[0], p[i + 1] - cursor[1]) <= tol * 0.7) return [p[i], p[i + 1]]
+  const L = Math.hypot(cursor[0] - fixo[0], cursor[1] - fixo[1])
+  if (!(L > 0)) return cursor
+  let ux = (cursor[0] - fixo[0]) / L, uy = (cursor[1] - fixo[1]) / L
+  if (Math.abs(uy) < 0.03) { ux = Math.sign(ux); uy = 0 } else if (Math.abs(ux) < 0.03) { ux = 0; uy = Math.sign(uy) }
+  const em = (t: number): [number, number] => [fixo[0] + ux * t, fixo[1] + uy * t]
+  const ao = (x: number, y: number) => (x - fixo[0]) * ux + (y - fixo[1]) * uy
+  const fora = (x: number, y: number) => Math.abs((x - fixo[0]) * uy - (y - fixo[1]) * ux)
+  const tc = ao(cursor[0], cursor[1])
+  // cursor em cima de um perfil paralelo ao lado (não na mesma reta): pega a medida dele
+  for (const p of perfis) {
+    if (p.length !== 4 || fora(p[0], p[1]) <= tol) continue
+    const d = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1
+    if (Math.abs(((p[2] - p[0]) * uy - (p[3] - p[1]) * ux) / d) > 0.02) continue
+    const q = projetar(cursor[0], cursor[1], p as Traco), t = Math.max(ao(p[0], p[1]), ao(p[2], p[3]))
+    if (Math.hypot(q.px - cursor[0], q.py - cursor[1]) <= tol && t > 0) return em(t)
+  }
+  let melhor = tc, d = tol * 0.7
+  const tenta = (t: number) => { if (t > tol && Math.abs(t - tc) < d) { d = Math.abs(t - tc); melhor = t } }
+  for (const [ax, ay, bx, by] of linhas) {
+    const dx = bx - ax, dy = by - ay, den = ux * dy - uy * dx, c = Math.hypot(dx, dy)
+    if (!c || Math.abs(den / c) < 0.05) continue // paralela
+    const s = ((ax - fixo[0]) * uy - (ay - fixo[1]) * ux) / den
+    if (s >= -tol / c && s <= 1 + tol / c) tenta(((ax - fixo[0]) * dy - (ay - fixo[1]) * dx) / den)
+  }
+  for (const p of perfis) for (let i = 0; i < p.length; i += 2) tenta(ao(p[i], p[i + 1]))
+  return em(melhor)
+}

@@ -29,7 +29,7 @@ import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
-import { imaDoPerfil, alinharPonta, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
+import { imaDoPerfil, esticarPonta, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR, ehVigo, xfNaPlanta } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
@@ -2290,10 +2290,26 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return imaDoPerfil(x, y, perfis, paredes, meia, tol, lado)
   }
-  /** A ponta de um perfil ou fita pega a medida dos outros (ver alinharPonta). */
-  function medidaDosOutros(fixo: [number, number], ponta: [number, number], cursorW: [number, number], fora?: number): [number, number] {
-    const outros = edRef.current.shapes.filter(s => (s.kind === 'perfil' || s.kind === 'fita') && !s.vertical && s.id !== fora).map(s => s.pts)
-    return alinharPonta(fixo, ponta, cursorW, outros, 12 / view.current.scale)
+  /** Esticar um perfil ou fita: livre, com um ímã leve nas linhas e nas pontas (ver esticarPonta). */
+  function medidaDosOutros(fixo: [number, number], cursorW: [number, number], fora?: number): [number, number] {
+    const m = modelRef.current, e0 = edRef.current, tol = 9 / view.current.scale
+    if (!m) return cursorW
+    const outros = e0.shapes.filter(s => (s.kind === 'perfil' || s.kind === 'fita') && !s.vertical && s.id !== fora).map(s => s.pts)
+    const linhas: TracoIma[] = [], apagados = new Set(e0.cut), [x, y] = cursorW
+    const junta = (ax: number, ay: number, bx: number, by: number) => {
+      if (Math.max(ax, bx) < x - tol * 3 || Math.min(ax, bx) > x + tol * 3 || Math.max(ay, by) < y - tol * 3 || Math.min(ay, by) > y + tol * 3) return
+      linhas.push([ax, ay, bx, by])
+    }
+    for (let i = 0; i < m.segs.length / 4; i++) {
+      const o = m.segObj[i], v = e0.ov[o]
+      if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
+      if (v) { const t = tracoNoLugar(m, i, v); junta(t[0], t[1], t[2], t[3]) } else junta(m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3])
+    }
+    for (const s of e0.shapes) if ((s.kind === 'line' && !s.soCota && !s.dash) || s.kind === 'rect' || s.kind === 'ambiente') {
+      const q = s.kind === 'rect' || s.kind === 'ambiente' ? [...s.pts, s.pts[0], s.pts[1]] : s.pts
+      for (let i = 0; i + 3 < q.length; i += 2) junta(q[i], q[i + 1], q[i + 2], q[i + 3])
+    }
+    return esticarPonta(fixo, cursorW, outros, linhas, tol)
   }
   function findSnap(wx: number, wy: number, exclude?: Set<string>): Snap | null {
     if (!snapIndex || !model) return null
@@ -3387,13 +3403,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           }
         }
         // emenda: a fita segue até o próximo trecho unido
-        if (s.uniao !== undefined) {
+        if (s.uniao !== undefined && !printing) {
           const g = grupoDe(ed.shapes, s), i = g.findIndex(x => x.id === s.id)
-          if (i >= 0 && i < g.length - 1) {
+          if (i >= 0 && i < g.length - 1 && g.some(x => selSet.has('s' + x.id))) {
             const [ax, ay, bx, by] = emenda(s, g[i + 1])
             const [a1, b1] = toScreen(ax, ay, w, h), [a2, b2] = toScreen(bx, by, w, h)
-            ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.lineWidth = 2; ctx.setLineDash([3, 3]); ctx.stroke(); ctx.setLineDash([])
-            ctx.fillStyle = ctx.strokeStyle as string; ctx.beginPath(); ctx.arc(a1, b1, 3, 0, Math.PI * 2); ctx.arc(a2, b2, 3, 0, Math.PI * 2); ctx.fill()
+            ctx.beginPath(); ctx.moveTo(a1, b1); ctx.lineTo(a2, b2); ctx.save(); ctx.globalAlpha = 0.45; ctx.lineWidth = 1; ctx.setLineDash([2, 4]); ctx.stroke(); ctx.restore()
           }
         }
         continue
@@ -3845,7 +3860,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(txt, mx + 14, my - 10); ctx.fillText(txt, mx + 14, my - 10); ctx.restore()
       }
     }
-    const medido = livre && cursor && (tool === 'perfil' || tool === 'fita') && draft.length === 1 ? medidaDosOutros(draft[0] as [number, number], livre as [number, number], [cursor.x, cursor.y]) : livre
+    const medido = livre && cursor && (tool === 'perfil' || tool === 'fita') && draft.length === 1 ? medidaDosOutros(draft[0] as [number, number], [cursor.x, cursor.y]) : livre
     const cur = medido ? comMedida(medido) : null
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
     else if (guiasDoMovimento.current) desenharGuias(guiasDoMovimento.current)
@@ -4244,14 +4259,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (g?.type === 'grip' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
-      const snap = findSnap(wx, wy, new Set(['s' + g.dim]))
+      const alvo = g.base.shapes.find(x => x.id === g.dim)
+      // ponta de perfil ou fita reta: ímã próprio, que não recua nem prende
+      const ponta = !!alvo && (alvo.kind === 'perfil' || alvo.kind === 'fita') && alvo.pts.length === 4 && !alvo.vertical && g.grip! < 2
+      const snap = ponta ? null : findSnap(wx, wy, new Set(['s' + g.dim]))
       const [tx, ty] = snap ? [snap.x, snap.y] : [wx, wy]
       setHover(snap)
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
-        if (x.kind === 'perfil' && !e.altKey && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(p[0], p[1], x.id, x.w, [wx, wy]) ?? p
-        if ((x.kind === 'perfil' || x.kind === 'fita') && x.pts.length === 4 && !x.vertical && g.grip! < 2 && !e.altKey) p = medidaDosOutros([x.pts[g.grip === 0 ? 2 : 0], x.pts[g.grip === 0 ? 3 : 1]], p as [number, number], [wx, wy], x.id)
+        if (x.kind === 'perfil' && !e.altKey && !ponta && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(p[0], p[1], x.id, x.w, [wx, wy]) ?? p
+        if (ponta && !e.altKey) p = medidaDosOutros([x.pts[g.grip === 0 ? 2 : 0], x.pts[g.grip === 0 ? 3 : 1]], [wx, wy], x.id)
         if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
         // mexer no desenho volta a valer a medida desenhada
         return { ...dragGrip(x, g.grip!, p[0], p[1], 0.01 / u2m, e.altKey), metros: g.grip === 2 && x.kind === 'perfil' ? x.metros : undefined }
@@ -4439,7 +4457,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
     const mirado = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey).p
     let p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1], undefined, undefined, toWorld(cx, cy, cw, ch))) || mirado
-    if ((tool === 'perfil' || tool === 'fita') && draft.length === 1 && !e.altKey) p = medidaDosOutros(draft[0] as [number, number], p as [number, number], toWorld(cx, cy, cw, ch))
+    if ((tool === 'perfil' || tool === 'fita') && draft.length === 1 && !e.altKey) p = medidaDosOutros(draft[0] as [number, number], e.shiftKey ? mirado as [number, number] : toWorld(cx, cy, cw, ch))
     const last = draft[draft.length - 1]
     limparReferencias() // cada ponto colocado começa sem referências, como no AutoCAD
     const e0 = edRef.current

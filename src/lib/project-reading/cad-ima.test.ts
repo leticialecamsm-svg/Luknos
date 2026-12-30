@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { imaDoPerfil } from './cad-ima'
+import { imaDoPerfil, esticarPonta } from './cad-ima'
 import { nomeDaFita, nomeDoPerfil, corLivre } from './cad-perfil-nome'
 import { paralelaPoly } from './cad-seguir'
 import { gripsOf, dragGrip } from './cad-tape'
@@ -25,5 +25,18 @@ describe('perfil: ímã, nome e cantos', () => {
     const s: Shape = { id: 1, kind: 'perfil', pts: q, w: 0.02, stroke: '', fill: null }
     expect(gripsOf(s)).toHaveLength(4)
     expect(dragGrip(s, 0, -1, 0, 0.01).pts).toEqual([-1, 0, 2, 0, 2, 1, 0, 1, -1, 0])
+  })
+})
+
+describe('esticar a ponta', () => {
+  const chao: [number, number, number, number][] = [[-1, 2, 1, 2]]
+  it('vai até a linha, sem parar antes', () => {
+    expect(esticarPonta([0, 0], [0.002, 1.97], [], chao, 0.1)).toEqual([0, 2])
+  })
+  it('passa da linha quando o cursor passa', () => {
+    expect(esticarPonta([0, 0], [0, 2.3], [], chao, 0.1)).toEqual([0, 2.3])
+  })
+  it('passa por cima de um trecho na mesma reta', () => {
+    expect(esticarPonta([0, 0], [0, 1.5], [[0, 1, 0, 3]], [], 0.1)).toEqual([0, 1.5])
   })
 })
