@@ -17,14 +17,14 @@ export function emEscalaReal(nome: string, xf: [number, number, number, number, 
 export const ehVigo = (nome: string) => /^Vigo (Embutir|Sobrepor) /.test(nome)
 
 /**
- * Matriz com que o bloco é desenhado. Na folha inteira o Vigo some: fora da escala real
- * ele cresce até ter pelo menos `minPx` de altura na tela (no máximo 3×).
+ * Matriz com que o bloco é desenhado. Na folha inteira os Vigos pequenos somem: fora da escala real
+ * quem tiver menos de `minPx` de comprimento na tela cresce um pouco (no máximo 1,6×).
  */
-export function xfNaPlanta(nome: string, xf: [number, number, number, number, number, number], pxPorUnidade: number, minPx: number, real: boolean): [number, number, number, number, number, number] {
+export function xfNaPlanta(nome: string, xf: [number, number, number, number, number, number], pxPorUnidade: number, minPx: number, real: boolean, comprimento: number /* largura do bloco, m */): [number, number, number, number, number, number] {
   if (!ehVigo(nome)) return xf
   if (real) return emEscalaReal(nome, xf)
-  const alto = H * SIMBOLO * Math.hypot(xf[2], xf[3]) * pxPorUnidade
-  const k = alto > 0 ? Math.max(1, Math.min(3, minPx / alto)) : 1
+  const px = comprimento * Math.hypot(xf[0], xf[1]) * pxPorUnidade
+  const k = px > 0 ? Math.max(1, Math.min(1.6, minPx / px)) : 1
   return [xf[0] * k, xf[1] * k, xf[2] * k, xf[3] * k, xf[4], xf[5]]
 }
 

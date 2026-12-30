@@ -43,3 +43,32 @@ export function imaDoPerfil(x: number, y: number, perfis: number[][], paredes: T
   }
   return [px, py]
 }
+
+/**
+ * Esticando um perfil: a ponta pega a medida dos outros. Com o cursor em cima de um paralelo,
+ * termina onde ele termina; senão, alinha com a ponta de qualquer perfil que esteja quase na mesma posição.
+ */
+export function alinharPonta(fixo: [number, number], ponta: [number, number], cursor: [number, number], perfis: number[][], tol: number): [number, number] {
+  const L = Math.hypot(ponta[0] - fixo[0], ponta[1] - fixo[1])
+  if (!(L > 0)) return ponta
+  let ux = (ponta[0] - fixo[0]) / L, uy = (ponta[1] - fixo[1]) / L
+  // quase na horizontal ou na vertical: assume reto
+  if (Math.abs(uy) < 0.03) { ux = Math.sign(ux); uy = 0 } else if (Math.abs(ux) < 0.03) { ux = 0; uy = Math.sign(uy) }
+  const em = (t: number): [number, number] => [fixo[0] + ux * t, fixo[1] + uy * t]
+  const ao = (x: number, y: number) => (x - fixo[0]) * ux + (y - fixo[1]) * uy
+  for (const p of perfis) {
+    if (p.length !== 4) continue
+    const d = Math.hypot(p[2] - p[0], p[3] - p[1]) || 1
+    if (Math.abs(((p[2] - p[0]) * uy - (p[3] - p[1]) * ux) / d) > 0.02) continue // não é paralelo
+    const q = projetar(cursor[0], cursor[1], p as Traco)
+    const t = Math.max(ao(p[0], p[1]), ao(p[2], p[3]))
+    if (Math.hypot(q.px - cursor[0], q.py - cursor[1]) <= tol && t > 0) return em(t)
+  }
+  const tp = ao(ponta[0], ponta[1])
+  let melhor = tp, d = tol
+  for (const p of perfis) for (let i = 0; i < p.length; i += 2) {
+    const t = ao(p[i], p[i + 1])
+    if (t > tol && Math.abs(t - tp) < d) { d = Math.abs(t - tp); melhor = t }
+  }
+  return melhor === tp ? ponta : em(melhor)
+}

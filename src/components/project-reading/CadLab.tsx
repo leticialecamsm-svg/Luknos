@@ -26,7 +26,7 @@ import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
-import { imaDoPerfil, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
+import { imaDoPerfil, alinharPonta, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR, ehVigo, xfNaPlanta } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
@@ -2196,6 +2196,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     }
     return imaDoPerfil(x, y, perfis, paredes, meia, tol, lado)
   }
+  /** A ponta de um perfil ou fita pega a medida dos outros (ver alinharPonta). */
+  function medidaDosOutros(fixo: [number, number], ponta: [number, number], cursorW: [number, number], fora?: number): [number, number] {
+    const outros = edRef.current.shapes.filter(s => (s.kind === 'perfil' || s.kind === 'fita') && !s.vertical && s.id !== fora).map(s => s.pts)
+    return alinharPonta(fixo, ponta, cursorW, outros, 12 / view.current.scale)
+  }
   function findSnap(wx: number, wy: number, exclude?: Set<string>): Snap | null {
     if (!snapIndex || !model) return null
     const rWorld = 12 / view.current.scale
@@ -3085,7 +3090,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const dims = todas.filter(d => !fora.has(d.id) || selSet.has('d' + d.id))
       const luzes: Caixa[] = ed.cp.flatMap(c => {
         const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) return []
-        const [x0, y0, x1, y1] = o.bbox, xf = xfNaPlanta(o.name, c.xf, scale, 17 * ui, escalaReal)
+        const [x0, y0, x1, y1] = o.bbox, xf = xfNaPlanta(o.name, c.xf, scale, 14 * ui, escalaReal, o.bbox[2] - o.bbox[0])
         const q = [ap6(xf, x0, y0), ap6(xf, x1, y1), ap6(xf, x0, y1), ap6(xf, x1, y0)].map(p => toScreen(p[0], p[1], w, h))
         return [[Math.min(...q.map(p => p[0])), Math.min(...q.map(p => p[1])), Math.max(...q.map(p => p[0])), Math.max(...q.map(p => p[1]))] as Caixa]
       })
@@ -3509,7 +3514,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       ctx.font = `bold ${Math.max(7, 11 * ui)}px sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
       ctx.fillText(`LED estante · ${r.fitas + r.spots} nichos`, tx, ty); ctx.restore()
     }
-    const naPlanta = (c: Cp): M6 => xfNaPlanta(model!.objs[c.src]?.name ?? '', c.xf, scale, 17 * ui, escalaReal)
+    const naPlanta = (c: Cp): M6 => xfNaPlanta(model!.objs[c.src]?.name ?? '', c.xf, scale, 14 * ui, escalaReal, (model!.objs[c.src]?.bbox[2] ?? 0) - (model!.objs[c.src]?.bbox[0] ?? 0))
     function contornoDeSobrepor(c: Cp) {
       const o = model!.objs[c.src]
       if (!o || o.kind !== 'LIB' || ehMovel(o.name) || !layerVis[o.layer] || !/sobrepor/i.test(`${c.spec?.mounting ?? ''} ${o.name}`)) return
@@ -3705,7 +3710,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1], undefined, undefined, cursor ? [cursor.x, cursor.y] : undefined) : null
     const livre = grudado ?? (hover ? [hover.x, hover.y] : mira ? mira.p : null)
     if (grudado) { const [gx, gy] = toScreen(grudado[0], grudado[1], w, h); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.stroke() }
-    const cur = livre ? comMedida(livre) : null
+    const medido = livre && cursor && (tool === 'perfil' || tool === 'fita') && draft.length === 1 ? medidaDosOutros(draft[0] as [number, number], livre as [number, number], [cursor.x, cursor.y]) : livre
+    const cur = medido ? comMedida(medido) : null
     if (COM_GUIAS.includes(tool)) desenharGuias(mira)
     else if (guiasDoMovimento.current) desenharGuias(guiasDoMovimento.current)
     const guide = (fn: () => void) => { ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); fn(); ctx.setLineDash([]) }
@@ -4110,6 +4116,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
         if (x.kind === 'perfil' && !e.altKey && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(p[0], p[1], x.id, x.w, [wx, wy]) ?? p
+        if ((x.kind === 'perfil' || x.kind === 'fita') && x.pts.length === 4 && !x.vertical && g.grip! < 2 && !e.altKey) p = medidaDosOutros([x.pts[g.grip === 0 ? 2 : 0], x.pts[g.grip === 0 ? 3 : 1]], p as [number, number], [wx, wy], x.id)
         if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
         // mexer no desenho volta a valer a medida desenhada
         return { ...dragGrip(x, g.grip!, p[0], p[1], 0.01 / u2m, e.altKey), metros: g.grip === 2 && x.kind === 'perfil' ? x.metros : undefined }
@@ -4296,7 +4303,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
     const mirado = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey).p
-    const p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1], undefined, undefined, toWorld(cx, cy, cw, ch))) || mirado
+    let p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1], undefined, undefined, toWorld(cx, cy, cw, ch))) || mirado
+    if ((tool === 'perfil' || tool === 'fita') && draft.length === 1 && !e.altKey) p = medidaDosOutros(draft[0] as [number, number], p as [number, number], toWorld(cx, cy, cw, ch))
     const last = draft[draft.length - 1]
     limparReferencias() // cada ponto colocado começa sem referências, como no AutoCAD
     const e0 = edRef.current

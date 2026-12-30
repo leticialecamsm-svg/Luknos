@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { comQuinas } from './cad-quina'
 import { perfilPoly, tapeMeters, setLength } from './cad-tape'
-import { imaDoPerfil } from './cad-ima'
+import { imaDoPerfil, alinharPonta } from './cad-ima'
 import type { Shape } from './cad-state'
 
 const perfil = (id: number, pts: number[]): Shape => ({ id, kind: 'perfil', pts, w: 0.04, stroke: '', fill: null })
@@ -28,5 +28,16 @@ describe('quina dos perfis', () => {
   it('em cima da parede, o perfil vai pro lado do cursor, encostado pela lateral', () => {
     expect(imaDoPerfil(1, 0, [], [[0, 0, 4, 0]], 0.2, 0.05, [1, -0.01])).toEqual([1, expect.closeTo(-0.2)])
     expect(imaDoPerfil(1, 0.01, [], [[0, 0, 4, 0]], 0.2, 0.05)).toEqual([1, expect.closeTo(0.2)])
+  })
+})
+
+describe('esticar pegando a medida do outro', () => {
+  const outro = [[0, 1, 2.6, 1]]
+  it('cursor em cima do paralelo: termina onde ele termina', () => {
+    expect(alinharPonta([0, 0], [1.2, 0.001], [1.2, 1.01], outro, 0.05)).toEqual([2.6, 0])
+  })
+  it('perto do fim do outro, alinha; longe, fica como está', () => {
+    expect(alinharPonta([0, 0], [2.57, 0], [2.57, 0], outro, 0.05)).toEqual([2.6, 0])
+    expect(alinharPonta([0, 0], [1.5, 0], [1.5, 0], outro, 0.05)).toEqual([1.5, 0])
   })
 })
