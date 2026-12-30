@@ -2,6 +2,7 @@
 // não têm, ou tira todas as cotas de perfil.
 import type { Shape, Dim, Edits } from './cad-state'
 import { pointInPoly, isRoom } from './cad-rooms'
+import { eixoComQuinas, sobraDasQuinas } from './cad-quina'
 
 const AFASTAMENTO = 0.25 // m, além da borda do perfil
 
@@ -30,7 +31,7 @@ export function cotarPerfis(e: Edits, unitToMeters: number): { ed: Edits; novas:
   const novas: Dim[] = []
   for (const s of perfis(e)) {
     if (e.dims.some(d => cotaDoPerfil(d, s, unitToMeters))) continue
-    const [ax, ay, bx, by] = s.pts, len = Math.hypot(bx - ax, by - ay)
+    const [ax, ay, bx, by] = eixoComQuinas(s), len = Math.hypot(bx - ax, by - ay)
     if (!(len > 0)) continue
     const nx = -(by - ay) / len, ny = (bx - ax) / len, off = (s.w ?? 0) / 2 + AFASTAMENTO / unitToMeters
     const dentro = (k: number) => salas.some(r => pointInPoly(r.pts, (ax + bx) / 2 + nx * off * k, (ay + by) / 2 + ny * off * k))
@@ -65,14 +66,17 @@ export function redimensionarCota(e: Edits, id: number, metros: number, unitToMe
   const [x0, y0, x1, y1] = s.pts
   const fixaInicio = Math.hypot(d.ax - x0, d.ay - y0) <= Math.hypot(d.ax - x1, d.ay - y1)
   const [fx, fy, mx, my] = fixaInicio ? [x0, y0, x1, y1] : [x1, y1, x0, y0]
-  const lp = Math.hypot(mx - fx, my - fy) || 1, nx = fx + ((mx - fx) / lp) * novo, ny = fy + ((my - fy) / lp) * novo
+  const lp = Math.hypot(mx - fx, my - fy) || 1, ux = (mx - fx) / lp, uy = (my - fy) / lp
+  // o valor digitado é a barra inteira: o que passa do eixo nas quinas sai do eixo
+  const eixo = Math.max(novo * 0.01, novo - sobraDasQuinas(s)), nx = fx + ux * eixo, ny = fy + uy * eixo
+  const sobraFixa = s.quina?.[fixaInicio ? 0 : 1] ?? 0, tx = fx - ux * sobraFixa, ty = fy - uy * sobraFixa
   const pts = fixaInicio ? [fx, fy, nx, ny] : [nx, ny, fx, fy]
   return {
     perfil: true,
     ed: {
       ...e,
       shapes: e.shapes.map(x => (x.id === s.id ? { ...x, pts, metros: undefined } : x)),
-      dims: e.dims.map(x => (x.id === id ? { ...x, ax: fx, ay: fy, bx: nx, by: ny, off: x.off } : x)),
+      dims: e.dims.map(x => (x.id === id ? { ...x, ax: tx, ay: ty, bx: tx + ux * novo, by: ty + uy * novo, off: x.off } : x)),
     },
   }
 }

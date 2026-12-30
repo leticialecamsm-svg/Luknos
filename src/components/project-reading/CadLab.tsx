@@ -21,7 +21,7 @@ import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/p
 import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
-import { comQuinas } from '@/lib/project-reading/cad-quina'
+import { comQuinas, eixoComQuinas } from '@/lib/project-reading/cad-quina'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
@@ -117,6 +117,8 @@ type Tool = 'select' | 'pan' | 'medir' | 'linha' | 'retangulo' | 'circulo' | 'te
 const COM_GUIAS: string[] = ['linha', 'retangulo', 'circulo', 'perfil', 'fita', 'ambiente', 'texto', 'seta', 'inserir', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar', 'facho', 'porta', 'janela']
 const RETAS: string[] = ['linha', 'perfil', 'fita', 'ambiente', 'seta', 'medir', 'distribuir', 'escalar', 'guia', 'trilho', 'copiar']
 interface Snap { x: number; y: number; kind: 'ponta' | 'meio' | 'bloco' | 'centro' }
+/** eixo = ponto do eixo de um perfil (a cota ignora); bico = canto ou ponta do corpo dele (só a cota usa). */
+type SoCota = { eixo?: boolean; bico?: boolean }
 const ID6: M6 = [1, 0, 0, 1, 0, 0]
 const mul6 = (p: M6, q: M6): M6 => [
   p[0] * q[0] + p[2] * q[1], p[1] * q[0] + p[3] * q[1],
@@ -2096,7 +2098,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // pontos de snap de coisas movidas/copiadas/desenhadas
   const dynPts = useMemo(() => {
     if (!model) return []
-    const out: { x: number; y: number; kind: Snap['kind']; key: string }[] = []
+    const out: ({ x: number; y: number; kind: Snap['kind']; key: string } & SoCota)[] = []
     const inst = (src: number, xf: M6, key: string) => {
       const o = model.objs[src]
       for (let i = o.s0; i < o.s1; i++) {
@@ -2118,6 +2120,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const key = 's' + s.id
       if (s.kind === 'area') continue
       if (s.kind === 'circle') out.push({ x: s.pts[0], y: s.pts[1], kind: 'bloco', key })
+      else if (s.kind === 'perfil' && !s.vertical) { // o corpo da barra, até a quina
+        const q = perfilPoly(s), eixo = eixoComQuinas(s)
+        for (let i = 0; i < q.length; i += 2) out.push({ x: q[i], y: q[i + 1], kind: 'ponta', key, bico: true })
+        for (const i of [0, eixo.length - 2]) out.push({ x: eixo[i], y: eixo[i + 1], kind: 'ponta', key, bico: true })
+        for (let i = 0; i < s.pts.length; i += 2) out.push({ x: s.pts[i], y: s.pts[i + 1], kind: 'ponta', key, eixo: true })
+      }
       else for (let i = 0; i < s.pts.length; i += 2) {
         out.push({ x: s.pts[i], y: s.pts[i + 1], kind: 'ponta', key })
         const j = (i + 2) % s.pts.length
@@ -2223,7 +2231,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     for (const p of dynPts) {
-      if (exclude?.has(p.key)) continue
+      if (exclude?.has(p.key) || (tool === 'medir' ? p.eixo : p.bico)) continue
       const d = Math.hypot(p.x - wx, p.y - wy) + (p.kind === 'meio' ? rWorld * 0.05 : 0)
       if (d < bestD) { bestD = d; best = { x: p.x, y: p.y, kind: p.kind } }
     }
@@ -3087,7 +3095,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (layout) return layout
       if (printing && plotOverride.current?.semCotas) return (layout = { dims: [], rotulos: new Map() })
       const u = model.unitToMeters, todas = printing ? ed.dims : dimsNaTela(ed), salas = ed.shapes.filter(isRoom)
-      const fora = cotasRepetidas(todas.map(d => ({ id: d.id, a: [d.ax, d.ay], b: [d.bx, d.by], grupo: String(salas.find(r => pointInPoly(r.pts, (d.ax + d.bx) / 2, (d.ay + d.by) / 2))?.id ?? '') })), 0.025 / u, 4 / u)
+      const centros = luminariasDe(ed).map(c => centroDoBloco(c.src, c.xf))
+      // só cota de luminária é escondida por repetição: a que você faz à mão sempre aparece
+      const daLuz = todas.filter(d => centros.some(c => Math.hypot(d.ax - c[0], d.ay - c[1]) <= 0.05 / u))
+      const fora = cotasRepetidas(daLuz.map(d => ({ id: d.id, a: [d.ax, d.ay], b: [d.bx, d.by], grupo: String(salas.find(r => pointInPoly(r.pts, (d.ax + d.bx) / 2, (d.ay + d.by) / 2))?.id ?? '') })), 0.025 / u, 4 / u)
       const dims = todas.filter(d => !fora.has(d.id) || selSet.has('d' + d.id))
       const luzes: Caixa[] = ed.cp.flatMap(c => {
         const o = model.objs[c.src]; if (o?.kind !== 'LIB' || ehMovel(o.name)) return []
@@ -4752,7 +4763,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const toolRef = useRef(tool); toolRef.current = tool
   const setaDobrasRef = useRef(setaDobras); setaDobrasRef.current = setaDobras
-  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : tool === 'perfil' ? finishPerfil : finishFita
+  /** Enter no último passo da cota: fica onde o mouse está. */
+  function fecharCota() {
+    if (draft.length !== 2) return
+    const e0 = edRef.current, d: Dim = { id: e0.next, ax: draft[0][0], ay: draft[0][1], bx: draft[1][0], by: draft[1][1], off: 0 }
+    const g = dimGeom(d)
+    d.off = cursor ? (cursor.x - d.ax) * g.nx + (cursor.y - d.ay) * g.ny : 0.3 / (modelRef.current?.unitToMeters ?? 1)
+    commit({ ...e0, dims: [...e0.dims, d], next: e0.next + 1 }); setDraft([])
+  }
+  const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'medir' ? fecharCota : tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : tool === 'perfil' ? finishPerfil : finishFita
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
       if (ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement) return
@@ -4765,7 +4784,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (mod && k === 'd') { ev.preventDefault(); actDuplicate(); return }
       if (mod && k === 'g') { ev.preventDefault(); ev.shiftKey ? actDesagrupar() : actAgrupar(); return }
       if (mod) return
-      if (k === 'enter' && (toolRef.current === 'fita' || toolRef.current === 'perfil' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
+      if (k === 'enter' && (toolRef.current === 'medir' || toolRef.current === 'fita' || toolRef.current === 'perfil' || toolRef.current === 'ambiente' || toolRef.current === 'trilho' || (toolRef.current === 'seta' && setaDobrasRef.current))) { ev.preventDefault(); finishRef.current(); return }
       if (k === 'escape') { setRecorte(null); limparReferencias(); setRoomModal(null); setPlotUi(false); setSpecModal(null); setFonteModal(null); setDraft([]); setSel([]); setTool('select') }
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
@@ -5514,7 +5533,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                 )
               })()}
               {tool === 'medir' && (
-                <div className="absolute top-2 right-2 z-10 flex items-center gap-2 bg-white/95 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-600 shadow" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                <div className={cn('absolute top-2 z-10 flex items-center gap-2 bg-white/95 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-600 shadow', draft.length === 1 ? 'right-[16.5rem]' : 'right-2')} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                   <button type="button" onClick={() => { setCotaCurva(v => !v); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', cotaCurva ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Cotar curva</button>
                   {cotaCurva && <span>clique em cima da linha curva</span>}
                 </div>
