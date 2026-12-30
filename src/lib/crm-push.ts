@@ -139,3 +139,14 @@ export async function sendMentionPush(userIds: string[], p: { title: string; bod
   }))
   return { sent }
 }
+
+// Aviso avulso para algumas pessoas (ex.: pedido de acesso a um desenho do Kotta).
+export async function sendAvisoPush(userIds: string[], p: { title: string; body: string; url: string; tag: string }) {
+  const admin = createAdminClient()
+  const { data: subs } = await admin.from('crm_push_subscriptions').select('endpoint, p256dh, auth').in('user_id', userIds)
+  if (!subs?.length) return
+  const keys = await vapidKeys()
+  webpush.setVapidDetails('mailto:comercial@luknoseletrica.com.br', keys.publicKey, keys.privateKey)
+  const payload = JSON.stringify({ ...p, icon: null, at: new Date().toISOString() })
+  await Promise.all(subs.map(s => webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 3600, urgency: 'high' }).catch(() => {})))
+}

@@ -22,6 +22,7 @@ import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
 import { comQuinas, eixoComQuinas } from '@/lib/project-reading/cad-quina'
+import { CadPedidos } from './CadPedidos'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
@@ -105,7 +106,7 @@ import { CadEquipe } from './CadEquipe'
 import { buildApresentacao, PALETA_HEX, type AmbienteApres, vistasSalvas, type Vista } from '@/lib/project-reading/cad-apresentacao'
 import { useCadAoVivo } from './useCadAoVivo'
 import { diferenca, aplicar, type Pacote } from '@/lib/project-reading/cad-sync'
-import { listCadEquipe, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
+import { listCadEquipe, setCadOculto, pedirAcessoCad, listCadPedidos, type CadPedido, type CadEquipePessoa, listCadFolders, saveCadThumb, getCadApresentacao, saveCadApresentacao, uploadCadApresImagem, type CadFolderRow } from '@/lib/project-reading/cad-drawing-actions'
 import CadHistorico from './CadHistorico'
 import { agrupar, desagrupar, comGrupo, grupoDaChave } from '@/lib/project-reading/cad-grupo'
 import { mesclar, pacoteEntre, igual } from '@/lib/project-reading/cad-colab'
@@ -450,7 +451,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const needFit = useRef(false)
   // desenhos salvos
   const [drawings, setDrawings] = useState<CadDrawingRow[] | null>(null)
-  const [equipe, setEquipe] = useState<CadEquipePessoa[] | null>(null) // só admin recebe
+  const [equipe, setEquipe] = useState<CadEquipePessoa[] | null>(null) // desenhos das outras pessoas
+  const [pedidos, setPedidos] = useState<CadPedido[]>([])
+  const [acessoAberto, setAcessoAberto] = useState<{ pedido: boolean; oculto: boolean; podeOcultar: boolean }>({ pedido: false, oculto: false, podeOcultar: false })
   const [abaLista, setAbaLista] = useState<'meus' | 'equipe'>('meus')
   const somenteVer = useRef(false) // desenho de outra pessoa aberto pela aba Equipe: nada é gravado
   const [vendo, setVendo] = useState(false)
@@ -2361,8 +2364,20 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const refreshDrawings = useCallback(() => {
     listCadDrawings().then(r => { if (r.rows) setDrawings(r.rows); else { setDrawings([]); setError(r.error ?? null) } }).catch(() => setDrawings([]))
     listCadFolders().then(r => { if (r.rows) setPastas(r.rows) }).catch(() => {})
-    listCadEquipe().then(r => setEquipe(r.admin ? r.pessoas ?? [] : null)).catch(() => {})
+    listCadEquipe().then(r => setEquipe(r.pessoas ?? null)).catch(() => {})
+    listCadPedidos().then(r => setPedidos(r.rows ?? [])).catch(() => {})
   }, [])
+  async function pedirAcesso(id: string) {
+    const r = await pedirAcessoCad(id).catch(() => ({ error: 'Sem conexão' }))
+    if (r.error) { setError(r.error); return }
+    setAcessoAberto(a => ({ ...a, pedido: true })); setAviso('Pedido enviado.'); refreshDrawings()
+  }
+  async function alternarOculto(id: string) {
+    const v = !acessoAberto.oculto
+    const r = await setCadOculto(id, v).catch(() => ({ error: 'Sem conexão' }))
+    if (r.error) { setError(r.error); return }
+    setAcessoAberto(a => ({ ...a, oculto: v })); setAviso(v ? 'Desenho oculto da equipe (quem já tem acesso continua vendo).' : 'A equipe volta a ver este desenho.'); refreshDrawings()
+  }
   // miniatura da galeria: foto do que está na tela agora (desenho todo, se acabou de abrir)
   const ultimaMini = useRef(0)
   function enviarMiniatura(id: string) {
@@ -2429,7 +2444,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
 
   function resetEditor() {
-    somenteVer.current = false; setVendo(false)
+    somenteVer.current = false; setVendo(false); setDonoAberto(null); setAcessoAberto({ pedido: false, oculto: false, podeOcultar: true })
     setError(null); setModel(null); setSelBlock(null); setEd(EMPTY); setSel([]); setDraft([]); setPlacing(null); setPlot(plotPadrao()); setPlotUi(false)
     past.current = []; future.current = []; salvoEm.current = undefined; doOutro.current = null; setHistorico(false)
     libObj.current = new Map(); libDefs.current = new Map()
@@ -2548,6 +2563,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (seq !== loadSeq.current) return
       somenteVer.current = !!r.somenteVer; setVendo(!!r.somenteVer)
       setDonoAberto(r.donoNome ? { id, nome: r.donoNome } : null)
+      setAcessoAberto({ pedido: !!r.pedido, oculto: !!r.oculto, podeOcultar: !!r.podeOcultar })
       await loadDrawing(buf, state)
       salvoEm.current = r.updatedAt
       setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' })
@@ -5024,6 +5040,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
             </span>
           )}
           {vendo && drawing.id && <><span className="text-xs text-amber-700 bg-amber-50 rounded-full px-2 py-0.5">de outra pessoa · só visualização, nada é salvo</span>
+            {acessoAberto.pedido ? <span className="text-xs text-amber-700">Pedido de acesso enviado</span> : <button onClick={() => pedirAcesso(drawing.id!)} className="text-xs font-semibold bg-brand-600 text-white rounded-lg px-3 py-1.5">Solicitar acesso</button>}
             <button onClick={() => duplicateDrawing(drawing.id!, drawing.name)} className="text-xs font-medium border border-brand-400 text-brand-600 rounded-lg px-2.5 py-1">Copiar pra mim e editar</button></>}
           {alheio && <span className="text-xs text-sky-700 bg-sky-50 rounded-full px-2 py-0.5">de {alheio.ownerName}</span>}
           {model && (
@@ -5060,6 +5077,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               <div className="absolute right-0 top-full mt-1 z-50 w-56 bg-white border border-surface-border rounded-xl shadow-xl py-1 text-xs text-navy" onMouseLeave={() => setMenuMais(false)}>
                 {([
                   drawing.id && !alheio ? ['Renomear', () => { void renameDrawing(drawing.id!, drawing.name) }] : null,
+                  drawing.id && acessoAberto.podeOcultar ? [acessoAberto.oculto ? 'Mostrar para a equipe' : 'Ocultar da equipe', () => { void alternarOculto(drawing.id!) }] : null,
                   drawing.id ? ['Duplicar', () => { void duplicateDrawing(drawing.id!, drawing.name) }] : null,
                   drawing.id && !vendo ? ['Histórico de versões', () => { void flushSave(); setHistorico(true) }] : null,
                   ['Novo desenho em branco', () => { void novoDesenho() }],
@@ -5082,6 +5100,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
+          <CadPedidos pedidos={pedidos} onFeito={refreshDrawings} onError={setError} />
           {equipe && (
             <div className="flex gap-1 mb-3 border-b border-gray-100">
               {([['meus', 'Meus desenhos'], ['equipe', 'Equipe']] as const).map(([k, t]) => (
@@ -5089,7 +5108,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               ))}
             </div>
           )}
-          {equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
+          {equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} onPedir={pedirAcesso} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
             <CadGaleria drawings={drawings} folders={pastas} onProjeto={gerarProjeto} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
               refresh={refreshDrawings} onError={setError} />
           )}

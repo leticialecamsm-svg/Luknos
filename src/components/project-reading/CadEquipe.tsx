@@ -1,6 +1,6 @@
 'use client'
 
-// Aba "Equipe" (só admin): desenhos e pastas de cada pessoa, pra abrir e editar. Não move, renomeia nem apaga nada.
+// Aba "Equipe": desenhos e pastas de cada pessoa. Sem acesso, abre só pra ver e dá pra pedir pra editar.
 import { useState } from 'react'
 import { ChevronRight, Copy, FileImage, Folder, User } from 'lucide-react'
 import type { CadEquipePessoa } from '@/lib/project-reading/cad-drawing-actions'
@@ -9,11 +9,12 @@ interface Props {
   pessoas: CadEquipePessoa[]
   onOpen: (id: string) => void
   onDuplicate: (id: string, nome: string) => void
+  onPedir: (id: string) => void
 }
 
 const card = 'border border-gray-200 rounded-xl p-3 text-left hover:border-brand-300 bg-gray-50/50 flex flex-col gap-1'
 
-export function CadEquipe({ pessoas, onOpen, onDuplicate }: Props) {
+export function CadEquipe({ pessoas, onOpen, onDuplicate, onPedir }: Props) {
   const [quem, setQuem] = useState<string | null>(null)
   const [pasta, setPasta] = useState<string | null>(null)
   const p = pessoas.find(x => x.id === quem)
@@ -58,10 +59,13 @@ export function CadEquipe({ pessoas, onOpen, onDuplicate }: Props) {
             <div className="p-2 flex items-start gap-2">
               <button onClick={() => onOpen(d.id)} className="flex-1 min-w-0 text-left">
                 <span className="block text-sm font-medium text-navy truncate">{d.name}</span>
-                <span className="block text-[11px] text-gray-400 truncate">{new Date(d.updated_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                <span className="block text-[11px] text-gray-400 truncate">{new Date(d.updated_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}{d.oculto ? ' · oculto da equipe' : ''}</span>
               </button>
               <button onClick={() => onDuplicate(d.id, d.name)} title="Copiar para mim" className="text-gray-400 hover:text-gray-700"><Copy className="w-3.5 h-3.5" /></button>
             </div>
+            {!d.acesso && (d.pedido
+              ? <span className="mx-2 mb-2 text-center text-[11px] text-amber-700 bg-amber-50 rounded-lg py-1">Pedido enviado</span>
+              : <button onClick={() => onPedir(d.id)} className="mx-2 mb-2 text-[11px] font-medium border border-brand-400 text-brand-600 rounded-lg py-1">Solicitar acesso</button>)}
           </div>
         ))}
       </div>
