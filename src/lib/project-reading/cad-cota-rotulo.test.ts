@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { posNaCurva, trechoDaCurva } from './cad-seguir'
 import { trechoInteiro } from './cad-cotar'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from './cad-cota-rotulo'
 
@@ -20,5 +21,16 @@ describe('cotar a linha inteira', () => {
   it('junta os pedaços da mesma parede e para no vão da porta', () => {
     const r = trechoInteiro([1, 0, 2, 0], [[0, 0, 1, 0], [2, 0, 3.5, 0], [4.4, 0, 6, 0], [2, 0, 2, 3]], 0.01)
     expect(r.map(v => Math.round(v * 100) / 100)).toEqual([0, 0, 3.5, 0])
+  })
+})
+
+describe('cotar um pedaço da curva', () => {
+  it('corta entre os dois pontos, em qualquer ordem', () => {
+    const c = [0, 0, 2, 0, 2, 2]
+    expect(trechoDaCurva(c, posNaCurva(c, 2.1, 1).s, posNaCurva(c, 0.5, -0.1).s)).toEqual([0.5, 0, 2, 0, 2, 1])
+  })
+  it('no contorno fechado vai pelo lado mais curto', () => {
+    const q = [0, 0, 4, 0, 4, 4, 0, 4, 0, 0]
+    expect(trechoDaCurva(q, 1, 15)).toEqual([0, 1, 0, 0, 1, 0])
   })
 })

@@ -76,3 +76,38 @@ export function paralelaPoly(pts: number[], d: number): number[] {
   }
   return out
 }
+
+/** Ponto da linha quebrada mais perto de (x, y): distância percorrida até ele e distância até o cursor. */
+export function posNaCurva(pts: number[], x: number, y: number): { s: number; dist: number; total: number } {
+  let s = 0, dist = Infinity, total = 0
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const dx = pts[i + 2] - pts[i], dy = pts[i + 3] - pts[i + 1], L = Math.hypot(dx, dy)
+    const t = L ? Math.max(0, Math.min(1, ((x - pts[i]) * dx + (y - pts[i + 1]) * dy) / (L * L))) : 0
+    const d = Math.hypot(x - pts[i] - t * dx, y - pts[i + 1] - t * dy)
+    if (d < dist) { dist = d; s = total + t * L }
+    total += L
+  }
+  return { s, dist, total }
+}
+
+/** Pedaço da linha entre duas distâncias percorridas. Em contorno fechado vale o caminho mais curto. */
+export function trechoDaCurva(pts: number[], s0: number, s1: number): number[] {
+  const n = pts.length
+  const fechada = n > 6 && Math.hypot(pts[0] - pts[n - 2], pts[1] - pts[n - 1]) < 1e-6
+  const entre = (de: number, ate: number) => {
+    const out: number[] = []
+    let s = 0
+    for (let i = 0; i + 3 < n; i += 2) {
+      const L = Math.hypot(pts[i + 2] - pts[i], pts[i + 3] - pts[i + 1]), fim = s + L
+      if (L && fim >= de && s <= ate) {
+        const em = (v: number) => { const t = Math.max(0, Math.min(1, (v - s) / L)); return [pts[i] + (pts[i + 2] - pts[i]) * t, pts[i + 1] + (pts[i + 3] - pts[i + 1]) * t] }
+        for (const p of [em(Math.max(de, s)), em(Math.min(ate, fim))]) if (!out.length || Math.hypot(out[out.length - 2] - p[0], out[out.length - 1] - p[1]) > 1e-9) out.push(p[0], p[1])
+      }
+      s = fim
+    }
+    return out
+  }
+  const de = Math.min(s0, s1), ate = Math.max(s0, s1), total = posNaCurva(pts, pts[0], pts[1]).total
+  if (fechada && ate - de > total / 2) return [...entre(ate, total), ...entre(0, de).slice(2)]
+  return entre(de, ate)
+}

@@ -22,6 +22,7 @@ import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
 import { comQuinas, eixoComQuinas } from '@/lib/project-reading/cad-quina'
+import { CadBusca } from './CadBusca'
 import { CadPedidos } from './CadPedidos'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
@@ -52,7 +53,7 @@ import { comodoEm, pareceNomeDeAmbiente } from '@/lib/project-reading/cad-ambien
 import { comprimento as trilhoComp, pontoEm, projetar, distribuirIgual, barras, juntarLinhas, TRILHO_TAM, TRILHO_NOME, mudarTrecho, spotDesenho, spotPerfilDesenho, SPOT_COMP, TRILHO_LARG, type TrilhoTipo } from '@/lib/project-reading/cad-trilho'
 import { distribuirNoGrupo, moverSpot, spotsDoGrupo, perfisDoGrupo } from '@/lib/project-reading/cad-perfil-spot'
 import { cotasNoAmbiente, cotasDaLuminaria, temCota, type Seg4 as SegCota } from '@/lib/project-reading/cad-cotar-luz'
-import { seguirCurva, paralelaPoly, type Traco } from '@/lib/project-reading/cad-seguir'
+import { seguirCurva, posNaCurva, trechoDaCurva, paralelaPoly, type Traco } from '@/lib/project-reading/cad-seguir'
 import { trechoInteiro, cotarPerfis, tirarCotasDosPerfis, todosCotados, redimensionarCota } from '@/lib/project-reading/cad-cotar'
 import { isTape, tapeMeters, polyLength, perfilPoly, setLength, gripsOf, dragGrip, nearestNoGrupo, dimensionarFonte, grupoDe, cabecaDe, metrosDoGrupo, emenda } from '@/lib/project-reading/cad-tape'
 import { createClient } from '@/lib/supabase/client'
@@ -365,6 +366,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [trilhoQtd, setTrilhoQtd] = useState('3')
   const [aba, setAba] = useState<'projeto' | 'ambientes' | 'original'>('projeto')
   const [porSala, setPorSala] = useState(false) // itens do projeto abertos por ambiente
+  const [busca, setBusca] = useState('') // procura em todos os projetos
+  const [curvaSel, setCurvaSel] = useState<{ pts: number[]; s: number } | null>(null) // cota de curva: a linha acesa e o 1º ponto
   const [abertos, setAbertos] = useState<Record<string, boolean>>({})
   const [libModal, setLibModal] = useState(false)
   const [trocar, setTrocar] = useState<{ keys: string[]; titulo: string } | null>(null)
@@ -842,8 +845,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     openFonte(e0.next, next)
   }
   /** Fita ou perfil acompanhando a curva do desenho que foi clicada. */
-  function seguirNoDesenho(wx: number, wy: number, soCota = false) {
-    const m = modelRef.current; if (!m) return
+  /** Linha contínua do desenho que passa pelo ponto clicado. */
+  function curvaEm(wx: number, wy: number): number[] | null {
+    const m = modelRef.current; if (!m) return null
     const e0 = edRef.current, apagados = new Set(e0.cut), tracos: Traco[] = []
     for (let i = 0; i < m.segs.length / 4; i++) {
       const o = m.segObj[i], v = e0.ov[o]
@@ -858,13 +862,33 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const d = Math.hypot(wx - ax - t * dx, wy - ay - t * dy)
       if (d < dist) { dist = d; melhor = i }
     })
-    if (melhor < 0) { setAviso('Clique em cima de uma linha do desenho.'); return }
-    const pts = seguirCurva(tracos, melhor, 0.005 / m.unitToMeters)
-    setAviso(null)
-    if (soCota) {
-      commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts, stroke: '#f87171', fill: null, cotaC: true, soCota: true }], next: e0.next + 1 })
-      return
+    return melhor < 0 ? null : seguirCurva(tracos, melhor, 0.005 / m.unitToMeters)
+  }
+  /** Cota de curva: o 1º clique acende a linha, o 2º diz até onde vai. */
+  function cotarCurva(wx: number, wy: number) {
+    const m = modelRef.current; if (!m) return
+    if (!curvaSel) {
+      const pts = curvaEm(wx, wy)
+      if (!pts) { setAviso('Clique em cima de uma linha do desenho.'); return }
+      const q = posNaCurva(pts, wx, wy), folga = 10 / view.current.scale
+      setCurvaSel({ pts, s: q.s < folga ? 0 : q.total - q.s < folga ? q.total : q.s })
+      setAviso('Mova o mouse até onde quer cotar e clique. Enter cota a curva inteira.'); return
     }
+    const q = posNaCurva(curvaSel.pts, wx, wy), folga = 10 / view.current.scale
+    gravarCurva(trechoDaCurva(curvaSel.pts, curvaSel.s, q.s < folga ? 0 : q.total - q.s < folga ? q.total : q.s))
+  }
+  function gravarCurva(pts: number[]) {
+    if (pts.length < 4) return
+    const e0 = edRef.current
+    commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts, stroke: '#f87171', fill: null, cotaC: true, soCota: true }], next: e0.next + 1 })
+    setCurvaSel(null); setAviso(null)
+  }
+  useEffect(() => { setCurvaSel(null) }, [tool, cotaCurva])
+  function seguirNoDesenho(wx: number, wy: number) {
+    const m = modelRef.current; if (!m) return
+    const pts = curvaEm(wx, wy)
+    if (!pts) { setAviso('Clique em cima de uma linha do desenho.'); return }
+    setAviso(null)
     if (tool === 'fita') addTape({ kind: 'fita', pts, stroke: fitaCor, fill: null, cotaC: true })
     else addTape({ kind: 'perfil', pts, w: num(perfilCm, 3) / 100 / m.unitToMeters, stroke: perfilCor, tapeColor: fitaCor, fill: null, cotaC: true })
   }
@@ -3764,6 +3788,19 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1], undefined, undefined, cursor ? [cursor.x, cursor.y] : undefined) : null
     const livre = grudado ?? (hover ? [hover.x, hover.y] : mira ? mira.p : null)
     if (grudado) { const [gx, gy] = toScreen(grudado[0], grudado[1], w, h); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.stroke() }
+    if (tool === 'medir' && cotaCurva && curvaSel) { // a linha inteira apagada e o pedaço escolhido em verde
+      const traco = (p: number[], cor: string, esp: number) => { ctx.strokeStyle = cor; ctx.lineWidth = esp; ctx.beginPath(); for (let i = 0; i < p.length; i += 2) { const [x, y] = toScreen(p[i], p[i + 1], w, h); if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y) } ctx.stroke() }
+      ctx.save(); traco(curvaSel.pts, 'rgba(251,191,36,0.55)', 3)
+      if (cursor) {
+        const p = trechoDaCurva(curvaSel.pts, curvaSel.s, posNaCurva(curvaSel.pts, cursor.x, cursor.y).s)
+        if (p.length >= 4) {
+          traco(p, '#22c55e', 4)
+          const [mx, my] = toScreen(cursor.x, cursor.y, w, h), txt = `${(polyLength(p) * model.unitToMeters).toFixed(2).replace('.', ',')} m`
+          ctx.font = 'bold 12px sans-serif'; ctx.lineWidth = 3; ctx.strokeStyle = BG; ctx.strokeText(txt, mx + 14, my - 10); ctx.fillStyle = '#22c55e'; ctx.fillText(txt, mx + 14, my - 10)
+        }
+      }
+      ctx.restore()
+    }
     if (tool === 'medir' && !draft.length && !cotaCurva && cursor) {
       const a = alvoDaCota(cursor.x, cursor.y)
       if (a) {
@@ -4439,7 +4476,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 4 / view.current.scale) setDraft([...draft, p])
       return
     }
-    if (tool === 'medir' && cotaCurva && !draft.length) { seguirNoDesenho(raw[0], raw[1], true); return }
+    if (tool === 'medir' && cotaCurva && !draft.length) { cotarCurva(raw[0], raw[1]); return }
     if ((tool === 'perfil' || tool === 'fita') && descida) {
       const alt = num(alturaDesc)
       if (!(alt > 0)) { setAviso('Digite a altura da descida, em metros.'); return }
@@ -4818,6 +4855,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const setaDobrasRef = useRef(setaDobras); setaDobrasRef.current = setaDobras
   /** Enter no último passo da cota: fica onde o mouse está. */
   function fecharCota() {
+    if (cotaCurva) { if (curvaSel) gravarCurva(curvaSel.pts); return }
     if (!draft.length) { // Enter com uma linha acesa: cota ela inteira, falta só posicionar
       const a = cursor && !cotaCurva ? alvoDaCota(cursor.x, cursor.y) : null
       if (a) { setMedidas({ a: '', b: '' }); setDraft([[a[0], a[1]], [a[2], a[3]]]) }
@@ -5101,14 +5139,15 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       {!model && !loading && (
         <section className="border border-surface-border rounded-card bg-white p-4">
           <CadPedidos pedidos={pedidos} onFeito={refreshDrawings} onError={setError} />
-          {equipe && (
+          <input value={busca} onChange={e => setBusca(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') setBusca('') }} placeholder="Buscar projeto pelo nome, pessoa ou pasta..." className="w-full mb-3 text-sm border border-gray-200 rounded-xl px-3 py-2 text-gray-800" />
+          {equipe && !busca.trim() && (
             <div className="flex gap-1 mb-3 border-b border-gray-100">
               {([['meus', 'Meus desenhos'], ['equipe', 'Equipe']] as const).map(([k, t]) => (
                 <button key={k} onClick={() => setAbaLista(k)} className={cn('px-3 py-1.5 text-sm font-semibold border-b-2 -mb-px', abaLista === k ? 'border-brand-600 text-brand-600' : 'border-transparent text-gray-400 hover:text-gray-700')}>{t}</button>
               ))}
             </div>
           )}
-          {equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} onPedir={pedirAcesso} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
+          {busca.trim() ? <CadBusca termo={busca} meus={drawings ?? []} pastas={pastas} equipe={equipe ?? []} onOpen={openSaved} onPedir={pedirAcesso} /> : equipe && abaLista === 'equipe' ? <CadEquipe pessoas={equipe} onOpen={openSaved} onDuplicate={duplicateDrawing} onPedir={pedirAcesso} /> : drawings === null ? <p className="text-sm text-gray-400">Carregando...</p> : (
             <CadGaleria drawings={drawings} folders={pastas} onProjeto={gerarProjeto} onOpen={openSaved} onDuplicate={duplicateDrawing} onRename={renameDrawing} onRemove={removeDrawing}
               refresh={refreshDrawings} onError={setError} />
           )}
@@ -5596,7 +5635,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
               {tool === 'medir' && (
                 <div className={cn('absolute top-2 z-10 flex items-center gap-2 bg-white/95 border border-gray-200 rounded-lg px-2 py-1.5 text-xs text-gray-600 shadow', draft.length === 1 ? 'right-[16.5rem]' : 'right-2')} onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                   <button type="button" onClick={() => { setCotaCurva(v => !v); setDraft([]) }} className={cn('rounded px-2 py-0.5 font-semibold border', cotaCurva ? 'bg-brand-600 text-white border-brand-600' : 'border-brand-400 text-brand-600')}>Cotar curva</button>
-                  {cotaCurva && <span>clique em cima da linha curva</span>}
+                  {cotaCurva && <span>{curvaSel ? 'clique onde o pedaço termina (Enter = inteira)' : 'clique onde o pedaço começa'}</span>}
                 </div>
               )}
               {(tool === 'perfil' || tool === 'fita') && (
