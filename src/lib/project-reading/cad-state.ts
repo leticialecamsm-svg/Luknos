@@ -28,6 +28,8 @@ export interface Shape {
   folhas?: number /* porta de vidro: nº de folhas (vazio = porta de giro) */; lado?: 1 | -1 /* porta: para que lado abre */
   caixaW?: number /* texto/seta: largura da caixa (quebra em linhas); vazio = automática */; opac?: number /* texto/seta: opacidade do balão (fundo = fill) */; borda?: boolean /* texto/seta: contorno do balão */
   grupo?: number /* itens agrupados andam juntos */
+  quina?: [number, number] /* perfil: quanto cada ponta passa do eixo pra fechar a quina (calculado) */
+  cantos?: number /* perfil em L numa linha só: o que os cantos somam na metragem (calculado) */
   estante?: number /* vista: desenho da estante (id da peça na planta) */
   vista?: boolean /* parte de uma vista: ao mudar a medida, a base fica no lugar */
   vertical?: boolean /* perfil/fita descendo na parede: na planta é um ponto; a altura fica em `metros` */

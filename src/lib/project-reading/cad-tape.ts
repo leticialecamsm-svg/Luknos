@@ -1,6 +1,7 @@
 // Perfil + Fita, Fita e Fonte do laboratório CAD: geometria e dimensionamento.
 import type { Shape } from './cad-state'
 import { paralelaPoly } from './cad-seguir'
+import { eixoComQuinas, sobraDasQuinas } from './cad-quina'
 import { calcularFita, sugerirFonte, CATALOGO_FONTES_12V } from './calculations'
 
 export const isTape = (s: Shape) => s.kind === 'perfil' || s.kind === 'fita'
@@ -12,7 +13,7 @@ export function polyLength(pts: number[]) {
 }
 
 /** Metragem do trecho: a informada à mão, ou a do desenho. */
-export const tapeMeters = (s: Shape, unitToMeters: number) => s.metros ?? polyLength(s.pts) * unitToMeters
+export const tapeMeters = (s: Shape, unitToMeters: number) => s.metros ?? (polyLength(s.pts) + sobraDasQuinas(s)) * unitToMeters
 
 /** Eixo do perfil: comprimento, direção e normal. */
 export function axis(s: Shape) {
@@ -29,12 +30,12 @@ export function perfilPoly(s: Shape): number[] {
     return [x - h, y + h, x + h, y + h, x + h, y - h, x - h, y - h]
   }
   if (s.pts.length > 4) { // perfil curvo: os dois lados acompanham o eixo
-    const h = (s.w ?? 0) / 2, a = paralelaPoly(s.pts, h), b = paralelaPoly(s.pts, -h), volta: number[] = []
+    const h = (s.w ?? 0) / 2, eixo = eixoComQuinas(s), a = paralelaPoly(eixo, h), b = paralelaPoly(eixo, -h), volta: number[] = []
     for (let i = b.length - 2; i >= 0; i -= 2) volta.push(b[i], b[i + 1])
     return [...a, ...volta]
   }
   const { nx, ny } = axis(s), h = (s.w ?? 0) / 2
-  const [x0, y0, x1, y1] = s.pts
+  const [x0, y0, x1, y1] = eixoComQuinas(s)
   return [x0 + nx * h, y0 + ny * h, x1 + nx * h, y1 + ny * h, x1 - nx * h, y1 - ny * h, x0 - nx * h, y0 - ny * h]
 }
 
@@ -42,8 +43,8 @@ export function perfilPoly(s: Shape): number[] {
 export function setLength(s: Shape, len: number): Shape {
   if (s.vertical) return len > 0 ? { ...s, metros: len } : s // a altura é só informada
   if (s.pts.length !== 4 || !(len > 0)) return s
-  const { ux, uy } = axis(s)
-  return { ...s, pts: [s.pts[0], s.pts[1], s.pts[0] + ux * len, s.pts[1] + uy * len] }
+  const { ux, uy } = axis(s), eixo = Math.max(len * 0.01, len - sobraDasQuinas(s)) // o digitado é a barra, com as quinas
+  return { ...s, pts: [s.pts[0], s.pts[1], s.pts[0] + ux * eixo, s.pts[1] + uy * eixo] }
 }
 
 const fechado = (p: number[]) => p.length > 6 && Math.hypot(p[0] - p[p.length - 2], p[1] - p[p.length - 1]) < 1e-9

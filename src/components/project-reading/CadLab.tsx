@@ -21,6 +21,7 @@ import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/p
 import { CadElevacaoModal } from './CadElevacaoModal'
 import { cotasRepetidas, posicionarRotulos, type Caixa } from '@/lib/project-reading/cad-cota-rotulo'
 import { CadItensPorAmbiente } from './CadItensPorAmbiente'
+import { comQuinas } from '@/lib/project-reading/cad-quina'
 import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
@@ -1986,7 +1987,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   // drivers dentro de luminárias acompanham a peça (arrasto, desfazer, apagar...)
   useEffect(() => {
     if (!model) return
-    const r = seguirLuminarias(ed, id => caixaDaPeca(ed, id), model.unitToMeters)
+    let r = seguirLuminarias(ed, id => caixaDaPeca(ed, id), model.unitToMeters)
+    const shapes = comQuinas(r.shapes) // perfis que se encontram fecham a quina
+    if (shapes !== r.shapes) r = { ...r, shapes }
     if (r !== ed) setEd(r)
   }, [ed, model]) // eslint-disable-line react-hooks/exhaustive-deps
   // vista: bolinha no fim do facho do perfil selecionado, pra puxar o alcance
@@ -2172,7 +2175,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const guiasDoMovimento = useRef<{ p: number[]; snap: Snap | null; guias: Guia[] } | null>(null)
   /** Ímã do perfil: outros perfis e as paredes (traços do arquivo e linhas desenhadas) perto do ponto. */
-  function imaPerfil(x: number, y: number, fora?: number, largura?: number): [number, number] | null {
+  function imaPerfil(x: number, y: number, fora?: number, largura?: number, lado?: [number, number]): [number, number] | null {
     const m = modelRef.current; if (!m) return null
     const e0 = edRef.current, meia = (largura ?? num(perfilCm, 3) / 100 / m.unitToMeters) / 2
     const tol = 12 / view.current.scale, raio = tol + meia
@@ -2187,11 +2190,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
       if (v) { const t = tracoNoLugar(m, i, v); junta(t[0], t[1], t[2], t[3]) } else junta(m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3])
     }
-    for (const s of e0.shapes) if ((s.kind === 'line' && !s.soCota && !s.dash) || s.kind === 'rect') {
-      const q = s.kind === 'rect' ? [...s.pts, s.pts[0], s.pts[1]] : s.pts
+    for (const s of e0.shapes) if ((s.kind === 'line' && !s.soCota && !s.dash) || s.kind === 'rect' || s.kind === 'ambiente') {
+      const q = s.kind === 'rect' || s.kind === 'ambiente' ? [...s.pts, s.pts[0], s.pts[1]] : s.pts
       for (let i = 0; i + 3 < q.length; i += 2) junta(q[i], q[i + 1], q[i + 2], q[i + 3])
     }
-    return imaDoPerfil(x, y, perfis, paredes, meia, tol)
+    return imaDoPerfil(x, y, perfis, paredes, meia, tol, lado)
   }
   function findSnap(wx: number, wy: number, exclude?: Set<string>): Snap | null {
     if (!snapIndex || !model) return null
@@ -3699,7 +3702,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
 
     // 7) rascunho da ferramenta atual
     const mira = cursor ? mirar(cursor.x, cursor.y, shift) : null
-    const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1]) : null
+    const grudado = tool === 'perfil' && !shift && mira ? imaPerfil(mira.p[0], mira.p[1], undefined, undefined, cursor ? [cursor.x, cursor.y] : undefined) : null
     const livre = grudado ?? (hover ? [hover.x, hover.y] : mira ? mira.p : null)
     if (grudado) { const [gx, gy] = toScreen(grudado[0], grudado[1], w, h); ctx.strokeStyle = '#22d3ee'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx, gy, 7, 0, Math.PI * 2); ctx.stroke() }
     const cur = livre ? comMedida(livre) : null
@@ -4060,6 +4063,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         setHover(s)
       }
       if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; guiasDoMovimento.current = null }
+      // arrastando um perfil: as pontas puxam pra lateral encostar na parede e nos outros perfis
+      const um = g.keys.length === 1 && g.keys[0][0] === 's' && !e.altKey ? g.base.shapes.find(x => 's' + x.id === g.keys![0]) : undefined
+      if (um?.kind === 'perfil' && !um.vertical) for (const i of [0, um.pts.length - 2]) {
+        const px0 = um.pts[i] + dx, py0 = um.pts[i + 1] + dy, q = imaPerfil(px0, py0, um.id, um.w)
+        if (q) { dx += q[0] - px0; dy += q[1] - py0; guiasDoMovimento.current = null }
+      }
       setEd(applyXf(g.base, g.keys, [1, 0, 0, 1, dx, dy]))
       return
     }
@@ -4100,7 +4109,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
-        if (x.kind === 'perfil' && !e.altKey && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(wx, wy, x.id, x.w) ?? p
+        if (x.kind === 'perfil' && !e.altKey && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(p[0], p[1], x.id, x.w, [wx, wy]) ?? p
         if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
         // mexer no desenho volta a valer a medida desenhada
         return { ...dragGrip(x, g.grip!, p[0], p[1], 0.01 / u2m, e.altKey), metros: g.grip === 2 && x.kind === 'perfil' ? x.metros : undefined }
@@ -4287,7 +4296,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
     const mirado = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey).p
-    const p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1])) || mirado
+    const p = (tool === 'perfil' && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1], undefined, undefined, toWorld(cx, cy, cw, ch))) || mirado
     const last = draft[draft.length - 1]
     limparReferencias() // cada ponto colocado começa sem referências, como no AutoCAD
     const e0 = edRef.current

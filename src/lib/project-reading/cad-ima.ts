@@ -11,7 +11,7 @@ const projetar = (x: number, y: number, [ax, ay, bx, by]: Traco) => {
  * Ponto do eixo do perfil perto de (x, y). `meia` é a metade da largura: na parede,
  * o eixo fica a essa distância, do lado do cursor; num canto, encosta nas duas.
  */
-export function imaDoPerfil(x: number, y: number, perfis: number[][], paredes: Traco[], meia: number, tol: number): [number, number] | null {
+export function imaDoPerfil(x: number, y: number, perfis: number[][], paredes: Traco[], meia: number, tol: number, lado: [number, number] = [x, y]): [number, number] | null {
   let melhor: [number, number] | null = null, d = tol
   for (const pts of perfis) for (let i = 0; i < pts.length; i += 2) {
     const q = Math.hypot(pts[i] - x, pts[i + 1] - y)
@@ -27,11 +27,11 @@ export function imaDoPerfil(x: number, y: number, perfis: number[][], paredes: T
   const perto = paredes.map(s => {
     const p = projetar(x, y, s)
     let nx = -p.uy, ny = p.ux
-    if ((x - p.px) * nx + (y - p.py) * ny < 0) { nx = -nx; ny = -ny }
+    if ((lado[0] - p.px) * nx + (lado[1] - p.py) * ny < 0) { nx = -nx; ny = -ny }
     const afast = (x - p.px) * nx + (y - p.py) * ny
     const naPonta = Math.abs((x - p.px) * p.ux + (y - p.py) * p.uy) > meia + tol
-    return { nx, ny, falta: meia - afast, naPonta }
-  }).filter(c => !c.naPonta && Math.abs(c.falta) < tol).sort((a, b) => Math.abs(a.falta) - Math.abs(b.falta))
+    return { nx, ny, afast, falta: meia - afast, naPonta }
+  }).filter(c => !c.naPonta && Math.abs(c.afast) < meia + tol).sort((a, b) => Math.abs(a.afast) - Math.abs(b.afast))
   const a = perto[0]
   if (!a) return null
   let px = x + a.nx * a.falta, py = y + a.ny * a.falta
