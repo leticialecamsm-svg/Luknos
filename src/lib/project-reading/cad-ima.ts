@@ -108,3 +108,64 @@ export function esticarPonta(fixo: [number, number], cursor: [number, number], p
   for (const p of perfis) for (let i = 0; i < p.length; i += 2) if (fora(p[i], p[i + 1]) <= tol * 4) tenta(ao(p[i], p[i + 1]))
   return em(melhor)
 }
+
+const cruzar = (a: number[], b: number[]): [number, number] | null => {
+  const ux = a[2] - a[0], uy = a[3] - a[1], vx = b[2] - b[0], vy = b[3] - b[1], det = ux * vy - uy * vx
+  if (Math.abs(det) < 1e-6 * Math.hypot(ux, uy) * Math.hypot(vx, vy)) return null
+  const t = ((b[0] - a[0]) * vy - (b[1] - a[1]) * vx) / det
+  return [a[0] + ux * t, a[1] + uy * t]
+}
+
+/**
+ * Perfil marcado de quina em quina: cada trecho que ficou com o eixo em cima de uma parede
+ * desliza meia largura pra dentro, até a lateral encostar. O começo e o fim continuam na quina.
+ * `dentro` diz de que lado é o ambiente (1, -1 ou 0 se não souber); `dica` são os cliques.
+ */
+export function encostarPorDentro(pts: number[], paredes: Traco[], meia: number, dentro: (x: number, y: number, nx: number, ny: number) => number, dica: [number, number][] = []): number[] {
+  const n = pts.length / 2
+  if (n < 2 || !(meia > 0)) return pts
+  let cx = 0, cy = 0
+  for (let i = 0; i < n; i++) { cx += pts[i * 2] / n; cy += pts[i * 2 + 1] / n }
+  const linhas = Array.from({ length: n - 1 }, (_, i) => {
+    const s = pts.slice(i * 2, i * 2 + 4), [ax, ay, bx, by] = s, L = Math.hypot(bx - ax, by - ay)
+    if (L < 1e-9) return { s, mexeu: false }
+    const ux = (bx - ax) / L, uy = (by - ay) / L
+    for (const [px, py, qx, qy] of paredes) {
+      const M = Math.hypot(qx - px, qy - py)
+      if (!M || Math.abs(((qx - px) * uy - (qy - py) * ux) / M) > 0.05) continue // não é paralela
+      const wx = (qx - px) / M, wy = (qy - py) / M, sinal = wx * ux + wy * uy < 0 ? -1 : 1
+      const nx = -wy * sinal, ny = wx * sinal // normal à parede
+      const da = (ax - px) * nx + (ay - py) * ny, db = (bx - px) * nx + (by - py) * ny
+      if (Math.max(Math.abs(da), Math.abs(db)) > meia * 1.1 || Math.min(Math.abs(da), Math.abs(db)) > meia * 0.35) continue
+      // tem que correr junto da parede, não só encostar na ponta dela
+      const t0 = (ax - px) * wx + (ay - py) * wy, t1 = (bx - px) * wx + (by - py) * wy
+      if (Math.min(M, Math.max(t0, t1)) - Math.max(0, Math.min(t0, t1)) < Math.min(L, M) * 0.5) continue
+      const mx = (ax + bx) / 2, my = (ay + by) / 2
+      const lado = (v: number) => (Math.abs(v) < meia * 0.35 ? 0 : Math.sign(v))
+      // 1) a ponta que já estava encostada; 2) o ambiente; 3) o resto do contorno; 4) onde clicaram
+      const sinalDe = lado(da) || lado(db) || dentro(mx, my, nx, ny) || lado(((cx - mx) * nx + (cy - my) * ny) * 2)
+        || Math.sign(dica.reduce((t, [x, y]) => t + (x - px) * nx + (y - py) * ny, 0))
+      if (!sinalDe) continue
+      const alvo = sinalDe * meia
+      return { s: [ax + nx * (alvo - da), ay + ny * (alvo - da), bx + nx * (alvo - db), by + ny * (alvo - db)], mexeu: true }
+    }
+    return { s, mexeu: false }
+  })
+  if (!linhas.some(l => l.mexeu)) return pts
+  const fechado = n > 3 && Math.hypot(pts[0] - pts[n * 2 - 2], pts[1] - pts[n * 2 - 1]) < 1e-9
+  const junta = (a: typeof linhas[number], b: typeof linhas[number]): [number, number] => cruzar(a.s, b.s) ?? (a.mexeu ? [a.s[2], a.s[3]] : [b.s[0], b.s[1]])
+  const out: number[] = []
+  for (let i = 0; i < n; i++) {
+    const antes = i > 0 ? linhas[i - 1] : fechado ? linhas[n - 2] : null, depois = i < n - 1 ? linhas[i] : fechado ? linhas[0] : null
+    out.push(...(antes && depois ? junta(antes, depois) : depois ? [depois.s[0], depois.s[1]] : [antes!.s[2], antes!.s[3]]))
+  }
+  return out
+}
+
+/** Arrastando a ponta de um perfil até uma quina ao lado dele: vai até lá no comprimento, sem sair de lado. */
+export function pontaNaQuina(fixo: [number, number], ponta: [number, number], quina: [number, number], folga: number): [number, number] {
+  const L = Math.hypot(ponta[0] - fixo[0], ponta[1] - fixo[1])
+  if (!(L > 0)) return quina
+  const ux = (ponta[0] - fixo[0]) / L, uy = (ponta[1] - fixo[1]) / L, dx = quina[0] - fixo[0], dy = quina[1] - fixo[1], t = dx * ux + dy * uy
+  return Math.abs(dx * uy - dy * ux) <= folga && t > 0 ? [fixo[0] + ux * t, fixo[1] + uy * t] : quina
+}

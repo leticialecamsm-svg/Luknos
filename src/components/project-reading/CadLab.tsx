@@ -32,7 +32,7 @@ import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEsta
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
 import { agruparVistas, caixaDe } from '@/lib/project-reading/cad-pranchas'
-import { imaDoPerfil, esticarPonta, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
+import { imaDoPerfil, esticarPonta, encostarPorDentro, pontaNaQuina, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR, ehVigo, xfNaPlanta } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
 import { CadMovelModal } from './CadMovelModal'
@@ -976,7 +976,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   function finishPerfil() {
     const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
     if (pts.length < 2) { setDraft([]); return }
-    addTape({ kind: 'perfil', pts: pts.flat(), w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
+    addTape({ kind: 'perfil', pts: porDentro(pts.flat()), w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
   }
   function finishFita() {
     const pts = draft.filter((p, i) => i === 0 || Math.hypot(p[0] - draft[i - 1][0], p[1] - draft[i - 1][1]) > 1e-6)
@@ -2327,6 +2327,38 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   }
   const guiasDoMovimento = useRef<{ p: number[]; snap: Snap | null; guias: Guia[] } | null>(null)
   /** Ímã do perfil: outros perfis e as paredes (traços do arquivo e linhas desenhadas) perto do ponto. */
+  /** Paredes (traços do arquivo e linhas desenhadas) que passam por esta área. */
+  function paredesNaArea(x0: number, y0: number, x1: number, y1: number, minimo: number): TracoIma[] {
+    const m = modelRef.current!, e0 = edRef.current, out: TracoIma[] = [], apagados = new Set(e0.cut)
+    const junta = (ax: number, ay: number, bx: number, by: number) => {
+      if (Math.max(ax, bx) < x0 || Math.min(ax, bx) > x1 || Math.max(ay, by) < y0 || Math.min(ay, by) > y1) return
+      if (Math.hypot(bx - ax, by - ay) > minimo) out.push([ax, ay, bx, by])
+    }
+    for (let i = 0; i < m.segs.length / 4; i++) {
+      const o = m.segObj[i], v = e0.ov[o]
+      if (v === null || apagados.has(i) || !layerVisRef.current[m.segLayer[i]] || m.objs[o].kind === 'LIB') continue
+      if (v) { const t = tracoNoLugar(m, i, v); junta(t[0], t[1], t[2], t[3]) } else junta(m.segs[i * 4], m.segs[i * 4 + 1], m.segs[i * 4 + 2], m.segs[i * 4 + 3])
+    }
+    for (const s of e0.shapes) if ((s.kind === 'line' && !s.soCota && !s.dash) || s.kind === 'rect' || s.kind === 'ambiente') {
+      const q = s.kind === 'rect' || s.kind === 'ambiente' ? [...s.pts, s.pts[0], s.pts[1]] : s.pts
+      for (let i = 0; i + 3 < q.length; i += 2) junta(q[i], q[i + 1], q[i + 2], q[i + 3])
+    }
+    return out
+  }
+  const cliquesDoPerfil = useRef<[number, number][]>([])
+  /** Perfil marcado em cima das paredes: a lateral encosta e o corpo fica dentro do ambiente (Alt marca no eixo). */
+  function porDentro(pts: number[]): number[] {
+    const m = modelRef.current
+    if (!m || !imaLigado || noEixo.current) return pts
+    const meia = num(perfilCm, 3) / 100 / m.unitToMeters / 2, xs = pts.filter((_, i) => i % 2 === 0), ys = pts.filter((_, i) => i % 2 === 1)
+    const paredes = paredesNaArea(Math.min(...xs) - meia * 2, Math.min(...ys) - meia * 2, Math.max(...xs) + meia * 2, Math.max(...ys) + meia * 2, meia * 2)
+    const salas = edRef.current.shapes, longe = 0.15 / m.unitToMeters
+    return encostarPorDentro(pts, paredes, meia, (x, y, nx, ny) => {
+      const a = !!salaEm(salas, x + nx * longe, y + ny * longe), b = !!salaEm(salas, x - nx * longe, y - ny * longe)
+      return a === b ? 0 : a ? 1 : -1
+    }, cliquesDoPerfil.current)
+  }
+  const noEixo = useRef(false)
   function imaPerfil(x: number, y: number, fora?: number, largura?: number, lado?: [number, number]): [number, number] | null {
     const m = modelRef.current; if (!m || !imaLigado) return null
     const e0 = edRef.current, meia = (largura ?? num(perfilCm, 3) / 100 / m.unitToMeters) / 2
@@ -4389,6 +4421,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => {
         if (x.id !== g.dim) return x
         let p = [tx, ty]
+        if (ponta && snap && x.kind === 'perfil' && !e.altKey) {
+          const fixo: [number, number] = [x.pts[g.grip === 0 ? 2 : 0], x.pts[g.grip === 0 ? 3 : 1]]
+          p = pontaNaQuina(fixo, [x.pts[g.grip === 0 ? 0 : 2], x.pts[g.grip === 0 ? 1 : 3]], [tx, ty], (x.w ?? 0) * 0.75)
+        }
         if (x.kind === 'perfil' && !snap && !e.altKey && !ponta && !(g.grip === 2 && x.pts.length === 4)) p = imaPerfil(p[0], p[1], x.id, x.w, [wx, wy]) ?? p
         if (ponta && !snap && !e.altKey) p = medidaDosOutros([x.pts[g.grip === 0 ? 2 : 0], x.pts[g.grip === 0 ? 3 : 1]], [wx, wy], x.id)
         if ((x.kind === 'fita' || x.kind === 'ambiente' || x.kind === 'trilho') && !e.shiftKey && !snap) { const j = g.grip! > 0 ? g.grip! - 1 : 1; p = ortho(p, [x.pts[j * 2], x.pts[j * 2 + 1]], true) }
@@ -4587,6 +4623,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const { p: raw } = point(e)
     const { px: cx, py: cy, w: cw, h: ch } = pos(e)
     const { p: mirado, snap: capturado } = mirar(...toWorld(cx, cy, cw, ch), e.shiftKey)
+    if (tool === 'perfil') { if (!draft.length) cliquesDoPerfil.current = []; cliquesDoPerfil.current.push(toWorld(cx, cy, cw, ch)); noEixo.current = e.altKey }
     // clicou em cima de uma quina ou ponto (quadrado verde): é ali, nenhum ímã mexe depois
     let p = (tool === 'perfil' && !capturado && !e.shiftKey && !e.altKey && imaPerfil(mirado[0], mirado[1], undefined, undefined, toWorld(cx, cy, cw, ch))) || mirado
     if ((tool === 'perfil' || tool === 'fita') && draft.length === 1 && !capturado && !e.altKey) p = medidaDosOutros(draft[0] as [number, number], e.shiftKey ? mirado as [number, number] : toWorld(cx, cy, cw, ch))
@@ -4677,12 +4714,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       if (perfilModo === 'retangulo') {
         const [x0, y0] = draft[0], [x1, y1] = p
         if (Math.abs(x1 - x0) < 1e-9 || Math.abs(y1 - y0) < 1e-9) return
-        addTape({ kind: 'perfil', pts: [x0, y0, x1, y0, x1, y1, x0, y1, x0, y0], w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
+        addTape({ kind: 'perfil', pts: porDentro([x0, y0, x1, y0, x1, y1, x0, y1, x0, y0]), w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
         return
       }
       const L = num(perfilM) / u2m
       const end = L > 0 ? [draft[0][0] + ((p[0] - draft[0][0]) / d) * L, draft[0][1] + ((p[1] - draft[0][1]) / d) * L] : p
-      addTape({ kind: 'perfil', pts: [draft[0][0], draft[0][1], end[0], end[1]], w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
+      addTape({ kind: 'perfil', pts: porDentro([draft[0][0], draft[0][1], end[0], end[1]]), w: num(perfilCm, 3) / 100 / u2m, stroke: perfilCor, tapeColor: fitaCor, fill: null })
       return
     }
     if (tool === 'trilho') { if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) setDraft([...draft, p]); return }
