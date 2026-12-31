@@ -123,6 +123,30 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     for (let i = 1; i < portas; i++) { const x = -w / 2 + (w * i) / portas; linha(add, [[x, -d / 2], [x, d / 2]]) }
   } },
   // bancada: tampo encostado na parede (em cima), cubas ovais com torneira
+  // vaso: caixa encostada na parede (em cima) e a bacia com o assento na frente
+  { id: 'vaso', rotulo: 'Vaso sanitário', cat: 'Banheiro', campos: medidas(38, 65), desenho: (add, w, d) => {
+    const caixa = d * 0.28, topo = d / 2 - caixa, cy = (topo - d / 2) / 2, ry = (topo + d / 2) / 2
+    retArredondado(add, -w / 2, topo, w / 2, d / 2, Math.min(0.03, caixa / 4))
+    const oval = (kx: number, ky: number) => linha(add, arco(0, 0, 1, 0, 360, 40).map(([x, y]) => [x * (w / 2) * kx, cy + y * ry * ky] as Pt))
+    oval(0.92, 1); oval(0.66, 0.74)
+    circ(add, 0, d / 2 - caixa / 2, Math.min(0.02, caixa / 5))
+  } },
+  // chuveiro visto de cima: o crivo redondo com os furos
+  { id: 'chuveiro', rotulo: 'Chuveiro', cat: 'Banheiro', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 25 }], desenho: (add, w) => {
+    const r = w / 2
+    circ(add, 0, 0, r); circ(add, 0, 0, r * 0.82); circ(add, 0, 0, r * 0.07)
+    for (const [k, n] of [[0.33, 6], [0.6, 12]] as const) for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; circ(add, Math.cos(a) * r * k, Math.sin(a) * r * k, r * 0.045) }
+  } },
+  // box de frente: duas folhas de vidro que passam uma pela outra
+  { id: 'boxreto', rotulo: 'Box reto', cat: 'Banheiro', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 120 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 4 }], desenho: (add, w, d) => {
+    ret(add, -w / 2, 0, 0.04, d / 2); ret(add, -0.04, -d / 2, w / 2, 0)
+  } },
+  // box de canto: vidro na frente (com a porta) e numa lateral; as paredes ficam em cima e à esquerda
+  { id: 'boxl', rotulo: 'Box em L', cat: 'Banheiro', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 100 }, { key: 'd', rotulo: 'Profundidade (cm)', padrao: 90 }], desenho: (add, w, d) => {
+    const e = 0.02, x = w / 2, y = -d / 2
+    ret(add, x - e * 2, y + e * 2, x, d / 2) // lateral fixa
+    ret(add, -x, y + e, 0.04, y + e * 2); ret(add, -0.04, y, x, y + e) // as duas folhas da frente
+  } },
   { id: 'bancada', rotulo: 'Bancada de banheiro', cat: 'Banheiro', campos: [...medidas(120, 55), { key: 'n', rotulo: 'Cubas', padrao: 1 }, cubaNaPosicao], cubas: ocupadoBancada, cantos: true, desenho: (add, w, d, n, p, c) => {
     retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c)
     const rx = raioDaCubaBancada(w, n), ry = Math.min(0.17, d * 0.32)
