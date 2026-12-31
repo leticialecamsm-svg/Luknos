@@ -39,6 +39,8 @@ export interface TipoMovel {
   cubas?: (w: number, n: number) => number
   /** o contorno é um retângulo que aceita canto arredondado */
   cantos?: boolean
+  /** raio (cm) com que os quatro cantos já vêm */
+  cantosPadrao?: number
   /** w e d em metros; n = lugares ou cubas */
   desenho: (add: (a: Pt, b: Pt) => void, w: number, d: number, n: number, p: number, c: number[]) => void
 }
@@ -102,6 +104,7 @@ const alturaDe = (w: number, h: number): CampoMovel[] => [{ key: 'w', rotulo: 'L
 
 export const TIPOS_MOVEL: TipoMovel[] = [
   { id: 'jantar', rotulo: 'Mesa de jantar', cat: 'Mesas', cantos: true, campos: medidas(160, 90), desenho: retangulo2 },
+  { id: 'arredondada', rotulo: 'Mesa retangular arredondada', cat: 'Mesas', cantos: true, cantosPadrao: 25, campos: medidas(160, 90), desenho: retangulo2 },
   { id: 'redonda', rotulo: 'Mesa redonda', cat: 'Mesas', campos: [{ key: 'w', rotulo: 'Diâmetro (cm)', padrao: 120 }], desenho: (add, w) => { circ(add, 0, 0, w / 2); circ(add, 0, 0, w / 2 - Math.min(0.04, w / 8)) } },
   { id: 'oval', rotulo: 'Mesa oval', cat: 'Mesas', campos: medidas(200, 110), desenho: (add, w, d) => { const m = Math.min(0.04, w / 8, d / 8); elipse(add, w / 2, d / 2); elipse(add, w / 2 - m, d / 2 - m) } },
   { id: 'escrivaninha', rotulo: 'Escrivaninha', cat: 'Mesas', cantos: true, campos: medidas(140, 70), desenho: retangulo2 },
@@ -307,7 +310,7 @@ function nomeMovel(t: TipoMovel, v: ValoresMovel) {
 
 export function blocoMovel(t: TipoMovel, valores: ValoresMovel): LibBlock {
   const v = Object.fromEntries(t.campos.map(c => [c.key, limite(c, valores[c.key])])) as unknown as ValoresMovel
-  const c = t.cantos ? valores.c?.map(r => Math.max(0, Math.round(r))) : undefined
+  const c = t.cantos ? (valores.c ?? (t.cantosPadrao ? Array(4).fill(t.cantosPadrao) as number[] : undefined))?.map(r => Math.max(0, Math.round(r))) : undefined
   return bloco(nomeMovel(t, { ...v, c }), add => t.desenho(add, v.w / 100, (v.d ?? v.w) / 100, v.n ?? 1, (v.p ?? 0) / 100, (c ?? []).map(r => r / 100)))
 }
 
@@ -321,7 +324,7 @@ export function lerMovel(nome: string): { tipo: TipoMovel; v: ValoresMovel } | n
   const m = /^(.+?) (?:Ø (\d+)|(\d+) × (\d+)(?: · (\d+) \S+)?(?: · cuba (-?\d+))?(?: · cantos ([\d-]+))?)$/.exec(nome.slice(PREFIXO_MOVEL.length))
   const tipo = m && TIPOS_MOVEL.find(t => t.rotulo === m[1])
   if (!m || !tipo) return null
-  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}), ...(tipo.campos.some(c => c.key === 'p') ? { p: Number(m[6] ?? 0) } : {}), ...(m[7] ? { c: m[7].split('-').map(Number) } : {}) } }
+  return { tipo, v: m[2] ? { w: Number(m[2]) } : { w: Number(m[3]), d: Number(m[4]), ...(m[5] ? { n: Number(m[5]) } : {}), ...(tipo.campos.some(c => c.key === 'p') ? { p: Number(m[6] ?? 0) } : {}), ...(m[7] ? { c: m[7].split('-').map(Number) } : tipo.cantosPadrao ? { c: [0, 0, 0, 0] } : {}) } }
 }
 
 /* ── Móveis de medida fixa ─────────────────────────────────────────────────── */

@@ -16,6 +16,7 @@ import { fillet, ajustarPolilinha, arredondarCanto, type Ajuste } from '@/lib/pr
 import { coresDasFontes, padronizarFontes, seguirLuminarias, raioDoAnel, DRIVER_LARGURA } from '@/lib/project-reading/cad-fontes'
 import { normalPara, ateObstaculo, medirNicho, lequeNoNicho } from '@/lib/project-reading/cad-vista'
 import { paraRedimensionar, alcasDe, arrastarAlca } from '@/lib/project-reading/cad-redim'
+import { ALCAS_DO_BLOCO, noBloco, pontoDaAlca, escalaDaAlca, escalar, trocarDesenho, type BBox, type Lados } from '@/lib/project-reading/cad-redim-bloco'
 import { CadRedimensionar } from './CadRedimensionar'
 import { montarVista, type ItemPlanta, type Medida, type Olhando } from '@/lib/project-reading/cad-elevacao'
 import { CadElevacaoModal } from './CadElevacaoModal'
@@ -589,7 +590,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const view = useRef({ cx: 0, cy: 0, scale: 1 })
   const arrasto = useRef<null | { px: number; py: number; p: number[] }>(null) // perfil: segurar e arrastar
   const gesture = useRef<null | {
-    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'redim' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance' | 'caixa'
+    type: 'pan' | 'move' | 'box' | 'dimdrag' | 'grip' | 'redim' | 'rotulo' | 'trilhoItem' | 'mira' | 'dimponta' | 'alcance' | 'caixa' | 'bloco'
+    escala?: { fx: number; fy: number; ax: number; ay: number }
     grip?: number
     x: number; y: number; cx: number; cy: number
     base?: Edits; start?: [number, number]; moved?: boolean; keys?: string[]; dim?: number
@@ -2091,6 +2093,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (regioes.length) { fit(0); return }
     const e0 = edRef.current, c = unionBox(e0, [...e0.shapes.filter(s => !s.vista).map(s => 's' + s.id), ...e0.cp.map(x => 'c' + x.id)])
     if (c) fitBox(c[0], c[1], c[2], c[3])
+  }
+  /** Alças de um bloco escolhido sozinho: onde estão na planta (pequeno demais na tela = sem alças, aproxime). */
+  function alcasDoBloco(e: Edits, keys: string[]): { c: Cp; alcas: { x: number; y: number; lados: Lados }[] } | null {
+    const m = modelRef.current
+    if (!m || keys.length !== 1 || keys[0][0] !== 'c') return null
+    const c = e.cp.find(x => 'c' + x.id === keys[0]), o = c && m.objs[c.src]
+    if (!c || !o) return null
+    const s = view.current.scale, ui = 1
+    const xf = xfNaPlanta(o.name, c.xf, s, 14 * ui, escalaReal, o.bbox[2] - o.bbox[0])
+    const bb = o.bbox as BBox
+    if (Math.max(Math.hypot(xf[0], xf[1]) * (bb[2] - bb[0]), Math.hypot(xf[2], xf[3]) * (bb[3] - bb[1])) * s < 24) return null
+    return { c, alcas: ALCAS_DO_BLOCO.map(lados => { const [x, y] = ap6(xf, ...pontoDaAlca(bb, lados)); return { x, y, lados } }) }
   }
   function actDesagrupar() { const e2 = desagrupar(edRef.current, selRef.current); commit(e2); edRef.current = e2; setAviso('Grupo desfeito.') }
   /** Repetir cópia (COPY do AutoCAD): o 1º clique é o ponto base; cada clique seguinte coloca mais uma (ou N em linha). */
@@ -3645,6 +3659,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8)
       }
     }
+    // alças do bloco escolhido: puxar muda o tamanho
+    if (!printing && tool === 'select') for (const a of alcasDoBloco(ed, sel)?.alcas ?? []) {
+      const [x, y] = toScreen(a.x, a.y, w, h)
+      ctx.fillStyle = '#fff'; ctx.strokeStyle = '#2563eb'; ctx.lineWidth = 1.5
+      ctx.fillRect(x - 4, y - 4, 8, 8); ctx.strokeRect(x - 4, y - 4, 8, 8)
+    }
     // alças de redimensionar e medida da fita/perfil selecionado
     if (!printing && tool === 'select' && sel.length === 1) {
       const s = ed.shapes.find(x => 's' + x.id === sel[0])
@@ -4222,6 +4242,11 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const tol = 7 / view.current.scale, gi = alcasDe(escolhidas).findIndex(a => Math.abs(a.x - wx) <= tol && Math.abs(a.y - wy) <= tol)
       if (gi >= 0) { gesture.current = { type: 'redim', x: px, y: py, cx: 0, cy: 0, base: edRef.current, grip: gi, moved: false }; return }
     }
+    if (tool === 'select' && !e.shiftKey) {
+      const ab = alcasDoBloco(edRef.current, selRef.current), tol = 7 / view.current.scale
+      const gi = ab ? ab.alcas.findIndex(a => Math.abs(a.x - wx) <= tol && Math.abs(a.y - wy) <= tol) : -1
+      if (gi >= 0) { gesture.current = { type: 'bloco', x: px, y: py, cx: 0, cy: 0, base: edRef.current, dim: ab!.c.id, grip: gi, moved: false }; return }
+    }
     if (selRef.current.length === 1) { // alça do perfil/fita selecionado tem prioridade
       const s = edRef.current.shapes.find(x => 's' + x.id === selRef.current[0])
       if (s && (isTape(s) || isRoom(s) || s.kind === 'trilho')) {
@@ -4336,6 +4361,21 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setEd({ ...g.base, shapes: g.base.shapes.map(x => novas.get(x.id) ?? x) })
       return
     }
+    if (g?.type === 'bloco' && g.base) {
+      if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
+      g.moved = true
+      const c = g.base.cp.find(x => x.id === g.dim), o = c && modelRef.current!.objs[c.src]
+      if (!c || !o) return
+      const snap = findSnap(wx, wy, new Set(['c' + c.id])); setHover(snap)
+      const bb = o.bbox as BBox, xf = xfNaPlanta(o.name, c.xf, view.current.scale, 14, escalaReal, bb[2] - bb[0])
+      const lados = ALCAS_DO_BLOCO[g.grip!], local = noBloco(xf, snap ? snap.x : wx, snap ? snap.y : wy)
+      // luminária não distorce; móvel estica cada lado separado (os de uma medida só, por igual)
+      const uniforme = !ehMovel(o.name) || lerMovel(o.name)?.tipo.campos.length === 1
+      g.escala = escalaDaAlca(bb, lados, local, uniforme)
+      const { fx, fy, ax, ay } = g.escala
+      setEd({ ...g.base, cp: g.base.cp.map(x => (x.id === c.id ? { ...x, xf: escalar(x.xf, fx, fy, ax, ay) } : x)) })
+      return
+    }
     if (g?.type === 'grip' && g.base) {
       if (!g.moved && Math.hypot(px - g.x, py - g.y) < 3) return
       g.moved = true
@@ -4432,7 +4472,17 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const g = gesture.current
     gesture.current = null
     if (!g) return
-    if ((g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'redim' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance' || g.type === 'caixa') && g.base) {
+    if (g.type === 'bloco' && g.base && g.moved && g.escala) { // móvel de medidas: vira um desenho novo com o tamanho puxado
+      const c = g.base.cp.find(x => x.id === g.dim), o = c && modelRef.current!.objs[c.src], lido = o ? lerMovel(o.name) : null
+      if (c && o && lido) {
+        const { fx, fy, ax, ay } = g.escala
+        const b = blocoMovel(lido.tipo, { ...lido.v, w: lido.v.w * fx, ...(lido.v.d !== undefined ? { d: lido.v.d * fy } : {}) })
+        const src = ensureObj(b), xf = trocarDesenho(c.xf, o.bbox as BBox, b.bbox as BBox, ax, ay)
+        setEd({ ...g.base, cp: g.base.cp.map(x => (x.id === c.id ? { ...x, src, xf } : x)) })
+        setAviso(b.name.replace(PREFIXO_MOVEL, ''))
+      }
+    }
+    if ((g.type === 'bloco' || g.type === 'move' || g.type === 'dimdrag' || g.type === 'grip' || g.type === 'redim' || g.type === 'rotulo' || g.type === 'trilhoItem' || g.type === 'mira' || g.type === 'dimponta' || g.type === 'alcance' || g.type === 'caixa') && g.base) {
       if (g.moved) { past.current.push(g.base); future.current = []; redraw() } else setEd(g.base)
     }
     const box = boxRef.current

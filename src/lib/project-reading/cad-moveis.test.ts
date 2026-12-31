@@ -33,7 +33,7 @@ describe('móveis de medida livre', () => {
   it('do nome voltam o tipo e as medidas, em todos os tipos', () => {
     for (const t of TIPOS_MOVEL) {
       const r = lerMovel(blocoMovel(t, valoresPadrao(t)).name)!
-      expect(r.tipo.id).toBe(t.id); expect(r.v).toEqual(valoresPadrao(t))
+      expect(r.tipo.id).toBe(t.id); expect(r.v).toEqual({ ...valoresPadrao(t), ...(t.cantosPadrao ? { c: Array(4).fill(t.cantosPadrao) } : {}) })
     }
     expect(lerMovel(PREFIXO_MOVEL + 'Poltrona')).toBeNull()
   })
