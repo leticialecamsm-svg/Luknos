@@ -30,6 +30,7 @@ import { CadEstanteModal } from './CadEstanteModal'
 import { desenharEstante, gravarCfg, lerCfg, lerEstante, resumoLuz, type CfgEstante } from '@/lib/project-reading/cad-estante'
 import { CadPerfilFitaFields } from './CadPerfilFitaFields'
 import { corLivre, CORES_FITA, larguraDoPerfil, nomeDaFita, nomeDoPerfil } from '@/lib/project-reading/cad-perfil-nome'
+import { agruparVistas, caixaDe } from '@/lib/project-reading/cad-pranchas'
 import { imaDoPerfil, esticarPonta, type Traco as TracoIma } from '@/lib/project-reading/cad-ima'
 import { COR_SOBREPOR, ehVigo, xfNaPlanta } from '@/lib/project-reading/cad-vigo'
 import { contornosDoBloco, blocosMoveis, ehMovel, CATEGORIA_MOVEL, PREFIXO_MOVEL, TIPOS_MOVEL, blocoMovel, lerMovel, type TipoMovel, type ValoresMovel } from '@/lib/project-reading/cad-moveis'
@@ -421,6 +422,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [alturaDesc, setAlturaDesc] = useState('2,60')
   const [seguir, setSeguir] = useState(false) // fita/perfil: clicar numa curva do desenho em vez de marcar pontos
   // ímã (snap, encaixe e guias): a pessoa desliga pra desenhar totalmente livre; a escolha fica no navegador
+  const [prancha, setPrancha] = useState<'planta' | 'vistas'>('planta') // aba aberta: a planta ou as vistas geradas
+  const [vistaAberta, setVistaAberta] = useState<number | null>(null) // null = todas
   const [imaLigado, setImaLigado] = useState(true)
   useEffect(() => { setImaLigado(window.localStorage.getItem('kotta.ima') !== '0') }, [])
   const alternarIma = () => { setImaLigado(v => { window.localStorage.setItem('kotta.ima', v ? '0' : '1'); return !v }); setHover(null); limparReferencias() }
@@ -2061,7 +2064,31 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setVistaDe(null); setSel([])
     const largura = Math.max(...novas[0].pts.filter((_, i) => i % 2 === 0)) - x0
     fitBox(x0 - 0.5 * u, base - 0.5 * u, x0 + largura + 0.5 * u, base + peDireito * u + 0.5 * u)
+    setPrancha('vistas'); setVistaAberta(vistasDoDesenho([...e0.shapes, ...novas]).length - 1) // a nova fica à direita de todas
     setAviso('Vista criada. Clique num objeto e use Medidas pra mudar a altura (a base fica no lugar).')
+  }
+  /** Caixa de cada vista gerada no desenho, da esquerda pra direita. */
+  const vistasDoDesenho = (shapes: Shape[]) => agruparVistas(shapes.filter(s => s.vista).map(caixaDe), 0.3 / (modelRef.current?.unitToMeters || 1))
+  /** Na aba das vistas, tudo à esquerda disto é a planta (fica escondida). null = não esconder nada. */
+  function limiteDasVistas() {
+    const m = modelRef.current; if (!m || prancha !== 'vistas') return null
+    const v = vistasDoDesenho(edRef.current.shapes); if (!v.length) return null
+    const folga = 0.5 / m.unitToMeters, planta = Math.max(...regioes.map(r => r.x1), -Infinity)
+    const x = v[0][0] - folga
+    return planta <= x + folga * 0.5 ? x : null // vista arrastada pra cima da planta: não esconde
+  }
+  function abrirVistas(qual: number | null) {
+    const m = modelRef.current, v = vistasDoDesenho(edRef.current.shapes); if (!m || !v.length) return
+    const um = qual !== null ? v[qual] : undefined, c = um ?? [Math.min(...v.map(q => q[0])), Math.min(...v.map(q => q[1])), Math.max(...v.map(q => q[2])), Math.max(...v.map(q => q[3]))]
+    const folga = 0.5 / m.unitToMeters
+    setPrancha('vistas'); setVistaAberta(um ? qual : null); setSel([]); setDraft([])
+    fitBox(c[0] - folga, c[1] - folga, c[2] + folga, c[3] + folga)
+  }
+  function abrirPlanta() {
+    setPrancha('planta'); setVistaAberta(null); setSel([]); setDraft([])
+    if (regioes.length) { fit(0); return }
+    const e0 = edRef.current, c = unionBox(e0, [...e0.shapes.filter(s => !s.vista).map(s => 's' + s.id), ...e0.cp.map(x => 'c' + x.id)])
+    if (c) fitBox(c[0], c[1], c[2], c[3])
   }
   function actDesagrupar() { const e2 = desagrupar(edRef.current, selRef.current); commit(e2); edRef.current = e2; setAviso('Grupo desfeito.') }
   /** Repetir cópia (COPY do AutoCAD): o 1º clique é o ponto base; cada clique seguinte coloca mais uma (ou N em linha). */
@@ -2398,6 +2425,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const ehDriver = (c: Cp) => /^driver/i.test(model?.objs[c.src]?.name ?? '')
   function hitTest(wx: number, wy: number): string | null {
     if (!model) return null
+    const lim = limiteDasVistas(); if (lim !== null && wx < lim) return null
     const e = edRef.current
     const tol = 8 / view.current.scale
     let best: string | null = null, bestS = Infinity
@@ -2548,7 +2576,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     setError(null); setModel(null); setSelBlock(null); setEd(EMPTY); setSel([]); setDraft([]); setPlacing(null); setPlot(plotPadrao()); setPlotUi(false)
     past.current = []; future.current = []; salvoEm.current = undefined; doOutro.current = null; setHistorico(false)
     libObj.current = new Map(); libDefs.current = new Map()
-    dirty.current = false; asLoaded.current = null; lastSaved.current = ''; setSaveStatus(null); setDrawing(null)
+    dirty.current = false; asLoaded.current = null; lastSaved.current = ''; setSaveStatus(null); setDrawing(null); setPrancha('planta')
   }
 
   async function loadDrawing(buf: ArrayBuffer, saved: SavedState | null | undefined) {
@@ -2666,7 +2694,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       setAcessoAberto({ pedido: !!r.pedido, oculto: !!r.oculto, podeOcultar: !!r.podeOcultar })
       await loadDrawing(buf, state)
       salvoEm.current = r.updatedAt
-      setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' })
+      setDrawing({ id, name: r.name ?? '' }); setSaveStatus({ kind: 'salvo' }); setPrancha('planta')
       setUrlDrawing(id)
     } catch (e: any) {
       if (seq === loadSeq.current) { setError(e?.message ?? 'Falha ao abrir o desenho.'); setUrlDrawing(null) }
@@ -3106,7 +3134,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       }
     }
     if (!printing) pontaFacho.current = null
-    { // vista/corte, perfil 45° e facho desenhado: a direção da luz
+    const luzDeCorte = () => { // vista/corte, perfil 45° e facho desenhado: a direção da luz
       const u = model.unitToMeters, comLuz = printing ? plot.luz : verLuz
       let linhas: Seg4[] | null = null
       const tracos = () => { if (!linhas) { const t: Seg4[] = []; cadaTraco(q => t.push(q)); linhas = t } return linhas }
@@ -3794,6 +3822,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
         ctx.restore()
       }
     }
+    luzDeCorte() // por cima das formas preenchidas (estante, parede da vista), senão o facho some atrás delas
     // 6) cotas
     const drawDim = (d: Dim, color: string, lw: number) => {
       const g = dimGeom(d)
@@ -3991,6 +4020,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (hover.kind === 'bloco') { ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.stroke() }
       else ctx.strokeRect(x - 6, y - 6, 12, 12)
     }
+    const lim = print ? null : limiteDasVistas() // aba das vistas: a planta fica de fora, como outra prancha
+    if (lim !== null) { const [x] = toScreen(lim, 0, w, h); if (x > 0) { ctx.fillStyle = bg; ctx.fillRect(0, 0, x, h) } }
   }
   useEffect(() => { paint() })
   useEffect(() => {
@@ -5610,6 +5641,18 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <button onClick={() => setRecorte(null)} className="text-gray-400 hover:text-gray-600">✕</button>
                 </div>
               )}
+              {(() => {
+                const vistas = vistasDoDesenho(ed.shapes)
+                if (!vistas.length) return null
+                const aba = (ligada: boolean) => cn('px-3 py-1 text-[11px] font-semibold border-r border-gray-200 last:border-r-0', ligada ? 'bg-brand-600 text-white' : 'text-gray-600 hover:bg-gray-50')
+                return (
+                  <div className="absolute left-1/2 -translate-x-1/2 bottom-2 z-10 flex max-w-[60%] overflow-x-auto rounded-lg border border-gray-200 bg-white/95 shadow-sm whitespace-nowrap" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                    <button type="button" onClick={abrirPlanta} className={aba(prancha === 'planta')}>Planta</button>
+                    <button type="button" onClick={() => abrirVistas(null)} className={aba(prancha === 'vistas' && vistaAberta === null)}>Vistas ({vistas.length})</button>
+                    {vistas.length > 1 && vistas.map((_, i) => <button type="button" key={i} onClick={() => abrirVistas(i)} className={aba(prancha === 'vistas' && vistaAberta === i)}>Vista {i + 1}</button>)}
+                  </div>
+                )
+              })()}
               <div className="absolute left-2 bottom-2 z-10 flex items-center gap-2 text-[11px]" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
                 <button type="button" onClick={alternarIma} title="Liga ou desliga o ímã (tecla S). Desligado, o ponto fica exatamente onde você clicar." className={cn('flex items-center gap-1 rounded border px-2 py-0.5 font-semibold', imaLigado ? 'bg-white/95 border-gray-200 text-gray-600' : 'bg-amber-500 border-amber-600 text-white')}><Magnet className="w-3 h-3" />{imaLigado ? 'Ímã ligado' : 'Ímã desligado'} (S)</button>
                 {hover && <span className="bg-white/90 border border-gray-200 rounded px-2 py-0.5 text-green-700 font-medium">snap: {hover.kind}</span>}
