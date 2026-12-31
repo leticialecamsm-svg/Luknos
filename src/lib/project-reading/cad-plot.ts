@@ -1,7 +1,7 @@
 // Plotagem em PDF do laboratório CAD, no padrão das pranchas da Luknos:
 // planta (vetor) + legenda + carimbo. Todas as medidas do layout estão em
 // pontos numa folha A4 deitada (842 × 595) e escalam juntas nas folhas maiores.
-import { PDFDocument, PDFFont, PDFPage, PDFOperator, PDFOperatorNames as Op, StandardFonts, degrees, rgb, moveTo, lineTo, closePath, stroke, fill, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setDashPattern, pushGraphicsState, popGraphicsState, setGraphicsState, setLineCap, LineCapStyle, rectangle, clip, endPath } from 'pdf-lib'
+import { PDFDocument, PDFFont, PDFPage, PDFOperator, PDFOperatorNames as Op, StandardFonts, degrees, rgb, moveTo, lineTo, closePath, stroke, fill, setFillingRgbColor, setStrokingRgbColor, setLineWidth, setDashPattern, pushGraphicsState, popGraphicsState, appendBezierCurve, setGraphicsState, setLineCap, LineCapStyle, rectangle, clip, endPath } from 'pdf-lib'
 import type { Item } from './cad-legend'
 import { describe, qtyLabel } from './cad-legend'
 import { safeText, quebrarLinhas } from './cad-text'
@@ -227,6 +227,10 @@ export class PdfCanvas {
   moveTo(x: number, y: number) { this.path.push(moveTo(...this.pt(x, y))) }
   lineTo(x: number, y: number) { this.path.push(this.path.length ? lineTo(...this.pt(x, y)) : moveTo(...this.pt(x, y))) }
   closePath() { this.path.push(closePath()) }
+  bezierCurveTo(x1: number, y1: number, x2: number, y2: number, x: number, y: number) {
+    if (!this.path.length) this.moveTo(x1, y1)
+    this.path.push(appendBezierCurve(...this.pt(x1, y1), ...this.pt(x2, y2), ...this.pt(x, y)))
+  }
   createLinearGradient(x0: number, y0: number, x1: number, y1: number): PdfGrad { return this.novoGrad('l', [x0, y0, x1, y1]) }
   createRadialGradient(x0: number, y0: number, _r0: number, _x1: number, _y1: number, r1: number): PdfGrad { return this.novoGrad('r', [x0, y0, 0, r1]) }
   private novoGrad(kind: 'l' | 'r', a: [number, number, number, number]): PdfGrad {
