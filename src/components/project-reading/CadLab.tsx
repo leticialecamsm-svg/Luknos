@@ -436,6 +436,8 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const ultimoPerfil = useRef<Partial<Spec>>({ fitaTipo: 'COB', ip: 'IP20', light: '3000K' })
   const [perfilModo, setPerfilModo] = useState<'linha' | 'retangulo'>('linha')
   const [verCotas, setVerCotas] = useState(true)
+  // foi cotar com "Cotas" desligado: religa, senão a cota é salva e parece que sumiu
+  useEffect(() => { if (tool === 'medir') setVerCotas(true) }, [tool])
   const [verDrivers, setVerDrivers] = useState(true)
   const [escalaReal, setEscalaReal] = useState(false) // luminárias do tamanho que são, na tela e no que for gerado
   const [specModal, setSpecModal] = useState<null | { block?: LibBlock; keys?: string[]; title: string; form: Spec; showPower: boolean; fita?: { wm: string; volt: number } }>(null)
@@ -917,7 +919,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     if (pts.length < 4) return
     const e0 = edRef.current
     commit({ ...e0, shapes: [...e0.shapes, { id: e0.next, kind: 'line', pts, stroke: '#f87171', fill: null, cotaC: true, soCota: true }], next: e0.next + 1 })
-    setCurvaSel(null); setAviso(null)
+    setCurvaSel(null); setAviso(null); setVerCotas(true)
   }
   useEffect(() => { setCurvaSel(null) }, [tool, cotaCurva])
   function seguirNoDesenho(wx: number, wy: number) {
@@ -1340,7 +1342,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       for (const d of ds) novas.push({ ...d, id: next++ })
     }
     if (!novas.length) { setAviso('Não achei parede por perto dessas luminárias.'); return }
-    setVerCotasLuz(true)
+    setVerCotasLuz(true); setVerCotas(true)
     commit({ ...e0, dims: [...ficam, ...novas], next })
     setAviso(`${novas.length} cota(s) em ${alvo.length - sem} luminária(s).${semSala ? ` ${semSala} fora de ambiente marcado: confira, a cota foi até o traço mais próximo.` : ''}${sem ? ` ${sem} sem parede por perto.` : ''}`)
   }
@@ -4684,7 +4686,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       const g = dimGeom(d)
       d.off = (raw[0] - d.ax) * g.nx + (raw[1] - d.ay) * g.ny
       commit({ ...e0, dims: [...e0.dims, d], next: e0.next + 1 })
-      setDraft([])
+      setDraft([]); setVerCotas(true)
     }
   }
 
@@ -4997,7 +4999,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const e0 = edRef.current, d: Dim = { id: e0.next, ax: draft[0][0], ay: draft[0][1], bx: draft[1][0], by: draft[1][1], off: 0 }
     const g = dimGeom(d)
     d.off = cursor ? (cursor.x - d.ax) * g.nx + (cursor.y - d.ay) * g.ny : 0.3 / (modelRef.current?.unitToMeters ?? 1)
-    commit({ ...e0, dims: [...e0.dims, d], next: e0.next + 1 }); setDraft([])
+    commit({ ...e0, dims: [...e0.dims, d], next: e0.next + 1 }); setDraft([]); setVerCotas(true)
   }
   const finishRef = useRef<() => void>(finishFita); finishRef.current = tool === 'medir' ? fecharCota : tool === 'ambiente' ? () => finishRoom() : tool === 'trilho' ? finishTrilho : tool === 'seta' ? finishSeta : tool === 'perfil' ? finishPerfil : finishFita
   useEffect(() => {
