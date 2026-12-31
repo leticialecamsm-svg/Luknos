@@ -75,7 +75,7 @@ export function alinharPonta(fixo: [number, number], ponta: [number, number], cu
 
 /**
  * Ponta sendo esticada (ou o 2º ponto de um perfil): segue o cursor livremente na direção do
- * perfil e só gruda, de leve, onde cruza uma linha ou alinha com a ponta de outro perfil.
+ * perfil e só gruda, de leve, onde cruza uma linha ou alinha com a ponta de um perfil vizinho.
  * A ponta vai até a linha (sem recuar meia largura) e pode passar de qualquer encontro.
  */
 export function esticarPonta(fixo: [number, number], cursor: [number, number], perfis: number[][], linhas: Traco[], tol: number): [number, number] {
@@ -104,6 +104,7 @@ export function esticarPonta(fixo: [number, number], cursor: [number, number], p
     const s = ((ax - fixo[0]) * uy - (ay - fixo[1]) * ux) / den
     if (s >= -tol / c && s <= 1 + tol / c) tenta(((ax - fixo[0]) * dy - (ay - fixo[1]) * dx) / den)
   }
-  for (const p of perfis) for (let i = 0; i < p.length; i += 2) tenta(ao(p[i], p[i + 1]))
+  // só pontas de perfis vizinhos: um perfil do outro lado do desenho não pode puxar esta ponta
+  for (const p of perfis) for (let i = 0; i < p.length; i += 2) if (fora(p[i], p[i + 1]) <= tol * 4) tenta(ao(p[i], p[i + 1]))
   return em(melhor)
 }

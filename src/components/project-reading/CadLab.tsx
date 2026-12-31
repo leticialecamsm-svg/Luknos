@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { loadCadFile, computeRegions, appendLibBlock, loadCadLibraryFile, normalizeLibBlock, UNIDADES, unitName, type CadModel, type LibBlock } from '@/lib/project-reading/cad'
 import { listCadLibrary, saveCadLibraryBlock, deleteCadLibraryBlock, setCadLibraryFamily, type CadLibRow } from '@/lib/project-reading/cad-library-actions'
-import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug, ShieldCheck } from 'lucide-react'
+import { Flower2, PanelTop, Loader2, Upload, Ruler, Hand, Maximize, MousePointer, Minus, Square, Circle as CircleIcon, Copy, ClipboardPaste, ChevronDown, ChevronRight, Table2, Sofa, BedDouble, Tv, LayoutGrid, BringToFront, SendToBack, Armchair, AppWindow, DoorOpen, ChevronsUpDown, CornerDownRight, Files, Lightbulb, Scaling, ScanSearch, MoveDiagonal, Scissors, Spline, RotateCw, FlipHorizontal, FlipVertical, Trash2, Undo2, Redo2, CopyPlus, Type as TypeIcon, ArrowUpRight, Boxes, RectangleHorizontal, MoreHorizontal, Zap, Tag, Table, FileDown, Shapes, Plus, SeparatorHorizontal, GripHorizontal, Bath, Group, Ungroup, CookingPot, WashingMachine, Eye, Plug, ShieldCheck, Magnet } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { isRoom, polyArea, roomLabel, roomAt, roomOfPath, pointInPoly } from '@/lib/project-reading/cad-rooms'
 import { type FontesPdf, buildPlotPdf, plotLayout, plotPadrao, trimArea, folhasDe, PAPEIS, ESCALAS, type Folha, type PlotInfo, type Papel } from '@/lib/project-reading/cad-plot'
@@ -420,6 +420,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const [descida, setDescida] = useState(false) // perfil/fita na vertical: um clique marca o ponto
   const [alturaDesc, setAlturaDesc] = useState('2,60')
   const [seguir, setSeguir] = useState(false) // fita/perfil: clicar numa curva do desenho em vez de marcar pontos
+  // ímã (snap, encaixe e guias): a pessoa desliga pra desenhar totalmente livre; a escolha fica no navegador
+  const [imaLigado, setImaLigado] = useState(true)
+  useEffect(() => { setImaLigado(window.localStorage.getItem('kotta.ima') !== '0') }, [])
+  const alternarIma = () => { setImaLigado(v => { window.localStorage.setItem('kotta.ima', v ? '0' : '1'); return !v }); setHover(null); limparReferencias() }
   const [perfilM, setPerfilM] = useState('') // comprimento digitado (vazio = pelos cliques)
   const [perfilCor, setPerfilCor] = useState('#e5e7eb')
   const [fitaCor, setFitaCor] = useState(CORES_FITA[0])
@@ -2281,9 +2285,9 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const guiasDoMovimento = useRef<{ p: number[]; snap: Snap | null; guias: Guia[] } | null>(null)
   /** Ímã do perfil: outros perfis e as paredes (traços do arquivo e linhas desenhadas) perto do ponto. */
   function imaPerfil(x: number, y: number, fora?: number, largura?: number, lado?: [number, number]): [number, number] | null {
-    const m = modelRef.current; if (!m) return null
+    const m = modelRef.current; if (!m || !imaLigado) return null
     const e0 = edRef.current, meia = (largura ?? num(perfilCm, 3) / 100 / m.unitToMeters) / 2
-    const tol = 12 / view.current.scale, raio = tol + meia
+    const tol = 8 / view.current.scale, raio = tol + meia
     const perfis = e0.shapes.filter(s => s.kind === 'perfil' && !s.vertical && s.id !== fora).map(s => s.pts)
     const paredes: TracoIma[] = [], apagados = new Set(e0.cut)
     const junta = (ax: number, ay: number, bx: number, by: number) => {
@@ -2316,7 +2320,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
   const porAlimentacao = (id: number, alimenta: number[] | undefined) => commit({ ...edRef.current, shapes: edRef.current.shapes.map(x => (x.id === id ? { ...x, alimenta } : x)) })
   function medidaDosOutros(fixo: [number, number], cursorW: [number, number], fora?: number): [number, number] {
     const m = modelRef.current, e0 = edRef.current, tol = 9 / view.current.scale
-    if (!m) return cursorW
+    if (!m || !imaLigado) return cursorW
     const outros = e0.shapes.filter(s => (s.kind === 'perfil' || s.kind === 'fita') && !s.vertical && s.id !== fora).map(s => s.pts)
     const linhas: TracoIma[] = [], apagados = new Set(e0.cut), [x, y] = cursorW
     const junta = (ax: number, ay: number, bx: number, by: number) => {
@@ -2335,7 +2339,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     return esticarPonta(fixo, cursorW, outros, linhas, tol)
   }
   function findSnap(wx: number, wy: number, exclude?: Set<string>): Snap | null {
-    if (!snapIndex || !model) return null
+    if (!imaLigado || !snapIndex || !model) return null
     const rWorld = 12 / view.current.scale
     const { pts, grid, cell } = snapIndex
     const n = Math.ceil(rWorld / cell)
@@ -3466,9 +3470,12 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
           const pontos = al?.fracoes.map(f => ({ f, p: pontoDoPercurso(al.caminho, f) })) ?? []
           if (!pontos.length) pontos.push({ f: 0, p: nearestNoGrupo(ed.shapes, tape, s.pts[0], s.pts[1]) })
           const [a, b] = toScreen(s.pts[0], s.pts[1], w, h), medidas = on || (printing && !!plotOverride.current?.soFontes)
-          for (const { f, p } of pontos) {
+          for (const [vez, { f, p }] of Array.from(pontos.entries())) {
             const [c, d] = toScreen(p[0], p[1], w, h)
-            ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 4 * ui]); ctx.beginPath(); ctx.moveTo(a, b); ctx.lineTo(c, d); ctx.stroke(); ctx.setLineDash([])
+            // fio com jeito de fio: sai e chega em curva, alternando o lado pra um não cobrir o outro
+            const L = Math.hypot(c - a, d - b) || 1, folga = Math.min(L * 0.22, 45 * ui) * (vez % 2 ? -1 : 1), nx = (-(d - b) / L) * folga, ny = ((c - a) / L) * folga
+            ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([4 * ui, 3 * ui]); ctx.beginPath(); ctx.moveTo(a, b)
+            ctx.bezierCurveTo(a + (c - a) * 0.3 + nx, b + (d - b) * 0.3 + ny, a + (c - a) * 0.7 - nx, b + (d - b) * 0.7 - ny, c, d); ctx.stroke(); ctx.setLineDash([])
             ctx.fillStyle = color; ctx.beginPath(); ctx.arc(c, d, 3 * ui, 0, Math.PI * 2); ctx.fill()
             if (medidas && al) {
               const txt = `${(f * al.metros).toFixed(1).replace('.', ',')} m`
@@ -4041,16 +4048,16 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
     const snap = findSnap(wx, wy)
     // posicionamento da cota e do lado do distribuir luz são livres
     const livre = !COM_GUIAS.includes(tool) || (tool === 'medir' && draft.length >= 2) || (tool === 'distribuir' && dist.pts.length >= 2)
-    if (tool === 'inserir' && !solto) return ima(wx, wy)
+    if (tool === 'inserir' && !solto && imaLigado) return ima(wx, wy)
     if (snap) return { p: [snap.x, snap.y], snap, guias: [] as Guia[] }
     if (livre) return { p: [wx, wy], snap, guias: [] as Guia[] }
-    const r = alinhar({ cursor: [wx, wy], de: origemDoTraco(), reto: !solto && RETAS.includes(tool), pontos: refs.current.pontos, linhas: refs.current.linhas, tol: 9 / view.current.scale })
+    const r = alinhar({ cursor: [wx, wy], de: origemDoTraco(), reto: !solto && RETAS.includes(tool), pontos: imaLigado ? refs.current.pontos : [], linhas: imaLigado ? refs.current.linhas : [], tol: 9 / view.current.scale })
     return { p: r.p as number[], snap, guias: r.guias }
   }
   // mouse parado em cima de um ponto ou de uma linha: vira referência
   function agendarReferencia(wx: number, wy: number) {
     if (parada.current) clearTimeout(parada.current)
-    if (!COM_GUIAS.includes(tool)) return
+    if (!imaLigado || tool === 'perfil' || tool === 'fita' || !COM_GUIAS.includes(tool)) return
     parada.current = setTimeout(() => {
       const r = refs.current, s = findSnap(wx, wy)
       if (s) {
@@ -4977,6 +4984,7 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
       else if (k === 'delete' || k === 'backspace') { ev.preventDefault(); actDelete() }
       else if (k === 'v') setTool('select')
       else if (k === 'h') setTool('pan')
+      else if (k === 's') alternarIma()
       else if (k === 'm') setTool('medir')
       else if (k === 'k') setTool('escalar')
       else if (k === 'g') setTool('guia')
@@ -5602,7 +5610,10 @@ export function CadLab({ acesso }: { acesso?: React.ReactNode } = {}) {
                   <button onClick={() => setRecorte(null)} className="text-gray-400 hover:text-gray-600">✕</button>
                 </div>
               )}
-              {hover && <div className="absolute left-2 bottom-2 text-[11px] bg-white/90 border border-gray-200 rounded px-2 py-0.5 text-green-700 font-medium">snap: {hover.kind}</div>}
+              <div className="absolute left-2 bottom-2 z-10 flex items-center gap-2 text-[11px]" onMouseDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}>
+                <button type="button" onClick={alternarIma} title="Liga ou desliga o ímã (tecla S). Desligado, o ponto fica exatamente onde você clicar." className={cn('flex items-center gap-1 rounded border px-2 py-0.5 font-semibold', imaLigado ? 'bg-white/95 border-gray-200 text-gray-600' : 'bg-amber-500 border-amber-600 text-white')}><Magnet className="w-3 h-3" />{imaLigado ? 'Ímã ligado' : 'Ímã desligado'} (S)</button>
+                {hover && <span className="bg-white/90 border border-gray-200 rounded px-2 py-0.5 text-green-700 font-medium">snap: {hover.kind}</span>}
+              </div>
               {tool !== 'select' && tool !== 'pan' && (
                 <div className="absolute left-2 top-2 text-[11px] bg-amber-50 border border-amber-200 rounded px-2 py-0.5 text-amber-700">
                   {tool === 'linha' && (draft.length ? 'Próximo ponto (sai reto; segure Shift pra soltar. Esc ou botão direito termina)' : 'Clique no ponto inicial da linha')}
