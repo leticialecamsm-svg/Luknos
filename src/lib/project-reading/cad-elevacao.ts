@@ -24,6 +24,7 @@ export interface Medida { altura: number; piso: number } // metros
 /** Altura e distância do piso de cada objeto, pelo nome. */
 export function alturaPadrao(nome: string, larguraM: number): Medida {
   const regras: [RegExp, number, number?][] = [
+    [/arm[aá]rio baixo/i, 0.9],
     [/^estante/i, (lerEstante(nome)?.a || 250) / 100],
     [/^frutas/i, 0.24, 0.9], [/jiboia/i, 0.7, 1.1], [/^planta/i, 0.8], [/gel[aá]gua/i, 0.4, 0.9], [/gal[aã]o/i, 0.48], [/potes/i, 0.25, 0.9], [/bandeja/i, 0.06, 0.9],
     [/tapete/i, 0.02], [/pia de cozinha|bancada/i, 0.9], [/cooktop/i, 0.04, 0.9], [/geladeira/i, 1.8], [/tanque/i, 0.9],

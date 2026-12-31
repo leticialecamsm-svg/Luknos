@@ -279,6 +279,13 @@ export const TIPOS_MOVEL: TipoMovel[] = [
     ret(add, -w / 2, -h / 2, w / 2, base)
     for (const s of [-1, 1]) linha(add, [[s * w / 2, base], [s * w / 2, h / 2], [s * (w / 2 - 0.05), h / 2], [s * (w / 2 - 0.05), base]])
   } },
+  // móvel baixo de cozinha: sem a diagonal (que é de móvel alto), só a frente das portas
+  { id: 'armariobaixo', rotulo: 'Armário baixo', cat: 'Cozinha', cantos: true, campos: [...medidas(180, 60), { key: 'n', rotulo: 'Portas', padrao: 3 }], desenho: (add, w, d, n, _p, c) => {
+    retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c)
+    const frente = -d / 2 + Math.min(0.03, d / 6)
+    add([-w / 2 + (c[3] ?? 0), frente], [w / 2 - (c[2] ?? 0), frente])
+    for (let i = 1; i < n; i++) add([-w / 2 + (w * i) / n, -d / 2], [-w / 2 + (w * i) / n, frente])
+  } },
   { id: 'rack', rotulo: 'Rack de TV', cat: 'Estar', cantos: true, campos: medidas(180, 40), desenho: (add, w, d, _n, _p, c) => { retCantos(add, -w / 2, -d / 2, w / 2, d / 2, c); for (const x of [-w / 6, w / 6]) linha(add, [[x, -d / 2], [x, d / 2]]) } },
   // TV vista de cima: tela fina e o suporte atrás
   { id: 'tv', rotulo: 'TV', cat: 'Estar', campos: [{ key: 'w', rotulo: 'Largura (cm)', padrao: 145 }, { key: 'd', rotulo: 'Espessura (cm)', padrao: 8 }], desenho: (add, w, d) => {
@@ -294,7 +301,7 @@ export const valoresPadrao = (t: TipoMovel): ValoresMovel => Object.fromEntries(
 function nomeMovel(t: TipoMovel, v: ValoresMovel) {
   if (t.campos.length === 1) return `${t.rotulo} Ø ${v.w}`
   if (t.id === 'estante') return `${t.rotulo} ${v.w} × ${v.d} · altura ${v.a ?? 0} · ${v.n} prat · ${v.k} nichos`
-  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : t.id.startsWith('potes') ? ` · ${v.n} ${v.n === 1 ? 'pote' : 'potes'}` : ''
+  const extra = t.id === 'sofa' ? ` · ${v.n} ${v.n === 1 ? 'lugar' : 'lugares'}` : t.id === 'bancada' || t.id === 'pia' ? ` · ${v.n} ${v.n === 1 ? 'cuba' : 'cubas'}` : t.id.startsWith('potes') ? ` · ${v.n} ${v.n === 1 ? 'pote' : 'potes'}` : t.id === 'armariobaixo' ? ` · ${v.n} ${v.n === 1 ? 'porta' : 'portas'}` : ''
   return `${t.rotulo} ${v.w} × ${v.d}${extra}${v.p ? ` · cuba ${v.p}` : ''}${v.c?.some(r => r > 0) ? ` · cantos ${v.c.join('-')}` : ''}`
 }
 
